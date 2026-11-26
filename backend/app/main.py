@@ -1,0 +1,61 @@
+"""API do hub de migrations. Contrato: api/openapi.yaml."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import auth
+from .db import make_pool
+from .routes import me, requests
+from .settings import load_settings
+
+PROBLEM = "application/problem+json"
+
+
+def _problem(status: int, title: str, detail: str | None = None, errors: list | None = None) -> JSONResponse:
+    body = {"type": "about:blank", "title": title, "status": status}
+    if detail:
+        body["detail"] = detail
+    if errors:
+        body["errors"] = errors
+    return JSONResponse(body, status_code=status, media_type=PROBLEM)
+
+
+TITLES = {400: "Requisição inválida", 401: "Não autenticado", 403: "Sem permissão", 404: "Não encontrado",
+          409: "Conflito", 500: "Erro interno", 501: "Não implementado"}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.settings = load_settings()
+    app.state.pool = make_pool(app.state.settings.database_url)
+    yield
+    app.state.pool.close()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="Hub de migrations", version="0.1.0", lifespan=lifespan)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        return _problem(exc.status_code, TITLES.get(exc.status_code, "Erro"), str(exc.detail))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        errors = [{"field": ".".join(str(p) for p in e["loc"] if p != "body"), "message": e["msg"]}
+                  for e in exc.errors()]
+        return _problem(400, TITLES[400], "Campo faltando ou inválido.", errors)
+
+    api = APIRouter(prefix="/api/v1")
+    api.include_router(auth.router)
+    api.include_router(me.router)
+    api.include_router(requests.router)
+    app.include_router(api)
+    return app
+
+
+app = create_app()

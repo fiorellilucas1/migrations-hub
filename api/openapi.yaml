@@ -124,8 +124,10 @@ paths:
       operationId: createRequest
       summary: Criar uma requisição de migration
       description: |
-        Cria a requisição em `generating`. O hub gera a migration com o motor em segundo plano;
-        se a geração falhar, a requisição vai para `generation_failed` e volta para o solicitante.
+        Grava a requisição e gera o arquivo do changelog na hora. Se a geração passa, a requisição
+        fica em `generating` até o commit no PR. Se falha (nome inválido, tipo inválido, coluna
+        repetida, rollback vazio), fica em `generation_failed` com o motivo em `generation_error`, e o
+        solicitante corrige com `PATCH`. JSON mal formado é recusado com 400 e não grava nada.
       requestBody:
         required: true
         content:
@@ -133,10 +135,10 @@ paths:
             schema: { $ref: "#/components/schemas/RequestCreate" }
       responses:
         "201":
-          description: Requisição criada.
+          description: Requisição criada, com o resultado da geração.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Request" }
+              schema: { $ref: "#/components/schemas/RequestDetail" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
     get:
@@ -192,6 +194,34 @@ paths:
               schema: { $ref: "#/components/schemas/RequestDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [requests]
+      operationId: updateRequest
+      summary: Corrigir uma requisição que falhou na geração
+      description: |
+        Só o solicitante corrige, e só em `generation_failed`. Os campos enviados substituem os atuais
+        e a geração roda de novo: se passar, a requisição volta para `generating`; se falhar, continua
+        em `generation_failed` com o novo motivo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestUpdate" }
+      responses:
+        "200":
+          description: Requisição corrigida, com a geração refeita.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: A requisição não está em `generation_failed`.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 
   /migrations/{migration_id}:
     parameters:
@@ -671,27 +701,80 @@ components:
     GuidedInput:
       type: object
       description: |
-        Modo guiado: cada operação vira um tipo pronto do Liquibase (`createTable`, `addColumn`...),
-        que já tem rollback automático.
+        Modo guiado: cada operação vira um tipo pronto do Liquibase (`createTable`, `addColumn`), que já
+        tem rollback automático. Todas as operações vão num mesmo changeset. Outras operações entram pelo
+        modo SQL.
       required: [operations]
+      additionalProperties: false
       properties:
         operations:
           type: array
           minItems: 1
           items:
-            type: object
-            required: [type]
-            properties:
-              type:
-                type: string
-                enum: [create_table, add_column, create_index, add_foreign_key, drop_column, drop_table]
-            additionalProperties: true
-            description: Campos de cada tipo de operação (tabela, colunas, tipos...). Detalhar com o Backend 1.
+            oneOf:
+              - $ref: "#/components/schemas/CreateTableOp"
+              - $ref: "#/components/schemas/AddColumnOp"
+            discriminator:
+              propertyName: type
+              mapping:
+                create_table: "#/components/schemas/CreateTableOp"
+                add_column: "#/components/schemas/AddColumnOp"
+
+    TableName:
+      type: string
+      description: "`schema.tabela`, em minúsculas."
+      examples: [iam.member]
+
+    ColumnDef:
+      type: object
+      required: [name, data_type]
+      additionalProperties: false
+      properties:
+        name: { type: string, examples: [email] }
+        data_type: { type: string, examples: ["varchar(255)", "bigint", "timestamptz"] }
+        nullable: { type: boolean, default: true }
+        default:
+          type: [string, "null"]
+          description: Expressão SQL do default, por exemplo `now()` ou `'ativo'`.
+        primary_key:
+          type: boolean
+          default: false
+          description: Só em `create_table`.
+
+    CreateTableOp:
+      type: object
+      required: [type, table, columns]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: create_table }
+        table: { $ref: "#/components/schemas/TableName" }
+        columns:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/ColumnDef" }
+
+    AddColumnOp:
+      type: object
+      required: [type, table, column]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: add_column }
+        table: { $ref: "#/components/schemas/TableName" }
+        column: { $ref: "#/components/schemas/ColumnDef" }
+
+    GeneratedFile:
+      type: object
+      description: Arquivo do changelog gerado a partir da requisição. É calculado, não fica gravado no hub.
+      required: [file_path, content]
+      properties:
+        file_path: { type: string, examples: [changelogs/core/r42_add-email-to-member.yaml] }
+        content: { type: string }
 
     SqlInput:
       type: object
       description: Modo avançado. O SQL do desfazer é obrigatório, porque o Liquibase não calcula o rollback de SQL colado.
       required: [sql, rollback_sql]
+      additionalProperties: false
       properties:
         sql: { type: string, minLength: 1 }
         rollback_sql: { type: string, minLength: 1 }
@@ -723,15 +806,35 @@ components:
             - $ref: "#/components/schemas/GuidedInput"
             - $ref: "#/components/schemas/SqlInput"
         status: { $ref: "#/components/schemas/RequestStatus" }
+        generation_error:
+          type: [string, "null"]
+          description: Motivo da falha, quando `status` = `generation_failed`.
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
+
+    RequestUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, pattern: "\\S" }
+        scope: { $ref: "#/components/schemas/Scope" }
+        input:
+          description: "Precisa combinar com o `mode` da requisição."
+          oneOf:
+            - $ref: "#/components/schemas/GuidedInput"
+            - $ref: "#/components/schemas/SqlInput"
 
     RequestDetail:
       allOf:
         - $ref: "#/components/schemas/Request"
         - type: object
-          required: [migrations]
+          required: [migrations, generated_file]
           properties:
+            generated_file:
+              description: Nulo quando a geração falhou.
+              oneOf:
+                - $ref: "#/components/schemas/GeneratedFile"
+                - type: "null"
             migrations:
               type: array
               description: Uma por commit do PR, da mais nova para a mais antiga.

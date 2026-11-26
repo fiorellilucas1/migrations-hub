@@ -1,5 +1,5 @@
-# Banco do próprio hub + migrations dele via Liquibase.
-#   docker compose up -d                        # sobe o banco e aplica as migrations
+# Banco do próprio hub, migrations dele via Liquibase e a API.
+#   docker compose up -d                        # sobe o banco, aplica as migrations e sobe a API
 #   docker compose run --rm hub-migrate status  # outros comandos do Liquibase
 # Variáveis em .env (copiar de .env.example). O .env não vai para o git.
 services:
@@ -34,6 +34,21 @@ services:
     volumes:
       - ./db/changelog:/liquibase/changelog:ro
     command: ["update"]
+
+  hub-api:
+    build: backend
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    environment:
+      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_SESSION_SECRET: ${HUB_SESSION_SECRET}
+      HUB_AUTH_MODE: ${HUB_AUTH_MODE:-dev}
+      HUB_DEV_USER_GITHUB_ID: ${HUB_DEV_USER_GITHUB_ID:-}
+      HUB_COOKIE_SECURE: ${HUB_COOKIE_SECURE:-true}
+      HUB_FRONT_URL: ${HUB_FRONT_URL:-/}
+    ports:
+      - "127.0.0.1:${HUB_API_PORT:-8000}:8000"
 
 volumes:
   hub-db-data:

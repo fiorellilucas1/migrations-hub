@@ -1,0 +1,78 @@
+"""Formato das requisições HTTP de entrada (espelha api/openapi.yaml)."""
+from __future__ import annotations
+
+from typing import Annotated, Literal, Union
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+ScopeStr = Annotated[str, Field(pattern=r"^(core|client:[a-z0-9_-]+)$")]
+TitleStr = Annotated[str, Field(min_length=1, pattern=r"\S")]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ColumnDef(Strict):
+    name: str
+    data_type: str
+    nullable: bool = True
+    default: str | None = None
+    primary_key: bool = False
+
+
+class CreateTableOp(Strict):
+    type: Literal["create_table"]
+    table: str
+    columns: list[ColumnDef] = Field(min_length=1)
+
+
+class AddColumnOp(Strict):
+    type: Literal["add_column"]
+    table: str
+    column: ColumnDef
+
+
+Operation = Annotated[Union[CreateTableOp, AddColumnOp], Field(discriminator="type")]
+
+
+class GuidedInput(Strict):
+    operations: list[Operation] = Field(min_length=1)
+
+
+class SqlInput(Strict):
+    sql: str = Field(min_length=1)
+    rollback_sql: str = Field(min_length=1)
+
+
+Input = Union[GuidedInput, SqlInput]
+
+
+def check_mode(mode: str, value: Input) -> None:
+    expected = GuidedInput if mode == "guided" else SqlInput
+    if not isinstance(value, expected):
+        raise ValueError(f"input não combina com mode '{mode}'")
+
+
+class RequestCreate(Strict):
+    title: TitleStr
+    mode: Literal["guided", "sql"]
+    scope: ScopeStr
+    input: Input
+
+    @model_validator(mode="after")
+    def _mode_matches(self):
+        check_mode(self.mode, self.input)
+        return self
+
+
+class RequestUpdate(Strict):
+    title: TitleStr | None = None
+    scope: ScopeStr | None = None
+    input: Input | None = None
+
+    @model_validator(mode="after")
+    def _not_empty(self):
+        if self.title is None and self.scope is None and self.input is None:
+            raise ValueError("envie pelo menos um campo")
+        return self
