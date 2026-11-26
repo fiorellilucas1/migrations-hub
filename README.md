@@ -21,7 +21,7 @@ O schema inicial está em [`0001_initial_schema.sql`](db/changelog/changes/0001_
 
 | Tabela | Para que serve |
 | --- | --- |
-| `users` | Login com GitHub e papel (`dev`, `dba`, `manager`); só DBA pode ter `can_approve` |
+| `users` | Login com GitHub e papel (`dev` ou `dba`); só DBA pode ter `can_approve` |
 | `target_databases` | Bancos de destino (cliente × ambiente) e onda do deploy |
 | `requests` | Pedido do solicitante (modo guiado ou SQL) |
 | `migrations` | Uma linha por commit do PR; `version_number` e `scope` |
@@ -31,7 +31,7 @@ O schema inicial está em [`0001_initial_schema.sql`](db/changelog/changes/0001_
 
 ## API
 
-O contrato está em [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1), escrito antes da implementação. Base `/api/v1`, JSON em snake_case, erros em `application/problem+json` (RFC 9457) e paginação por cursor.
+O contrato está em [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1), escrito antes da implementação. Base `/api/v1`, JSON em snake_case, erros em `application/problem+json` (RFC 9457) e paginação por cursor. Login com GitHub (GitHub App) só para identificar a pessoa; a sessão é um cookie do próprio hub e nenhum token do GitHub é guardado.
 
 ## Convenções
 

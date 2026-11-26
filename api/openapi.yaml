@@ -8,17 +8,24 @@ info:
     - JSON em snake_case, com os mesmos nomes das tabelas do schema `hub`.
     - Erros no formato `application/problem+json` (RFC 9457).
     - Listas paginadas por cursor: `limit` e `cursor`, resposta com `items` e `next_cursor`.
-    - Autenticação: token Bearer. O fluxo de login (GitHub App ou OAuth) é definido no card
-      "Login e papéis mínimos" e não muda este contrato.
+    - Autenticação: login com GitHub (GitHub App), só para saber quem é a pessoa. O hub não guarda
+      token do GitHub de ninguém. Depois do login, o hub emite a própria sessão num cookie
+      `hub_session` (HttpOnly, Secure, SameSite=Strict, 8 h). Quem não está em `hub.users` (ou está
+      inativo) não entra: o cadastro é feito pelo DBA.
+    - Papéis: `dev` e `dba`. Só um `dba` com `can_approve` aprova ou reprova.
+    - Commits e PRs no repositório de changelogs: o app abre o PR (`hub[bot]`) e o commit sai com a
+      pessoa como autora (`<github_id>+<github_login>@users.noreply.github.com`).
     - Ações que rodam em segundo plano (checks e deploys) respondem `202` com o registro
       criado em `queued`; o front acompanha pelo GET.
 servers:
   - url: http://localhost:8000/api/v1
     description: Local
 security:
-  - bearerAuth: []
+  - sessionCookie: []
 
 tags:
+  - name: auth
+    description: Login com GitHub e sessão do hub.
   - name: users
     description: Usuário logado.
   - name: requests
@@ -35,6 +42,69 @@ tags:
     description: Eventos recebidos do GitHub.
 
 paths:
+  /auth/github/login:
+    get:
+      tags: [auth]
+      operationId: startGithubLogin
+      summary: Começar o login com GitHub
+      description: Redireciona para a autorização do GitHub App, com um `state` aleatório guardado num cookie de curta duração.
+      security: []
+      responses:
+        "302":
+          description: Redirecionamento para o GitHub.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+
+  /auth/github/callback:
+    get:
+      tags: [auth]
+      operationId: finishGithubLogin
+      summary: Retorno do GitHub depois do login
+      description: |
+        Confere o `state`, troca o `code` pela identidade da pessoa (id e login do GitHub) e descarta
+        o token do GitHub. Procura o usuário por `github_id` em `hub.users` e atualiza `github_login`
+        e `name` se mudaram. Se o usuário existe e está ativo, cria a sessão e redireciona para o
+        front; senão, redireciona para a tela de "peça acesso ao DBA".
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "302":
+          description: |
+            Para o front. No login com sucesso, vem o cookie de sessão.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+            Set-Cookie:
+              description: "`hub_session=...; HttpOnly; Secure; SameSite=Strict; Max-Age=28800`, só no sucesso."
+              schema: { type: string }
+        "400":
+          description: "`state` inválido ou `code` recusado pelo GitHub."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Encerrar a sessão
+      responses:
+        "204":
+          description: Sessão encerrada; o cookie é apagado.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /me:
     get:
       tags: [users]
@@ -462,9 +532,11 @@ paths:
 
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: hub_session
+      description: Sessão emitida pelo hub depois do login com GitHub.
 
   parameters:
     RequestId:
@@ -499,7 +571,7 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Unauthorized:
-      description: Sem token ou token inválido.
+      description: Sem sessão ou sessão expirada.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -563,7 +635,7 @@ components:
 
     Role:
       type: string
-      enum: [dev, dba, manager]
+      enum: [dev, dba]
 
     RequestStatus:
       type: string

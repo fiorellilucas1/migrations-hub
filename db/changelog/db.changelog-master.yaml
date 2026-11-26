@@ -8,3 +8,6 @@ databaseChangeLog:
   - include:
       file: changes/0002_requests_scope.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0003_users_roles_dev_dba.sql
+      relativeToChangelogFile: true
