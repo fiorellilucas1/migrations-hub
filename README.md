@@ -29,6 +29,10 @@ O schema inicial está em [`0001_initial_schema.sql`](db/changelog/changes/0001_
 | `decisions` | Aprovações e reprovações, com motivo; só insert |
 | `deployments` | Aplicar ou desfazer, banco a banco, com quem rodou |
 
+## API
+
+O contrato está em [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1), escrito antes da implementação. Base `/api/v1`, JSON em snake_case, erros em `application/problem+json` (RFC 9457) e paginação por cursor.
+
 ## Convenções
 
 - **Nomes em inglês**, tabelas em snake_case e no plural.

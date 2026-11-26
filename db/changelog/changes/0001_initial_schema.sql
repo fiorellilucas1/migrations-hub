@@ -220,7 +220,7 @@ COMMENT ON VIEW hub.applied_migrations IS
 -- ---------------------------------------------------------------------------
 -- NOLOGIN: os usuários de login de cada ambiente recebem este papel (GRANT hub_app TO ...).
 -- O papel é do cluster, não do banco; por isso o IF NOT EXISTS.
---changeset hub:0002-app-role splitStatements:false
+--changeset hub:0001-app-role splitStatements:false
 --comment: papel hub_app
 --rollback DROP ROLE IF EXISTS hub_app;
 DO $$
@@ -231,7 +231,7 @@ BEGIN
 END
 $$;
 
---changeset hub:0003-app-grants
+--changeset hub:0001-app-grants
 --comment: permissões do hub_app (decisions só insert)
 --rollback REVOKE ALL ON ALL TABLES IN SCHEMA hub FROM hub_app;
 --rollback REVOKE ALL ON ALL SEQUENCES IN SCHEMA hub FROM hub_app;
