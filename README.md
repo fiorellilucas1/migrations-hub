@@ -4,13 +4,20 @@ Protótipo do hub de migrations. O hub cuida do processo: requisição, PR, chec
 
 ## Banco do hub
 
-O schema fica em [`db/schema.sql`](db/schema.sql). Ele cria o schema `hub`, 7 tabelas, a view `applied_migrations` e o papel `hub_app`. Para aplicar num banco vazio (PostgreSQL 16):
+O banco do hub roda em Docker (PostgreSQL 16) e as migrations dele são aplicadas pelo próprio Liquibase, o mesmo motor que o hub vai usar nos bancos dos clientes.
 
 ```bash
-psql -v ON_ERROR_STOP=1 -d <banco> -f db/schema.sql
+cp .env.example .env    # preencha HUB_DB_PASSWORD
+docker compose up -d    # sobe o hub-db e roda o hub-migrate (liquibase update)
 ```
 
-Como rodar as migrations do próprio hub ainda vai ser definido no card "Banco do hub em container".
+- `hub-db` escuta só em `127.0.0.1`, na porta `HUB_DB_PORT` (5440 por padrão).
+- `hub-migrate` roda `liquibase update` e termina. Para outros comandos: `docker compose run --rm hub-migrate status` (ou `history`, `update-sql`, `rollback-count --count=1`).
+- O Dockerfile em `db/liquibase/` só adiciona o driver do Postgres, que a imagem oficial não traz.
+
+**Mudanças no schema:** um arquivo novo em `db/changelog/changes/` (`0002_<slug>.sql`, `0003_...`), em SQL formatado do Liquibase, com `--rollback`, incluído no fim de [`db.changelog-master.yaml`](db/changelog/db.changelog-master.yaml). Arquivo já aplicado não se edita: o Liquibase recusa por checksum.
+
+O schema inicial está em [`0001_initial_schema.sql`](db/changelog/changes/0001_initial_schema.sql): schema `hub`, 7 tabelas, a view `applied_migrations` e o papel `hub_app`.
 
 | Tabela | Para que serve |
 | --- | --- |

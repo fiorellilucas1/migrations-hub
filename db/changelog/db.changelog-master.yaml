@@ -1,0 +1,7 @@
+# Changelog principal do banco do hub.
+# Cada mudança nova vira um arquivo em changes/, com número sequencial,
+# e entra aqui embaixo, sempre no fim. Arquivo já aplicado não se edita.
+databaseChangeLog:
+  - include:
+      file: changes/0001_initial_schema.sql
+      relativeToChangelogFile: true

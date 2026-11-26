@@ -1,10 +1,12 @@
--- Hub de migrations: schema do banco do próprio hub.
--- Modelo e decisões: ver README.md.
--- Aplicar num banco vazio com:
---   psql -v ON_ERROR_STOP=1 -d <banco> -f db/schema.sql
+--liquibase formatted sql
 
-BEGIN;
+-- Hub de migrations: schema inicial do banco do próprio hub.
+-- Modelo e decisões: ver README.md. Aplicado pelo serviço hub-migrate (liquibase update).
+-- Cada changeset roda numa transação do Liquibase.
 
+--changeset hub:0001-initial-schema
+--comment: schema hub, tabelas, sequência e view
+--rollback DROP SCHEMA hub CASCADE;
 CREATE SCHEMA hub;
 
 -- ---------------------------------------------------------------------------
@@ -217,6 +219,10 @@ COMMENT ON VIEW hub.applied_migrations IS
 -- Papel da aplicação
 -- ---------------------------------------------------------------------------
 -- NOLOGIN: os usuários de login de cada ambiente recebem este papel (GRANT hub_app TO ...).
+-- O papel é do cluster, não do banco; por isso o IF NOT EXISTS.
+--changeset hub:0002-app-role splitStatements:false
+--comment: papel hub_app
+--rollback DROP ROLE IF EXISTS hub_app;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hub_app') THEN
@@ -225,6 +231,11 @@ BEGIN
 END
 $$;
 
+--changeset hub:0003-app-grants
+--comment: permissões do hub_app (decisions só insert)
+--rollback REVOKE ALL ON ALL TABLES IN SCHEMA hub FROM hub_app;
+--rollback REVOKE ALL ON ALL SEQUENCES IN SCHEMA hub FROM hub_app;
+--rollback REVOKE ALL ON SCHEMA hub FROM hub_app;
 GRANT USAGE ON SCHEMA hub TO hub_app;
 GRANT SELECT, INSERT, UPDATE ON
     hub.users, hub.target_databases, hub.requests, hub.migrations,
@@ -234,5 +245,3 @@ GRANT SELECT, INSERT, UPDATE ON
 GRANT SELECT, INSERT ON hub.decisions TO hub_app;
 GRANT SELECT ON hub.applied_migrations TO hub_app;
 GRANT USAGE ON SEQUENCE hub.migration_version_seq TO hub_app;
-
-COMMIT;

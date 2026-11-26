@@ -1,0 +1,39 @@
+# Banco do próprio hub + migrations dele via Liquibase.
+#   docker compose up -d                        # sobe o banco e aplica as migrations
+#   docker compose run --rm hub-migrate status  # outros comandos do Liquibase
+# Variáveis em .env (copiar de .env.example). O .env não vai para o git.
+services:
+  hub-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${HUB_DB_NAME}
+      POSTGRES_USER: ${HUB_DB_USER}
+      POSTGRES_PASSWORD: ${HUB_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${HUB_DB_PORT}:5432"
+    volumes:
+      - hub-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  hub-migrate:
+    build: db/liquibase
+    depends_on:
+      hub-db:
+        condition: service_healthy
+    environment:
+      LIQUIBASE_COMMAND_URL: jdbc:postgresql://hub-db:5432/${HUB_DB_NAME}
+      LIQUIBASE_COMMAND_USERNAME: ${HUB_DB_USER}
+      LIQUIBASE_COMMAND_PASSWORD: ${HUB_DB_PASSWORD}
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: db.changelog-master.yaml
+      LIQUIBASE_SEARCH_PATH: /liquibase/changelog
+      LIQUIBASE_ANALYTICS_ENABLED: "false"
+    volumes:
+      - ./db/changelog:/liquibase/changelog:ro
+    command: ["update"]
+
+volumes:
+  hub-db-data:
