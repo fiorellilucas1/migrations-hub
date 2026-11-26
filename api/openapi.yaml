@@ -2,8 +2,6 @@ openapi: 3.1.0
 info:
   title: Hub de migrations
   version: 0.1.0
-  license:
-    name: Uso interno
   description: |
     API do hub de migrations, usada pelo front. Contrato escrito antes da implementação.
 

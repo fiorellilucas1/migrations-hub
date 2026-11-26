@@ -1,0 +1,9 @@
+# Configuração do lint do contrato (npx @redocly/cli lint api/openapi.yaml).
+extends:
+  - recommended
+rules:
+  # Projeto interno, sem licença pública.
+  info-license: off
+  info-license-strict: off
+  # O protótipo roda local, então o servidor aponta para localhost de propósito.
+  no-server-example.com: off
