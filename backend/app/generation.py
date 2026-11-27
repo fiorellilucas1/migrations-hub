@@ -39,6 +39,7 @@ class GenerationError(Exception):
 class GeneratedFile:
     file_path: str
     content: str
+    changeset_id: str
 
 
 def slugify(title: str) -> str:
@@ -153,7 +154,7 @@ def generate(*, request_id: int, title: str, mode: str, scope: str, input: dict[
             "changes": changes,
         }}]}
         body = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
-        return GeneratedFile(f"changelogs/{label}/r{request_id}_{slug}.yaml", f"# {header}\n{body}")
+        return GeneratedFile(f"changelogs/{label}/r{request_id}_{slug}.yaml", f"# {header}\n{body}", changeset_id)
 
     if mode == "sql":
         sql = (input.get("sql") or "").strip()
@@ -180,6 +181,6 @@ def generate(*, request_id: int, title: str, mode: str, scope: str, input: dict[
             f"{sql}\n"
             f"{rollback_lines}\n"
         )
-        return GeneratedFile(f"changelogs/{label}/r{request_id}_{slug}.sql", content)
+        return GeneratedFile(f"changelogs/{label}/r{request_id}_{slug}.sql", content, changeset_id)
 
     raise GenerationError([f"modo '{mode}' inválido"])

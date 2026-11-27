@@ -1,0 +1,31 @@
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+
+class GitError(Exception):
+    """Falha ao falar com o repositório de changelogs. O worker tenta de novo depois."""
+
+
+@dataclass(frozen=True)
+class PublishResult:
+    commit_sha: str
+    pr_url: str
+
+
+class GitProvider(ABC):
+    """Publica o arquivo gerado de uma requisição no repositório de changelogs.
+
+    Regras para qualquer implementação:
+    - a branch nasce da `main` e é só da requisição;
+    - o commit tem a pessoa como autora e o hub como committer;
+    - se `previous_path` é diferente de `file_path`, o arquivo antigo sai da branch;
+    - publicar de novo o mesmo conteúdo não cria commit: devolve o commit atual (idempotente);
+    - abre o PR na primeira publicação e devolve sempre o mesmo `pr_url`.
+    """
+
+    @abstractmethod
+    def publish(self, *, branch: str, file_path: str, content: str, message: str,
+                author_name: str, author_email: str, previous_path: str | None = None) -> PublishResult:
+        ...

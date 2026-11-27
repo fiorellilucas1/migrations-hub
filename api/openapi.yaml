@@ -144,7 +144,7 @@ paths:
       summary: Criar uma requisição de migration
       description: |
         Grava a requisição e gera o arquivo do changelog na hora. Se a geração passa, a requisição
-        fica em `generating` até o commit no PR. Se falha (nome inválido, tipo inválido, coluna
+        fica em `generating` até o worker fazer branch, commit e PR; aí vai para `checking`. Se falha (nome inválido, tipo inválido, coluna
         repetida, rollback vazio), fica em `generation_failed` com o motivo em `generation_error`, e o
         solicitante corrige com `PATCH`. JSON mal formado é recusado com 400 e não grava nada.
       requestBody:
@@ -841,6 +841,12 @@ components:
         generation_error:
           type: [string, "null"]
           description: Motivo da falha, quando `status` = `generation_failed`.
+        branch:
+          type: [string, "null"]
+          description: Branch do PR (`migration/<id>-<slug>`). Nula até a primeira publicação; fixa depois.
+        publish_error:
+          type: [string, "null"]
+          description: Último erro ao publicar no Git. O hub tenta de novo sozinho; nulo quando a última tentativa deu certo.
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
 

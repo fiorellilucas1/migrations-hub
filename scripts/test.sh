@@ -36,7 +36,8 @@ run() {  # run "<nome>" comando...
 }
 
 echo "######## subindo a stack $project"
-if ! "${C[@]}" up -d --build > "$work/up.log" 2>&1; then cat "$work/up.log"; exit 1; fi
+# Sem o hub-worker aqui: ele pegaria da fila as requisições que os testes criam. Ele sobe na etapa própria.
+if ! "${C[@]}" up -d --build hub-db hub-migrate hub-api > "$work/up.log" 2>&1; then cat "$work/up.log"; exit 1; fi
 "${C[@]}" wait hub-migrate >/dev/null 2>&1
 if [ "$(docker inspect -f '{{.State.ExitCode}}' "$("${C[@]}" ps -aq hub-migrate)")" != "0" ]; then
   "${C[@]}" logs hub-migrate; echo "FALHOU: migrations do hub"; exit 1
@@ -47,6 +48,25 @@ run "pytest (unitários, schema, API e contrato) com cobertura" \
   "${C[@]}" run --rm -T --no-deps -v "$PWD/api:/spec:ro" -e HUB_OPENAPI=/spec/openapi.yaml \
   -e HUB_COOKIE_SECURE=false hub-api \
   pytest -q -p no:cacheprovider -W ignore::DeprecationWarning --cov=app --cov-report=term-missing
+worker_e2e() {
+  "${C[@]}" up -d hub-worker > /dev/null 2>&1 || return 1
+  local rid
+  rid=$("${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL'
+INSERT INTO hub.requests (requester_id, title, mode, scope, input)
+SELECT id, 'E2E do worker', 'sql', 'core', '{"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}'
+FROM hub.users WHERE github_id = 1001 RETURNING id;
+SQL
+)
+  echo "requisição $rid em generating; esperando o worker publicar"
+  for _ in $(seq 1 30); do
+    status=$(echo "SELECT status || ' ' || coalesce(branch, '-') FROM hub.requests WHERE id = $rid" |
+      "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq')
+    case $status in checking*) echo "publicada: $status"; return 0;; esac
+    sleep 1
+  done
+  "${C[@]}" logs hub-worker | tail -20; echo "a requisição não saiu de generating: $status"; return 1
+}
+run "worker no compose (publica uma requisição de ponta a ponta)" worker_e2e
 run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" --env-file "$env_file"
 run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" --env-file "$env_file"
 if [ "${SKIP_LINT:-0}" = "1" ]; then

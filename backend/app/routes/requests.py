@@ -16,7 +16,7 @@ from ..schemas import RequestCreate, RequestUpdate, check_mode
 router = APIRouter(prefix="/requests", tags=["requests"])
 
 REQUEST_SELECT = """
-    SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error,
+    SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
            r.created_at, r.updated_at,
            u.id AS requester_id, u.github_login AS requester_login, u.name AS requester_name
     FROM requests r
@@ -35,6 +35,8 @@ def _request_out(row: dict[str, Any]) -> dict[str, Any]:
         "input": row["input"],
         "status": row["status"],
         "generation_error": row["generation_error"],
+        "branch": row["branch"],
+        "publish_error": row["publish_error"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }

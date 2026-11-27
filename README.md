@@ -43,6 +43,19 @@ A implementação fica em `backend/` (Python, FastAPI, psycopg 3 com SQL puro). 
 - Modo SQL: SQL formatado do Liquibase com `--rollback` vindo do `rollback_sql`. Ganha `runInTransaction:false` quando tem `CONCURRENTLY`, e `splitStatements:false` quando tem bloco `$$`.
 - Erro de regra (nome ou tipo inválido, coluna repetida, rollback vazio) deixa a requisição em `generation_failed` com o motivo em `generation_error`. O solicitante corrige com `PATCH /requests/{id}`.
 
+**Publicação no Git** ([`backend/app/worker.py`](backend/app/worker.py), serviço `hub-worker`): um worker pega as requisições em `generating` (fila com `FOR UPDATE SKIP LOCKED`) e, numa transação:
+1. gera o arquivo;
+2. faz branch `migration/<id>-<slug>`, que fica fixa por requisição;
+3. faz o commit, com a pessoa como autora e `hub[bot]` como committer;
+4. abre o PR;
+5. grava a linha em `migrations` com o SHA real;
+6. cria um `check_run` em `queued`;
+7. passa a requisição para `checking`.
+
+- **Se o Git falhar:** a requisição continua em `generating`, com o erro em `publish_error`, e vai para o fim da fila. Publicar de novo o mesmo conteúdo não cria commit, então a nova tentativa não duplica nada.
+- **Providers** ([`backend/app/git/`](backend/app/git/)): interface `GitProvider`. Por enquanto só existe o `local`, um repositório bare no volume `hub-git` em que o "PR" é a branch (`pr_url = local:<branch>`). O GitHub App entra quando o app for criado.
+- **Sem changelog mestre:** o repositório de changelogs não tem arquivo mestre, e cada PR só adiciona o arquivo da sua migration. A ordem de aplicação é a do `version_number` do hub: quem aplica (runner e deploy) monta na hora um changelog com a `main` nessa ordem. Isso evita conflito entre PRs abertos ao mesmo tempo.
+
 - O `default` de coluna aceita só literal (número, texto entre aspas, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp` e `gen_random_uuid()`. O Liquibase põe o default no SQL sem escapar, então qualquer outra coisa é recusada.
 
 ## Testes
@@ -56,7 +69,8 @@ SKIP_LINT=1 scripts/test.sh  # sem o lint
 
 | Etapa | O que confere |
 | --- | --- |
-| `pytest` (`backend/tests/`) | **Geração** (`test_generation.py`): YAML e SQL gerados, validações, injeção no default. **Sessão** (`test_auth.py`): cookie adulterado ou expirado. **Schema do banco** (`test_db_schema.py`): cada CHECK, FK e UNIQUE pelo nome da constraint, o "só insert" de `decisions` como `hub_app` e a view `applied_migrations`. **API** (`test_api.py`): todas as rotas implementadas, e **toda resposta é conferida contra o `openapi.yaml`** (`contract.py`). Status não documentado ou corpo fora do schema faz o teste falhar. Sai com relatório de cobertura. |
+| `pytest` (`backend/tests/`) | **Git local** (`test_git_local.py`): branch, autor e committer, idempotência, correção na mesma branch, troca de caminho. **Worker** (`test_worker.py`): publicação, falha do Git e nova tentativa, repetição sem duplicar, correção. **Geração** (`test_generation.py`): YAML e SQL gerados, validações, injeção no default. **Sessão** (`test_auth.py`): cookie adulterado ou expirado. **Schema do banco** (`test_db_schema.py`): cada CHECK, FK e UNIQUE pelo nome da constraint, o "só insert" de `decisions` como `hub_app` e a view `applied_migrations`. **API** (`test_api.py`): todas as rotas implementadas, e **toda resposta é conferida contra o `openapi.yaml`** (`contract.py`). Status não documentado ou corpo fora do schema faz o teste falhar. Sai com relatório de cobertura. |
+| worker no compose | Sobe o `hub-worker` e confere que uma requisição em `generating` vira `checking`, com branch. |
 | `scripts/check-hub-changelog.sh` | O changelog do hub, num Postgres separado: aplica do zero, roda de novo sem aplicar nada, desfaz tudo (schema e papel somem), reaplica e recusa um changeset editado por checksum. |
 | `scripts/check-generated-with-liquibase.sh` | Os arquivos que o hub gera rodam no Liquibase: `update-sql`, `update`, filtro por label de cliente, `rollback-count` e o schema de volta ao inicial. |
 | lint | `@redocly/cli lint` no contrato, com as regras de `redocly.yaml`. |

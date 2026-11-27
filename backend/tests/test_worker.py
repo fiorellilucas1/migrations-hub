@@ -1,0 +1,125 @@
+"""Testes do worker de publicação: fila de `generating` → branch, commit, PR, migration e check_run."""
+import os
+import subprocess
+
+import psycopg
+import pytest
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from app.git import GitError, GitProvider
+from app.git.local import LocalGitProvider
+from app.worker import author_email, publish_one
+
+GUIDED = {"operations": [{"type": "add_column", "table": "iam.member",
+                          "column": {"name": "email", "data_type": "varchar(255)"}}]}
+
+
+@pytest.fixture()
+def conn():
+    with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
+                         options="-c search_path=hub") as c:
+        yield c
+
+
+@pytest.fixture()
+def provider(tmp_path):
+    return LocalGitProvider(tmp_path / "changelogs.git")
+
+
+def new_request(conn, title="Adicionar email em member", status="generating", inp=GUIDED):
+    dev = conn.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
+    return conn.execute(
+        """INSERT INTO requests (requester_id, title, mode, scope, input, status)
+           VALUES (%s, %s, 'guided', 'core', %s, %s) RETURNING id""",
+        (dev, title, Jsonb(inp), status)).fetchone()["id"]
+
+
+def req(conn, rid):
+    return conn.execute("SELECT * FROM requests WHERE id = %s", (rid,)).fetchone()
+
+
+def migrations(conn, rid):
+    return conn.execute("SELECT * FROM migrations WHERE request_id = %s ORDER BY id", (rid,)).fetchall()
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "--git-dir", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+class FailingProvider(GitProvider):
+    def publish(self, **kwargs):
+        raise GitError("remoto fora do ar")
+
+
+def test_publica_e_enfileira_o_check(conn, provider):
+    rid = new_request(conn)
+    assert publish_one(conn, provider, only_request_id=rid) is True
+    r = req(conn, rid)
+    assert r["status"] == "checking"
+    assert r["branch"] == f"migration/{rid}-adicionar-email-em-member"
+    assert r["publish_error"] is None
+    [m] = migrations(conn, rid)
+    assert m["commit_sha"] == git(provider.repo, "rev-parse", r["branch"])
+    assert m["changeset_id"] == f"r{rid}-adicionar-email-em-member"
+    assert m["file_path"] == f"changelogs/core/r{rid}_adicionar-email-em-member.yaml"
+    assert m["pr_url"] == f"local:{r['branch']}"
+    assert m["version_number"] is None
+    runs = conn.execute("SELECT status FROM check_runs WHERE migration_id = %s", (m["id"],)).fetchall()
+    assert runs == [{"status": "queued"}]
+    # o autor do commit é a pessoa
+    assert git(provider.repo, "log", "-1", "--format=%ae", m["commit_sha"]) == author_email(1001, "dev-ana")
+    # nada mais na fila para essa requisição
+    assert publish_one(conn, provider, only_request_id=rid) is False
+
+
+def test_fila_vazia(conn, provider):
+    rid = new_request(conn, status="generation_failed")
+    assert publish_one(conn, provider, only_request_id=rid) is False
+
+
+def test_falha_no_git_mantem_generating_e_tenta_de_novo(conn, provider):
+    rid = new_request(conn)
+    assert publish_one(conn, FailingProvider(), only_request_id=rid) is True
+    r = req(conn, rid)
+    assert r["status"] == "generating"
+    assert "remoto fora do ar" in r["publish_error"]
+    assert r["branch"] is None
+    assert migrations(conn, rid) == []
+    # na próxima tentativa, com o Git de volta, publica e limpa o erro
+    assert publish_one(conn, provider, only_request_id=rid) is True
+    r = req(conn, rid)
+    assert (r["status"], r["publish_error"]) == ("checking", None)
+
+
+def test_repetir_depois_de_push_sem_registro_nao_duplica(conn, provider):
+    """Simula: o push deu certo, mas o banco caiu antes do commit da transação."""
+    rid = new_request(conn)
+    publish_one(conn, provider, only_request_id=rid)
+    first = migrations(conn, rid)[0]
+    conn.execute("DELETE FROM check_runs WHERE migration_id = %s", (first["id"],))
+    conn.execute("DELETE FROM migrations WHERE id = %s", (first["id"],))
+    conn.execute("UPDATE requests SET status = 'generating' WHERE id = %s", (rid,))
+    publish_one(conn, provider, only_request_id=rid)
+    [again] = migrations(conn, rid)
+    assert again["commit_sha"] == first["commit_sha"]                     # mesmo commit, sem commit novo
+    assert git(provider.repo, "rev-list", "--count", req(conn, rid)["branch"]) == "2"  # README + 1
+
+
+def test_correcao_gera_commit_novo_na_mesma_branch(conn, provider):
+    rid = new_request(conn)
+    publish_one(conn, provider, only_request_id=rid)
+    branch = req(conn, rid)["branch"]
+    # correção: título e conteúdo mudam, e a requisição volta para a fila
+    novo = {"operations": [{"type": "add_column", "table": "iam.member",
+                            "column": {"name": "email", "data_type": "text"}}]}
+    conn.execute("UPDATE requests SET title = 'Email como text', input = %s, status = 'generating' WHERE id = %s",
+                 (Jsonb(novo), rid))
+    publish_one(conn, provider, only_request_id=rid)
+    r = req(conn, rid)
+    assert r["branch"] == branch                                          # a branch não muda
+    m1, m2 = migrations(conn, rid)
+    assert m2["commit_sha"] != m1["commit_sha"]
+    files = git(provider.repo, "ls-tree", "-r", "--name-only", m2["commit_sha"]).splitlines()
+    assert m2["file_path"] in files and m1["file_path"] not in files       # o arquivo antigo saiu
+    assert conn.execute("SELECT count(*) AS n FROM check_runs WHERE migration_id = %s", (m2["id"],)).fetchone()["n"] == 1

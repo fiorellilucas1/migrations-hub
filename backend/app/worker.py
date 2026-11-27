@@ -1,0 +1,120 @@
+"""Worker do hub: publica no Git as requisições em `generating`.
+
+Para cada requisição (fila com FOR UPDATE SKIP LOCKED, a mais antiga sem tentativa recente primeiro):
+gera o arquivo de novo, faz branch, commit e PR, grava a linha em `migrations` com o SHA real,
+cria um `check_run` em `queued` e passa a requisição para `checking`. Tudo numa transação.
+
+Se o Git falhar, a transação é desfeita, a requisição continua em `generating` com o erro em
+`publish_error`, e vai para o fim da fila. Publicar de novo o mesmo conteúdo não cria commit novo,
+então repetir uma tentativa não duplica nada.
+
+    python -m app.worker
+"""
+from __future__ import annotations
+
+import logging
+import os
+import time
+
+import psycopg
+from psycopg import Connection
+from psycopg.rows import dict_row
+
+from .generation import GenerationError, generate, slugify
+from .git import GitError, GitProvider, make_provider
+
+log = logging.getLogger("hub.worker")
+
+PICK = """
+    SELECT r.id, r.title, r.mode, r.scope, r.input, r.branch,
+           u.github_id, u.github_login, u.name
+    FROM requests r JOIN users u ON u.id = r.requester_id
+    WHERE r.status = 'generating' {only}
+    ORDER BY r.updated_at, r.id
+    LIMIT 1
+    FOR UPDATE OF r SKIP LOCKED
+"""
+
+
+def author_email(github_id: int, login: str) -> str:
+    """E-mail privado oficial do GitHub: o commit aparece com o avatar da pessoa."""
+    return f"{github_id}+{login}@users.noreply.github.com"
+
+
+def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
+    f = generate(request_id=row["id"], title=row["title"], mode=row["mode"], scope=row["scope"],
+                 input=row["input"], author=row["github_login"])
+    branch = row["branch"] or f"migration/{row['id']}-{slugify(row['title'])}"
+    previous = conn.execute(
+        "SELECT file_path FROM migrations WHERE request_id = %s ORDER BY id DESC LIMIT 1", (row["id"],)
+    ).fetchone()
+    result = provider.publish(
+        branch=branch, file_path=f.file_path, content=f.content,
+        message=f"migration: {row['title']} (requisição {row['id']})",
+        author_name=row["name"] or row["github_login"],
+        author_email=author_email(row["github_id"], row["github_login"]),
+        previous_path=previous["file_path"] if previous else None,
+    )
+    mig = conn.execute(
+        """INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha)
+           VALUES (%s, %s, %s, %s, %s, %s)
+           ON CONFLICT (request_id, commit_sha) DO NOTHING RETURNING id""",
+        (row["id"], f.changeset_id, f.file_path, row["scope"], result.pr_url, result.commit_sha),
+    ).fetchone()
+    if mig is None:  # o mesmo commit já tinha sido registrado numa tentativa anterior
+        mig = conn.execute("SELECT id FROM migrations WHERE request_id = %s AND commit_sha = %s",
+                           (row["id"], result.commit_sha)).fetchone()
+    if not conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s", (mig["id"],)).fetchone():
+        conn.execute("INSERT INTO check_runs (migration_id) VALUES (%s)", (mig["id"],))
+    conn.execute(
+        """UPDATE requests SET status = 'checking', branch = %s, publish_error = NULL, updated_at = now()
+           WHERE id = %s""", (branch, row["id"]))
+    log.info("requisição %s publicada: %s %s", row["id"], branch, result.commit_sha[:12])
+
+
+def publish_one(conn: Connection, provider: GitProvider, only_request_id: int | None = None) -> bool:
+    """Publica a próxima requisição da fila. Devolve False se a fila está vazia.
+
+    `conn` precisa estar em autocommit (cada chamada abre a própria transação).
+    `only_request_id` restringe a uma requisição (usado nos testes).
+    """
+    failure: tuple[int, str] | None = None
+    with conn.transaction():
+        only = "AND r.id = %s" if only_request_id is not None else ""
+        params = (only_request_id,) if only_request_id is not None else ()
+        row = conn.execute(PICK.format(only=only), params).fetchone()
+        if row is None:
+            return False
+        try:
+            _publish(conn, provider, row)
+        except (GitError, GenerationError) as e:
+            failure = (row["id"], f"{type(e).__name__}: {e}")
+            raise psycopg.Rollback()
+    if failure:
+        request_id, error = failure
+        log.warning("requisição %s não publicada: %s", request_id, error)
+        with conn.transaction():
+            conn.execute("UPDATE requests SET publish_error = %s, updated_at = now() WHERE id = %s",
+                         (error, request_id))
+    return True
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    poll = float(os.environ.get("HUB_WORKER_POLL_SECONDS", "2"))
+    provider = make_provider()
+    with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
+                         options="-c search_path=hub") as conn:
+        log.info("worker iniciado (provider %s)", type(provider).__name__)
+        while True:
+            try:
+                worked = publish_one(conn, provider)
+            except Exception:
+                log.exception("erro inesperado no worker")
+                worked = False
+            if not worked:
+                time.sleep(poll)
+
+
+if __name__ == "__main__":
+    main()
