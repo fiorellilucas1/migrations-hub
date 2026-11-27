@@ -1,7 +1,7 @@
 """Testes de integração: precisam do banco do hub com as migrations e o seed de dev aplicados.
 
 Rodar dentro do container da API (as variáveis HUB_* vêm do compose):
-    docker compose run --rm -e HUB_COOKIE_SECURE=false hub-api pytest
+    scripts/test.sh   (na raiz do repositório)
 """
 import os
 import threading
@@ -13,6 +13,18 @@ from fastapi.testclient import TestClient
 
 from app.auth import COOKIE, make_session
 from app.main import create_app
+from tests.contract import check
+
+
+class CheckedClient(TestClient):
+    """TestClient que confere toda resposta contra api/openapi.yaml."""
+
+    def request(self, method, url, *args, **kwargs):
+        r = super().request(method, url, *args, **kwargs)
+        ctype = r.headers.get("content-type")
+        body = r.json() if ctype and "json" in ctype and r.content else None
+        check(method, r.request.url.path, r.status_code, ctype, body)
+        return r
 
 API = "/api/v1"
 GUIDED_OK = {"operations": [{"type": "add_column", "table": "iam.member",
@@ -22,7 +34,7 @@ GUIDED_OK = {"operations": [{"type": "add_column", "table": "iam.member",
 @pytest.fixture()
 def client():
     assert os.environ.get("HUB_COOKIE_SECURE") == "false", "rode com HUB_COOKIE_SECURE=false"
-    with TestClient(create_app()) as c:
+    with CheckedClient(create_app()) as c:
         yield c
 
 
@@ -38,7 +50,7 @@ def client_as(c, github_id):
     s = c.app.state.settings
     with c.app.state.pool.connection() as conn:
         uid = conn.execute("SELECT id FROM users WHERE github_id = %s", (github_id,)).fetchone()["id"]
-    other = TestClient(c.app)
+    other = CheckedClient(c.app)
     other.cookies.set(COOKIE, make_session(s.session_secret, uid, 1))
     return other
 

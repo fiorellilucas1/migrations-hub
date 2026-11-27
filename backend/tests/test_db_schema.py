@@ -1,0 +1,172 @@
+"""Testes do schema do banco do hub (changesets em db/changelog).
+
+Cada teste roda numa transação que é desfeita no fim, então nada fica gravado. Uma violação
+esperada é conferida pelo NOME da constraint, que é a convenção do projeto (pk_, fk_, uq_, ck_).
+"""
+import os
+import uuid
+
+import psycopg
+import pytest
+from psycopg import errors
+from psycopg.rows import dict_row
+
+
+@pytest.fixture()
+def db():
+    with psycopg.connect(os.environ["HUB_DATABASE_URL"], row_factory=dict_row,
+                         options="-c search_path=hub") as conn:
+        yield conn
+        conn.rollback()
+
+
+def violates(db, exc, constraint, sql, params=()):
+    """Roda `sql` num savepoint e confere que falha com `exc` na constraint `constraint`."""
+    with pytest.raises(exc) as e:
+        with db.transaction():
+            db.execute(sql, params)
+    if constraint:
+        assert e.value.diag.constraint_name == constraint
+    return e.value
+
+
+def one(db, sql, params=()):
+    return db.execute(sql, params).fetchone()
+
+
+@pytest.fixture()
+def base(db):
+    """Um dev, um dba que aprova, um banco de destino e uma requisição com uma migration."""
+    gid = uuid.uuid4().int % 10**9 + 2 * 10**9
+    dev = one(db, "INSERT INTO users (github_id, github_login, role) VALUES (%s, 'd', 'dev') RETURNING id", (gid,))["id"]
+    dba = one(db, "INSERT INTO users (github_id, github_login, role, can_approve) VALUES (%s, 'b', 'dba', true) RETURNING id",
+              (gid + 1,))["id"]
+    tdb = one(db, "INSERT INTO target_databases (client, environment, connection_ref) VALUES (%s, 'dev', 's') RETURNING id",
+              (f"c{gid}",))["id"]
+    req = one(db, """INSERT INTO requests (requester_id, title, mode, scope, input)
+                     VALUES (%s, 't', 'sql', 'core', '{}') RETURNING id""", (dev,))["id"]
+    mig = one(db, """INSERT INTO migrations (request_id, changeset_id, file_path, scope, commit_sha)
+                     VALUES (%s, 'cs', 'f.sql', 'core', %s) RETURNING id""", (req, "a" * 40))["id"]
+    return {"dev": dev, "dba": dba, "tdb": tdb, "req": req, "mig": mig}
+
+
+# --- users -----------------------------------------------------------------
+
+def test_users_papel_e_aprovacao(db, base):
+    violates(db, errors.CheckViolation, "ck_users_role",
+             "INSERT INTO users (github_id, github_login, role) VALUES (-1, 'x', 'manager')")
+    violates(db, errors.CheckViolation, "ck_users_can_approve_only_dba",
+             "INSERT INTO users (github_id, github_login, role, can_approve) VALUES (-2, 'x', 'dev', true)")
+    gid = one(db, "SELECT github_id FROM users WHERE id = %s", (base["dev"],))["github_id"]
+    violates(db, errors.UniqueViolation, "uq_users_github_id",
+             "INSERT INTO users (github_id, github_login, role) VALUES (%s, 'x', 'dev')", (gid,))
+
+
+# --- target_databases ------------------------------------------------------
+
+def test_target_databases(db, base):
+    client = one(db, "SELECT client FROM target_databases WHERE id = %s", (base["tdb"],))["client"]
+    violates(db, errors.UniqueViolation, "uq_target_databases_client_environment",
+             "INSERT INTO target_databases (client, environment, connection_ref) VALUES (%s, 'dev', 's')", (client,))
+    violates(db, errors.CheckViolation, "ck_target_databases_environment",
+             "INSERT INTO target_databases (client, environment, connection_ref) VALUES ('z', 'hml', 's')")
+    violates(db, errors.CheckViolation, "ck_target_databases_client",
+             "INSERT INTO target_databases (client, environment, connection_ref) VALUES ('Cliente A', 'dev', 's')")
+    violates(db, errors.CheckViolation, "ck_target_databases_wave",
+             "INSERT INTO target_databases (client, environment, wave, connection_ref) VALUES ('z', 'dev', 0, 's')")
+
+
+# --- requests --------------------------------------------------------------
+
+def test_requests(db, base):
+    sql = "INSERT INTO requests (requester_id, title, mode, scope, input) VALUES (%s, %s, %s, %s, '{}')"
+    violates(db, errors.CheckViolation, "ck_requests_mode", sql, (base["dev"], "t", "yaml", "core"))
+    violates(db, errors.CheckViolation, "ck_requests_scope", sql, (base["dev"], "t", "sql", "foo"))
+    violates(db, errors.CheckViolation, "ck_requests_title", sql, (base["dev"], "  ", "sql", "core"))
+    violates(db, errors.ForeignKeyViolation, "fk_requests_requester_id", sql, (-1, "t", "sql", "core"))
+    violates(db, errors.NotNullViolation, None,
+             "INSERT INTO requests (requester_id, title, mode, input) VALUES (%s, 't', 'sql', '{}')", (base["dev"],))
+    violates(db, errors.CheckViolation, "ck_requests_status",
+             "UPDATE requests SET status = 'cancelled' WHERE id = %s", (base["req"],))
+
+
+# --- migrations e versão ---------------------------------------------------
+
+MIG = """INSERT INTO migrations (request_id, changeset_id, file_path, scope, commit_sha)
+         VALUES (%s, 'cs', 'f.sql', %s, %s) RETURNING id"""
+
+
+def merge(db, mig_id, sha="c" * 40):
+    return one(db, """UPDATE migrations SET version_number = nextval('migration_version_seq'),
+                      merged_at = now(), merge_commit_sha = %s WHERE id = %s RETURNING version_number""",
+               (sha, mig_id))
+
+
+def test_migrations_constraints(db, base):
+    violates(db, errors.CheckViolation, "ck_migrations_scope", MIG, (base["req"], "client:", "b" * 40))
+    violates(db, errors.CheckViolation, "ck_migrations_commit_sha", MIG, (base["req"], "core", "abc"))
+    violates(db, errors.UniqueViolation, "uq_migrations_request_id_commit_sha", MIG, (base["req"], "core", "a" * 40))
+    violates(db, errors.CheckViolation, "ck_migrations_merge_fields",
+             "UPDATE migrations SET version_number = 99 WHERE id = %s", (base["mig"],))
+
+
+def test_merge_um_por_requisicao_e_versao_unica(db, base):
+    other = one(db, MIG, (base["req"], "core", "b" * 40))["id"]
+    v1 = merge(db, base["mig"])["version_number"]
+    with pytest.raises(errors.UniqueViolation) as e:
+        with db.transaction():
+            merge(db, other)
+    assert e.value.diag.constraint_name == "uq_migrations_one_merged_per_request"
+    violates(db, errors.UniqueViolation, "uq_migrations_version_number",
+             "UPDATE migrations SET version_number = %s, merged_at = now(), merge_commit_sha = %s WHERE id = %s",
+             (v1, "d" * 40, other))
+
+
+# --- check_runs e decisions ------------------------------------------------
+
+def test_check_runs_status(db, base):
+    violates(db, errors.CheckViolation, "ck_check_runs_status",
+             "INSERT INTO check_runs (migration_id, status) VALUES (%s, 'done')", (base["mig"],))
+
+
+def test_decisions(db, base):
+    cr = one(db, "INSERT INTO check_runs (migration_id, status) VALUES (%s, 'failed') RETURNING id", (base["mig"],))["id"]
+    ins = "INSERT INTO decisions (migration_id, decision, origin, user_id, check_run_id, reason) VALUES (%s, %s, %s, %s, %s, %s)"
+    db.execute(ins, (base["mig"], "rejected", "automatic", None, cr, "lint"))
+    db.execute(ins, (base["mig"], "approved", "dba", base["dba"], None, "ok"))
+    violates(db, errors.CheckViolation, "ck_decisions_origin", ins, (base["mig"], "approved", "dba", None, None, "ok"))
+    violates(db, errors.CheckViolation, "ck_decisions_origin", ins, (base["mig"], "rejected", "automatic", None, None, "x"))
+    violates(db, errors.CheckViolation, "ck_decisions_reason", ins, (base["mig"], "approved", "dba", base["dba"], None, " "))
+    violates(db, errors.CheckViolation, "ck_decisions_decision", ins, (base["mig"], "maybe", "dba", base["dba"], None, "x"))
+
+
+def test_hub_app_so_insere_em_decisions(db, base):
+    ins = "INSERT INTO decisions (migration_id, decision, origin, user_id, reason) VALUES (%s, 'approved', 'dba', %s, 'ok')"
+    db.execute("SET LOCAL ROLE hub_app")
+    db.execute(ins, (base["mig"], base["dba"]))                    # insert pode
+    violates(db, errors.InsufficientPrivilege, None, "UPDATE decisions SET reason = 'x'")
+    violates(db, errors.InsufficientPrivilege, None, "DELETE FROM decisions")
+    db.execute("UPDATE requests SET title = 'pode' WHERE id = %s", (base["req"],))  # outras tabelas: update pode
+    violates(db, errors.InsufficientPrivilege, None, "DELETE FROM requests WHERE id = %s", (base["req"],))
+
+
+# --- deployments e estado calculado ----------------------------------------
+
+def test_deployments_e_applied_migrations(db, base):
+    v = merge(db, base["mig"])["version_number"]
+    dep = "INSERT INTO deployments (migration_id, target_database_id, kind, status, executed_by) VALUES (%s, %s, %s, %s, %s)"
+    violates(db, errors.CheckViolation, "ck_deployments_kind", dep, (base["mig"], base["tdb"], "undo", "queued", base["dba"]))
+    violates(db, errors.CheckViolation, "ck_deployments_status", dep, (base["mig"], base["tdb"], "apply", "ok", base["dba"]))
+
+    def applied():
+        return db.execute("SELECT version_number FROM applied_migrations WHERE target_database_id = %s",
+                          (base["tdb"],)).fetchall()
+
+    db.execute(dep, (base["mig"], base["tdb"], "apply", "failed", base["dba"]))
+    assert applied() == []                                    # falha não conta
+    db.execute(dep, (base["mig"], base["tdb"], "apply", "succeeded", base["dba"]))
+    assert applied() == [{"version_number": v}]
+    db.execute(dep, (base["mig"], base["tdb"], "rollback", "succeeded", base["dba"]))
+    assert applied() == []                                    # o último sucesso foi um rollback
+    db.execute(dep, (base["mig"], base["tdb"], "apply", "succeeded", base["dba"]))
+    assert applied() == [{"version_number": v}]

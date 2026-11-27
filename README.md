@@ -45,12 +45,23 @@ A implementação fica em `backend/` (Python, FastAPI, psycopg 3 com SQL puro). 
 
 - O `default` de coluna aceita só literal (número, texto entre aspas, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp` e `gen_random_uuid()`. O Liquibase põe o default no SQL sem escapar, então qualquer outra coisa é recusada.
 
-**Testes**, contra um banco descartável com o seed aplicado:
+## Testes
+
+Um comando roda tudo numa stack descartável e derruba no fim. Cada execução começa com o banco limpo, usa só dados fictícios e um `.env` próprio gerado na hora, então não mexe no seu `.env` nem no banco de dev.
 
 ```bash
-docker compose exec -e HUB_COOKIE_SECURE=false hub-api pytest
-scripts/check-generated-with-liquibase.sh   # roda os arquivos gerados no Liquibase: update, filtro por label e rollback
+scripts/test.sh              # tudo, inclusive o lint do contrato (npx @redocly/cli)
+SKIP_LINT=1 scripts/test.sh  # sem o lint
 ```
+
+| Etapa | O que confere |
+| --- | --- |
+| `pytest` (`backend/tests/`) | **Geração** (`test_generation.py`): YAML e SQL gerados, validações, injeção no default. **Sessão** (`test_auth.py`): cookie adulterado ou expirado. **Schema do banco** (`test_db_schema.py`): cada CHECK, FK e UNIQUE pelo nome da constraint, o "só insert" de `decisions` como `hub_app` e a view `applied_migrations`. **API** (`test_api.py`): todas as rotas implementadas, e **toda resposta é conferida contra o `openapi.yaml`** (`contract.py`). Status não documentado ou corpo fora do schema faz o teste falhar. Sai com relatório de cobertura. |
+| `scripts/check-hub-changelog.sh` | O changelog do hub, num Postgres separado: aplica do zero, roda de novo sem aplicar nada, desfaz tudo (schema e papel somem), reaplica e recusa um changeset editado por checksum. |
+| `scripts/check-generated-with-liquibase.sh` | Os arquivos que o hub gera rodam no Liquibase: `update-sql`, `update`, filtro por label de cliente, `rollback-count` e o schema de volta ao inicial. |
+| lint | `@redocly/cli lint` no contrato, com as regras de `redocly.yaml`. |
+
+Todas as etapas rodam mesmo se uma falhar, e o resumo no fim mostra quais passaram. Regra do projeto: código novo entra com teste, e card só vai para Feito com testes e um report.
 
 ## Convenções
 

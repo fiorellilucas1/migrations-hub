@@ -1,9 +1,7 @@
 # Exceções pontuais do lint (formato do Redocly CLI).
-# As rotas de login só redirecionam (302): não têm resposta 2XX, e o início do login
-# não tem caso de erro 4XX. Os erros do callback viram redirecionamento para o front.
+# As rotas de login só redirecionam (302), então não têm resposta 2XX.
+# Os erros do callback viram redirecionamento para o front.
 api/openapi.yaml:
   operation-2xx-response:
     - '#/paths/~1auth~1github~1login/get/responses'
     - '#/paths/~1auth~1github~1callback/get/responses'
-  operation-4xx-response:
-    - '#/paths/~1auth~1github~1login/get/responses'
