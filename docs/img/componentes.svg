@@ -1,30 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" width="1000" height="540" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" width="1100" height="760" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Componentes do migrations-hub</title>
-  <desc>Navegador ou curl falam com o hub-api. hub-api, hub-worker e hub-runner usam o banco hub-db. O hub-worker publica no repositório hub-git. O hub-runner cria um banco por check no check-db, que fica na rede interna checks. O hub-migrate aplica o schema do hub no hub-db.</desc>
+  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador ou curl acessa o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de baseline é montado só leitura no hub-runner.</desc>
   <style>
     .bg { fill: #ffffff; }
+    .host { fill: #fafbfc; stroke: #8b93a1; stroke-width: 1.5; }
+    .net { fill: #4f7cff; fill-opacity: 0.04; stroke: #4f7cff; stroke-width: 1.4; stroke-dasharray: 7 5; }
+    .net-chk { fill: #f59e0b; fill-opacity: 0.08; stroke: #d97706; stroke-width: 1.4; stroke-dasharray: 7 5; }
     .svc { fill: #eef4ff; stroke: #4f7cff; stroke-width: 1.5; }
-    .store { fill: #f6f7f9; stroke: #8b93a1; stroke-width: 1.5; }
-    .store-top { fill: #e9ebef; stroke: #8b93a1; stroke-width: 1.5; }
-    .ghost { fill: none; stroke: #8b93a1; stroke-width: 1.5; stroke-dasharray: 5 4; }
-    .net { fill: #fff7ed; stroke: #f59e0b; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .job { fill: #eef4ff; stroke: #4f7cff; stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .store { fill: #f2f4f7; stroke: #6e7781; stroke-width: 1.5; }
+    .store-top { fill: #e4e7ec; stroke: #6e7781; stroke-width: 1.5; }
+    .vol { fill: #f5f0ff; stroke: #8250df; stroke-width: 1.5; }
+    .vol-top { fill: #ebe2fd; stroke: #8250df; stroke-width: 1.5; }
+    .file { fill: #f5f0ff; stroke: #8250df; stroke-width: 1.5; }
+    .ext { fill: #ffffff; stroke: #59636e; stroke-width: 1.5; }
+    .h-host { fill: #1f2328; font-size: 15px; font-weight: 700; }
+    .h-net { fill: #3b5bdb; font-size: 12.5px; font-weight: 600; }
+    .h-chk { fill: #b45309; font-size: 12.5px; font-weight: 600; }
     .title { fill: #1f2328; font-size: 16px; font-weight: 600; }
-    .sub { fill: #59636e; font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .sub { fill: #59636e; font-size: 12px; }
     .lbl { fill: #59636e; font-size: 12px; }
-    .net-lbl { fill: #b45309; font-size: 12px; font-weight: 600; }
-    .arrow { stroke: #59636e; stroke-width: 1.6; fill: none; }
+    .lbl-vol { fill: #8250df; font-size: 12px; font-weight: 600; }
+    .conn { stroke: #59636e; stroke-width: 1.6; fill: none; }
+    .mount { stroke: #8250df; stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
     .head { fill: #59636e; }
     @media (prefers-color-scheme: dark) {
       .bg { fill: #0d1117; }
-      .svc { fill: #16223b; stroke: #6d8cff; }
-      .store { fill: #161b22; stroke: #6e7681; }
-      .store-top { fill: #1f252e; stroke: #6e7681; }
-      .ghost { stroke: #6e7681; }
-      .net { fill: #2a1d0b; stroke: #d29922; }
-      .title { fill: #e6edf3; }
+      .host { fill: #11161d; stroke: #6e7681; }
+      .net { fill: #6d8cff; fill-opacity: 0.06; stroke: #6d8cff; }
+      .net-chk { fill: #d29922; fill-opacity: 0.08; stroke: #d29922; }
+      .svc, .job { fill: #16223b; stroke: #6d8cff; }
+      .store { fill: #161b22; stroke: #8b949e; }
+      .store-top { fill: #1f252e; stroke: #8b949e; }
+      .vol, .file { fill: #1d1530; stroke: #a371f7; }
+      .vol-top { fill: #271c40; stroke: #a371f7; }
+      .ext { fill: #0d1117; stroke: #9198a1; }
+      .h-host, .title { fill: #e6edf3; }
+      .h-net { fill: #8ea7ff; }
+      .h-chk { fill: #e3b341; }
       .sub, .lbl { fill: #9198a1; }
-      .net-lbl { fill: #e3b341; }
-      .arrow { stroke: #9198a1; }
+      .lbl-vol { fill: #a371f7; }
+      .conn { stroke: #9198a1; }
+      .mount { stroke: #a371f7; }
       .head { fill: #9198a1; }
     }
   </style>
@@ -34,66 +52,116 @@
     </marker>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1000" height="540" rx="12"/>
+  <rect class="bg" x="0" y="0" width="1100" height="760" rx="12"/>
 
-  <!-- quem usa -->
-  <rect class="ghost" x="20" y="262" width="140" height="52" rx="26"/>
-  <text class="title" x="90" y="293" text-anchor="middle" font-size="14">Navegador / curl</text>
+  <!-- fora da máquina -->
+  <rect class="ext" x="300" y="22" width="200" height="50" rx="25"/>
+  <text class="title" x="400" y="52" text-anchor="middle" font-size="14">Navegador / curl</text>
+  <rect class="ext" x="610" y="22" width="180" height="50" rx="25"/>
+  <text class="title" x="700" y="52" text-anchor="middle" font-size="14">psql (opcional)</text>
+
+  <!-- máquina local -->
+  <rect class="host" x="20" y="104" width="1060" height="640" rx="14"/>
+  <text class="h-host" x="40" y="130">Máquina local · docker compose</text>
+
+  <!-- redes -->
+  <rect class="net" x="220" y="146" width="840" height="414" rx="12"/>
+  <text class="h-net" x="236" y="168">rede default</text>
+
+  <rect class="net-chk" x="234" y="440" width="306" height="272" rx="12"/>
+  <text class="h-chk" x="250" y="700">rede checks (internal: sem saída)</text>
 
   <!-- serviços -->
-  <rect class="svc" x="230" y="110" width="200" height="76" rx="10"/>
-  <text class="title" x="330" y="143" text-anchor="middle">hub-worker</text>
-  <text class="sub" x="330" y="164" text-anchor="middle">publica branch, commit e PR</text>
+  <rect class="svc" x="300" y="182" width="200" height="70" rx="10"/>
+  <text class="title mono" x="400" y="212" text-anchor="middle">hub-api</text>
+  <text class="sub" x="400" y="232" text-anchor="middle">FastAPI · HTTP da API</text>
 
-  <rect class="svc" x="230" y="250" width="200" height="76" rx="10"/>
-  <text class="title" x="330" y="283" text-anchor="middle">hub-api</text>
-  <text class="sub" x="330" y="304" text-anchor="middle">FastAPI · 127.0.0.1:8000</text>
+  <rect class="svc" x="300" y="292" width="200" height="70" rx="10"/>
+  <text class="title mono" x="400" y="322" text-anchor="middle">hub-worker</text>
+  <text class="sub" x="400" y="342" text-anchor="middle">publica branch e commit</text>
 
-  <rect class="svc" x="230" y="390" width="200" height="76" rx="10"/>
-  <text class="title" x="330" y="423" text-anchor="middle">hub-runner</text>
-  <text class="sub" x="330" y="444" text-anchor="middle">checks · lê os arquivos do Git</text>
+  <rect class="svc" x="300" y="470" width="200" height="70" rx="10"/>
+  <text class="title mono" x="400" y="500" text-anchor="middle">hub-runner</text>
+  <text class="sub" x="400" y="520" text-anchor="middle">checks · nas duas redes</text>
 
-  <rect class="svc" x="790" y="250" width="190" height="76" rx="10"/>
-  <text class="title" x="885" y="283" text-anchor="middle">hub-migrate</text>
-  <text class="sub" x="885" y="304" text-anchor="middle">aplica o schema e termina</text>
-
-  <!-- hub-git -->
-  <path class="store" d="M520,120 v60 a105,12 0 0 0 210,0 v-60"/>
-  <ellipse class="store-top" cx="625" cy="120" rx="105" ry="12"/>
-  <text class="title" x="625" y="156" text-anchor="middle">hub-git</text>
-  <text class="sub" x="625" y="176" text-anchor="middle">repositório de changelogs</text>
+  <rect class="job" x="860" y="296" width="180" height="70" rx="10"/>
+  <text class="title mono" x="950" y="326" text-anchor="middle">hub-migrate</text>
+  <text class="sub" x="950" y="346" text-anchor="middle">roda na subida e termina</text>
 
   <!-- hub-db -->
-  <path class="store" d="M520,252 v72 a105,12 0 0 0 210,0 v-72"/>
-  <ellipse class="store-top" cx="625" cy="252" rx="105" ry="12"/>
-  <text class="title" x="625" y="290" text-anchor="middle">hub-db</text>
-  <text class="sub" x="625" y="310" text-anchor="middle">Postgres 16 · schema hub · filas</text>
+  <path class="store" d="M600,282 v96 a100,12 0 0 0 200,0 v-96"/>
+  <ellipse class="store-top" cx="700" cy="282" rx="100" ry="12"/>
+  <text class="title mono" x="700" y="320" text-anchor="middle">hub-db</text>
+  <text class="sub" x="700" y="340" text-anchor="middle">Postgres 16 · schema hub</text>
+  <text class="sub" x="700" y="358" text-anchor="middle">filas: requests, check_runs</text>
 
-  <!-- rede checks + check-db -->
-  <rect class="net" x="498" y="382" width="254" height="138" rx="12"/>
-  <text class="net-lbl" x="512" y="402">rede interna checks</text>
-  <path class="store" d="M520,424 v58 a105,12 0 0 0 210,0 v-58"/>
-  <ellipse class="store-top" cx="625" cy="424" rx="105" ry="12"/>
-  <text class="title" x="625" y="460" text-anchor="middle">check-db</text>
-  <text class="sub" x="625" y="480" text-anchor="middle">um banco run_&lt;id&gt; por check</text>
+  <!-- check-db -->
+  <path class="store" d="M310,604 v50 a90,11 0 0 0 180,0 v-50"/>
+  <ellipse class="store-top" cx="400" cy="604" rx="90" ry="11"/>
+  <text class="title mono" x="400" y="634" text-anchor="middle">check-db</text>
+  <text class="sub" x="400" y="652" text-anchor="middle">um banco run_&lt;id&gt; por check</text>
 
-  <!-- setas -->
-  <line class="arrow" x1="160" y1="288" x2="228" y2="288" marker-end="url(#a)"/>
-  <text class="lbl" x="195" y="278" text-anchor="middle">HTTP</text>
+  <!-- volumes e arquivos (fora das redes) -->
+  <path class="vol" d="M45,390 v48 a75,10 0 0 0 150,0 v-48"/>
+  <ellipse class="vol-top" cx="120" cy="390" rx="75" ry="10"/>
+  <text class="title mono" x="120" y="420" text-anchor="middle" font-size="14">hub-git</text>
+  <text class="sub" x="120" y="438" text-anchor="middle">volume · repo bare</text>
 
-  <line class="arrow" x1="430" y1="150" x2="518" y2="150" marker-end="url(#a)"/>
-  <text class="lbl" x="474" y="140" text-anchor="middle">push</text>
+  <path class="file" d="M45,596 h128 l22,22 v42 h-150 z"/>
+  <text class="title mono" x="120" y="630" text-anchor="middle" font-size="13">baseline</text>
+  <text class="sub" x="120" y="648" text-anchor="middle">arquivo do host</text>
 
-  <line class="arrow" x1="430" y1="288" x2="518" y2="288" marker-end="url(#a)"/>
-  <text class="lbl" x="474" y="278" text-anchor="middle">SQL</text>
+  <path class="vol" d="M620,604 v40 a80,10 0 0 0 160,0 v-40"/>
+  <ellipse class="vol-top" cx="700" cy="604" rx="80" ry="10"/>
+  <text class="title mono" x="700" y="632" text-anchor="middle" font-size="14">hub-db-data</text>
+  <text class="sub" x="700" y="650" text-anchor="middle">volume · dados</text>
 
-  <line class="arrow" x1="430" y1="174" x2="536" y2="250" marker-end="url(#a)"/>
-  <text class="lbl" x="480" y="207" text-anchor="start">fila generating</text>
+  <path class="file" d="M875,596 h128 l22,22 v42 h-150 z"/>
+  <text class="title mono" x="950" y="630" text-anchor="middle" font-size="13">db/changelog</text>
+  <text class="sub" x="950" y="648" text-anchor="middle">pasta do host</text>
 
-  <line class="arrow" x1="430" y1="404" x2="536" y2="332" marker-end="url(#a)"/>
-  <text class="lbl" x="484" y="372" text-anchor="start">fila check_runs</text>
+  <!-- conexões de rede -->
+  <line class="conn" x1="400" y1="72" x2="400" y2="180" marker-end="url(#a)"/>
+  <text class="lbl mono" x="410" y="96">127.0.0.1:8000</text>
 
-  <line class="arrow" x1="430" y1="452" x2="518" y2="452" marker-end="url(#a)"/>
+  <line class="conn" x1="700" y1="72" x2="700" y2="268" marker-end="url(#a)"/>
+  <text class="lbl mono" x="710" y="96">127.0.0.1:HUB_DB_PORT</text>
 
-  <line class="arrow" x1="790" y1="288" x2="732" y2="288" marker-end="url(#a)"/>
+  <line class="conn" x1="500" y1="226" x2="612" y2="288" marker-end="url(#a)"/>
+  <text class="lbl" x="560" y="244" text-anchor="middle">SQL</text>
+
+  <line class="conn" x1="500" y1="327" x2="598" y2="327" marker-end="url(#a)"/>
+  <text class="lbl" x="549" y="318" text-anchor="middle">SQL</text>
+
+  <line class="conn" x1="500" y1="490" x2="650" y2="392" marker-end="url(#a)"/>
+  <text class="lbl" x="584" y="452" text-anchor="start">SQL</text>
+
+  <line class="conn" x1="860" y1="331" x2="802" y2="331" marker-end="url(#a)"/>
+  <text class="lbl" x="831" y="322" text-anchor="middle">schema</text>
+
+  <line class="conn" x1="400" y1="540" x2="400" y2="591" marker-end="url(#a)"/>
+  <text class="lbl" x="410" y="582">cria e apaga run_&lt;id&gt;</text>
+
+  <!-- montagens -->
+  <path class="mount" d="M195,404 C250,404 250,327 300,327"/>
+  <text class="lbl-vol" x="252" y="350" text-anchor="middle">rw</text>
+
+  <path class="mount" d="M195,424 C250,424 250,495 300,495"/>
+  <text class="lbl-vol" x="252" y="470" text-anchor="middle">ro</text>
+
+  <path class="mount" d="M195,620 C255,620 250,525 300,525"/>
+  <text class="lbl-vol" x="262" y="590" text-anchor="middle">ro</text>
+
+  <line class="mount" x1="700" y1="390" x2="700" y2="594"/>
+
+  <line class="mount" x1="950" y1="366" x2="950" y2="596"/>
+  <text class="lbl-vol" x="960" y="480">ro</text>
+
+  <!-- legenda -->
+  <line class="conn" x1="580" y1="722" x2="616" y2="722" marker-end="url(#a)"/>
+  <text class="lbl" x="624" y="726">conexão de rede</text>
+  <line class="mount" x1="740" y1="722" x2="776" y2="722"/>
+  <text class="lbl" x="784" y="726">montagem (rw/ro)</text>
+  <rect class="job" x="904" y="712" width="28" height="20" rx="4"/>
+  <text class="lbl" x="940" y="726">roda e termina</text>
 </svg>

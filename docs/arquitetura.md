@@ -17,9 +17,15 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | `hub-runner` | Roda os checks de cada commit (dry-run, lint, aplicar, desfazer, reaplicar). | `backend/runner.Dockerfile` (Liquibase + Python + cliente do Postgres) |
 | `check-db` | Postgres só dos checks. Cada check cria um banco `run_<id>` e apaga no fim. Fica na rede interna `checks`, que o `hub-db` não enxerga. | `${HUB_CHECK_PG_IMAGE}` (padrão `postgres:16`) |
 
-**Volumes:**
+**Redes:**
+- `default`: todos os serviços menos o `check-db`. Só o `hub-api` (`8000`) e o `hub-db` (`HUB_DB_PORT`) são expostos na máquina, e só em `127.0.0.1`.
+- `checks` (`internal: true`, sem saída): o `check-db` e o `hub-runner`. O runner é o único serviço nas duas redes.
+
+**Volumes e arquivos montados:**
 - `hub-db-data`: os dados do banco do hub.
-- `hub-git`: o repositório de changelogs. O worker escreve nele e o runner só lê.
+- `hub-git`: o repositório de changelogs (bare). O worker escreve nele (`rw`) e o runner só lê (`ro`).
+- `db/changelog` (pasta do host): as migrations do próprio hub, só leitura no `hub-migrate`.
+- Baseline (`HUB_BASELINE_FILE`, arquivo do host): só leitura no `hub-runner`.
 
 ## Ciclo de vida de uma requisição
 
