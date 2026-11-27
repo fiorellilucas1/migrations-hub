@@ -735,7 +735,11 @@ components:
         nullable: { type: boolean, default: true }
         default:
           type: [string, "null"]
-          description: Expressão SQL do default, por exemplo `now()` ou `'ativo'`.
+          description: |
+            Só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou uma destas funções:
+            `now()`, `current_date`, `current_timestamp`, `localtimestamp`, `gen_random_uuid()`. Qualquer
+            outra expressão deixa a requisição em `generation_failed`, porque o Liquibase põe o valor no SQL
+            sem escapar.
         primary_key:
           type: boolean
           default: false

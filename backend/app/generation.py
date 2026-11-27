@@ -19,6 +19,10 @@ SCOPE = re.compile(r"^(core|client:[a-z0-9_-]+)$")
 LIQUIBASE_DIRECTIVE = re.compile(r"^\s*--\s*(liquibase|changeset|rollback|comment|precondition)", re.I | re.M)
 
 CONCURRENTLY = re.compile(r"\bconcurrently\b", re.I)
+# Default de coluna: só literal (número, texto entre aspas, true/false/null) ou uma função da lista.
+# Qualquer outra coisa é recusada, porque o Liquibase põe o valor no SQL sem escapar.
+DEFAULT_LITERAL = re.compile(r"^(-?\d+(\.\d+)?|'([^'\\]|'')*'|true|false|null)$", re.I)
+DEFAULT_FUNCTIONS = {"now()", "current_date", "current_timestamp", "localtimestamp", "gen_random_uuid()"}
 
 SLUG_MAX = 40
 
@@ -73,8 +77,14 @@ def _column(col: dict[str, Any], where: str, allow_pk: bool, errors: list[str]) 
         errors.append(f"{where}: primary_key só é aceito em create_table (coluna '{name}')")
 
     column: dict[str, Any] = {"name": name, "type": data_type}
-    if col.get("default") not in (None, ""):
-        column["defaultValueComputed"] = col["default"]
+    default = col.get("default")
+    if default not in (None, ""):
+        default = default.strip()
+        if not (DEFAULT_LITERAL.match(default) or default.lower() in DEFAULT_FUNCTIONS):
+            errors.append(f"{where}: default '{col['default']}' não aceito na coluna '{name}'; use número, "
+                          f"texto entre aspas simples, true, false, null ou uma de: "
+                          f"{', '.join(sorted(DEFAULT_FUNCTIONS))}")
+        column["defaultValueComputed"] = default
     constraints: dict[str, Any] = {}
     if col.get("primary_key"):
         constraints["primaryKey"] = True

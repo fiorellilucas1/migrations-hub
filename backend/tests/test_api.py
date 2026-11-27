@@ -4,6 +4,8 @@ Rodar dentro do container da API (as variáveis HUB_* vêm do compose):
     docker compose run --rm -e HUB_COOKIE_SECURE=false hub-api pytest
 """
 import os
+import threading
+import time
 import uuid
 
 import pytest
@@ -31,12 +33,14 @@ def login(c):
     return c
 
 
-def cookie_for(c, github_id):
-    """Sessão de outro usuário do seed, assinada com o mesmo segredo."""
+def client_as(c, github_id):
+    """Outro cliente HTTP, logado como outro usuário (sessão assinada com o mesmo segredo)."""
     s = c.app.state.settings
     with c.app.state.pool.connection() as conn:
         uid = conn.execute("SELECT id FROM users WHERE github_id = %s", (github_id,)).fetchone()["id"]
-    return {COOKIE: make_session(s.session_secret, uid, 1)}
+    other = TestClient(c.app)
+    other.cookies.set(COOKIE, make_session(s.session_secret, uid, 1))
+    return other
 
 
 def new_request(c, **overrides):
@@ -101,7 +105,7 @@ def test_correcao_por_outro_usuario_403(client):
     bad = {"sql": "SELECT 1;", "rollback_sql": "   "}
     body = new_request(client, mode="sql", input=bad).json()
     assert body["status"] == "generation_failed"
-    r = client.patch(f"{API}/requests/{body['id']}", json={"title": "x"}, cookies=cookie_for(client, 1002))
+    r = client_as(client, 1002).patch(f"{API}/requests/{body['id']}", json={"title": "x"})
     assert r.status_code == 403
 
 
@@ -123,3 +127,111 @@ def test_logout(client):
     assert client.post(f"{API}/auth/logout").status_code == 204
     client.cookies.clear()
     assert client.get(f"{API}/me").status_code == 401
+
+
+BAD_GUIDED = {"operations": [{"type": "add_column", "table": "Member",
+                              "column": {"name": "email", "data_type": "varchar(255)"}}]}
+
+
+def user_id(c, github_id):
+    with c.app.state.pool.connection() as conn:
+        return conn.execute("SELECT id FROM users WHERE github_id = %s", (github_id,)).fetchone()["id"]
+
+
+def test_detalhe_404(client):
+    assert login(client).get(f"{API}/requests/999999999").status_code == 404
+
+
+def test_detalhe_com_migrations_checks_e_decisoes(client):
+    req = new_request(login(client)).json()
+    dba = user_id(client, 1002)
+    with client.app.state.pool.connection() as conn:
+        m1, m2 = (conn.execute(
+            """INSERT INTO migrations (request_id, changeset_id, file_path, scope, commit_sha)
+               VALUES (%s, 'cs', 'f.yaml', 'core', %s) RETURNING id""", (req["id"], sha)).fetchone()["id"]
+            for sha in ("a" * 40, "b" * 40))
+        cr1 = conn.execute("INSERT INTO check_runs (migration_id, status) VALUES (%s, 'failed') RETURNING id",
+                           (m1,)).fetchone()["id"]
+        conn.execute("INSERT INTO check_runs (migration_id, status) VALUES (%s, 'succeeded')", (m2,))
+        conn.execute("""INSERT INTO decisions (migration_id, decision, origin, check_run_id, reason)
+                        VALUES (%s, 'rejected', 'automatic', %s, 'lint falhou')""", (m1, cr1))
+        conn.execute("""INSERT INTO decisions (migration_id, decision, origin, user_id, reason)
+                        VALUES (%s, 'approved', 'dba', %s, 'ok')""", (m2, dba))
+    body = client.get(f"{API}/requests/{req['id']}").json()
+    ms = body["migrations"]
+    assert [m["id"] for m in ms] == [m2, m1]                      # mais nova primeiro
+    assert [m["is_latest_commit"] for m in ms] == [True, False]
+    assert ms[0]["decisions"][0]["user"]["github_login"] == "dba-bia"
+    assert ms[1]["decisions"][0]["user"] is None
+    assert ms[1]["decisions"][0]["check_run_id"] == cr1
+    assert [c["status"] for c in ms[1]["check_runs"]] == ["failed"]
+
+
+def test_filtros_status_e_requester(client):
+    login(client)
+    new_request(client, input=BAD_GUIDED)
+    new_request(client)
+    failed = client.get(f"{API}/requests", params={"mine": True, "status": "generation_failed"}).json()["items"]
+    assert failed and all(i["status"] == "generation_failed" for i in failed)
+    dba = user_id(client, 1002)
+    other = client.get(f"{API}/requests", params={"requester_id": dba}).json()["items"]
+    assert all(i["requester"]["id"] == dba for i in other)
+
+
+def test_cursor_e_limit_invalidos_400(client):
+    login(client)
+    assert client.get(f"{API}/requests", params={"cursor": "nao-e-cursor"}).status_code == 400
+    assert client.get(f"{API}/requests", params={"limit": 0}).status_code == 400
+    assert client.get(f"{API}/requests", params={"limit": 101}).status_code == 400
+
+
+def test_patch_input_de_outro_modo_400(client):
+    body = new_request(login(client), input=BAD_GUIDED).json()
+    r = client.patch(f"{API}/requests/{body['id']}", json={"input": {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}})
+    assert r.status_code == 400
+
+
+def test_patch_troca_scope_muda_a_pasta(client):
+    body = new_request(login(client), input=BAD_GUIDED).json()
+    r = client.patch(f"{API}/requests/{body['id']}", json={"scope": "client:clientea", "input": GUIDED_OK}).json()
+    assert r["scope"] == "client:clientea"
+    assert r["generated_file"]["file_path"].startswith("changelogs/client-clientea/")
+
+
+def test_default_com_injecao_vira_generation_failed(client):
+    bad = {"operations": [{"type": "add_column", "table": "iam.member",
+                           "column": {"name": "x", "data_type": "text", "default": "now()); DROP TABLE iam.member; --"}}]}
+    body = new_request(login(client), input=bad).json()
+    assert body["status"] == "generation_failed"
+    assert "não aceito" in body["generation_error"]
+
+
+def test_usuario_inativo_403(client):
+    gid = int(uuid.uuid4().int % 10**9) + 10**9
+    with client.app.state.pool.connection() as conn:
+        conn.execute("INSERT INTO users (github_id, github_login, role, is_active) VALUES (%s, 'inativo', 'dev', false)",
+                     (gid,))
+    assert client_as(client, gid).get(f"{API}/me").status_code == 403
+
+
+def test_callback_501(client):
+    assert client.get(f"{API}/auth/github/callback", params={"code": "x", "state": "y"}).status_code == 501
+
+
+def test_patch_concorrente_espera_o_lock(client):
+    body = new_request(login(client), input=BAD_GUIDED).json()
+    pool = client.app.state.pool
+    holder = pool.getconn()
+    holder.execute("SELECT 1 FROM requests WHERE id = %s FOR UPDATE", (body["id"],))
+    result = {}
+    t = threading.Thread(target=lambda: result.update(
+        r=client.patch(f"{API}/requests/{body['id']}", json={"input": GUIDED_OK})))
+    t.start()
+    time.sleep(0.7)
+    assert t.is_alive()          # o PATCH está esperando o lock
+    holder.rollback()
+    pool.putconn(holder)
+    t.join(10)
+    assert result["r"].status_code == 200
+    # o segundo PATCH já encontra a requisição corrigida
+    assert client.patch(f"{API}/requests/{body['id']}", json={"input": GUIDED_OK}).status_code == 409

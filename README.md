@@ -43,10 +43,13 @@ A implementação fica em `backend/` (Python, FastAPI, psycopg 3 com SQL puro). 
 - Modo SQL: SQL formatado do Liquibase com `--rollback` vindo do `rollback_sql`. Ganha `runInTransaction:false` quando tem `CONCURRENTLY`, e `splitStatements:false` quando tem bloco `$$`.
 - Erro de regra (nome ou tipo inválido, coluna repetida, rollback vazio) deixa a requisição em `generation_failed` com o motivo em `generation_error`. O solicitante corrige com `PATCH /requests/{id}`.
 
+- O `default` de coluna aceita só literal (número, texto entre aspas, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp` e `gen_random_uuid()`. O Liquibase põe o default no SQL sem escapar, então qualquer outra coisa é recusada.
+
 **Testes**, contra um banco descartável com o seed aplicado:
 
 ```bash
 docker compose exec -e HUB_COOKIE_SECURE=false hub-api pytest
+scripts/check-generated-with-liquibase.sh   # roda os arquivos gerados no Liquibase: update, filtro por label e rollback
 ```
 
 ## Convenções

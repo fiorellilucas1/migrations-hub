@@ -92,3 +92,92 @@ def test_sql_errors():
 def test_invalid_scope():
     with pytest.raises(GenerationError):
         gen("sql", {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}, scope="foo")
+
+
+def add_col(column, **kw):
+    return gen("guided", {"operations": [{"type": "add_column", "table": "iam.member", "column": column}]}, **kw)
+
+
+@pytest.mark.parametrize("default", [
+    "now()); DROP TABLE iam.member; --",
+    "1; DROP TABLE x",
+    "'a'' ; drop table x; --",
+    "'sem fechar",
+    "pg_sleep(10)",
+    "(select 1)",
+    "'a\\'",
+])
+def test_default_rejeita_injecao(default):
+    with pytest.raises(GenerationError) as e:
+        add_col({"name": "x", "data_type": "text", "default": default})
+    assert "não aceito" in e.value.errors[0]
+
+
+@pytest.mark.parametrize("default", [
+    "0", "-1.5", "'ativo'", "'it''s'", "''", "true", "FALSE", "null",
+    "now()", "NOW()", "current_date", "current_timestamp", "gen_random_uuid()",
+])
+def test_default_aceita_literal_e_funcao(default):
+    f = add_col({"name": "x", "data_type": "text", "default": default})
+    col = yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]["changes"][0]["addColumn"]["columns"][0]
+    assert col["column"]["defaultValueComputed"] == default
+
+
+@pytest.mark.parametrize("data_type", ["numeric(10,2)", "numeric(10, 2)", "text[]", "varchar(255)[]",
+                                       "timestamp with time zone", "double precision"])
+def test_tipos_validos(data_type):
+    add_col({"name": "x", "data_type": data_type})
+
+
+@pytest.mark.parametrize("data_type", ["int;", "varchar(", "text) ; drop", "", "1int"])
+def test_tipos_invalidos(data_type):
+    with pytest.raises(GenerationError):
+        add_col({"name": "x", "data_type": data_type})
+
+
+def test_titulo_com_acento_e_quebra_de_linha():
+    f = add_col({"name": "x", "data_type": "text"}, title="Coluna de situação\npara o sócio")
+    assert f.file_path.endswith("_coluna-de-situacao-para-o-socio.yaml")
+    cs = yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]
+    assert cs["comment"] == "Coluna de situação para o sócio"
+
+
+def test_varias_operacoes_num_changeset():
+    f = gen("guided", {"operations": [
+        {"type": "create_table", "table": "iam.a", "columns": [{"name": "id", "data_type": "bigint", "primary_key": True}]},
+        {"type": "add_column", "table": "iam.member", "column": {"name": "a_id", "data_type": "bigint"}},
+        {"type": "add_column", "table": "iam.member", "column": {"name": "b", "data_type": "text"}},
+    ]})
+    changes = yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]["changes"]
+    assert [list(c)[0] for c in changes] == ["createTable", "addColumn", "addColumn"]
+
+
+def test_add_column_repetido():
+    op = {"type": "add_column", "table": "iam.member", "column": {"name": "b", "data_type": "text"}}
+    with pytest.raises(GenerationError) as e:
+        gen("guided", {"operations": [op, op]})
+    assert "mais de uma vez" in e.value.errors[0]
+
+
+def test_sql_varios_comandos_e_rollback_multilinha():
+    f = gen("sql", {
+        "sql": "ALTER TABLE iam.member ADD COLUMN a int;\nALTER TABLE iam.member ADD COLUMN b int;",
+        "rollback_sql": "ALTER TABLE iam.member DROP COLUMN b;\n\nALTER TABLE iam.member DROP COLUMN a;",
+    })
+    lines = f.content.splitlines()
+    assert lines.count("--rollback ALTER TABLE iam.member DROP COLUMN b;") == 1
+    assert lines.count("--rollback ALTER TABLE iam.member DROP COLUMN a;") == 1
+    assert "--rollback" not in lines  # linha vazia não vira --rollback
+    assert "runInTransaction" not in f.content
+
+
+def test_concurrently_so_no_rollback():
+    f = gen("sql", {"sql": "DROP INDEX CONCURRENTLY iam.ix_a;", "rollback_sql": "CREATE INDEX CONCURRENTLY ix_a ON iam.a (id);"})
+    assert "runInTransaction:false" in f.content
+    f = gen("sql", {"sql": "SELECT 1;", "rollback_sql": "CREATE INDEX CONCURRENTLY ix_a ON iam.a (id);"})
+    assert "runInTransaction:false" in f.content
+
+
+def test_slug_vazio_e_longo():
+    f = add_col({"name": "x", "data_type": "text"}, title="???")
+    assert f.file_path.endswith("r42_migration.yaml")
