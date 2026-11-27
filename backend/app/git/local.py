@@ -80,3 +80,6 @@ class LocalGitProvider(GitProvider):
                 self._git("push", "--quiet", "origin", branch, cwd=w)
             sha = self._git("rev-parse", "HEAD", cwd=w)
         return PublishResult(commit_sha=sha, pr_url=f"local:{branch}")
+
+    def read_file(self, ref: str, path: str) -> str:
+        return self._git("--git-dir", str(self.repo), "show", f"{ref}:{path}", cwd=self.repo)

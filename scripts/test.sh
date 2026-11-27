@@ -23,6 +23,7 @@ HUB_SESSION_SECRET=$(openssl rand -hex 32)
 HUB_AUTH_MODE=dev
 HUB_DEV_USER_GITHUB_ID=1001
 HUB_COOKIE_SECURE=false
+HUB_CHECK_DB_PASSWORD=$(openssl rand -hex 16)
 EOF
 C=(docker compose -p "$project" --env-file "$env_file")
 cleanup() { "${C[@]}" down -v --remove-orphans >/dev/null 2>&1; rm -rf "$work"; }
@@ -36,8 +37,9 @@ run() {  # run "<nome>" comando...
 }
 
 echo "######## subindo a stack $project"
-# Sem o hub-worker aqui: ele pegaria da fila as requisições que os testes criam. Ele sobe na etapa própria.
-if ! "${C[@]}" up -d --build hub-db hub-migrate hub-api > "$work/up.log" 2>&1; then cat "$work/up.log"; exit 1; fi
+# Sem o hub-worker e o hub-runner aqui: eles pegariam da fila o que os testes criam. Sobem na etapa própria.
+if ! "${C[@]}" up -d --build hub-db hub-migrate hub-api check-db > "$work/up.log" 2>&1; then cat "$work/up.log"; exit 1; fi
+if ! "${C[@]}" build hub-runner > "$work/build-runner.log" 2>&1; then cat "$work/build-runner.log"; exit 1; fi
 "${C[@]}" wait hub-migrate >/dev/null 2>&1
 if [ "$(docker inspect -f '{{.State.ExitCode}}' "$("${C[@]}" ps -aq hub-migrate)")" != "0" ]; then
   "${C[@]}" logs hub-migrate; echo "FALHOU: migrations do hub"; exit 1
@@ -48,25 +50,27 @@ run "pytest (unitários, schema, API e contrato) com cobertura" \
   "${C[@]}" run --rm -T --no-deps -v "$PWD/api:/spec:ro" -e HUB_OPENAPI=/spec/openapi.yaml \
   -e HUB_COOKIE_SECURE=false hub-api \
   pytest -q -p no:cacheprovider -W ignore::DeprecationWarning --cov=app --cov-report=term-missing
+run "runner (Liquibase e Postgres dos checks de verdade)" \
+  "${C[@]}" run --rm -T --no-deps hub-runner pytest -q -p no:cacheprovider --cov=app.runner --cov-report=term-missing tests/test_runner_integration.py tests/test_runner_unit.py
 worker_e2e() {
-  "${C[@]}" up -d hub-worker > /dev/null 2>&1 || return 1
+  "${C[@]}" up -d hub-worker hub-runner > /dev/null 2>&1 || return 1
   local rid
   rid=$("${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL'
 INSERT INTO hub.requests (requester_id, title, mode, scope, input)
-SELECT id, 'E2E do worker', 'sql', 'core', '{"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}'
+SELECT id, 'E2E do worker', 'sql', 'core', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
 FROM hub.users WHERE github_id = 1001 RETURNING id;
 SQL
 )
-  echo "requisição $rid em generating; esperando o worker publicar"
-  for _ in $(seq 1 30); do
+  echo "requisição $rid em generating; esperando o worker publicar e o runner checar"
+  for _ in $(seq 1 90); do
     status=$(echo "SELECT status || ' ' || coalesce(branch, '-') FROM hub.requests WHERE id = $rid" |
       "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq')
-    case $status in checking*) echo "publicada: $status"; return 0;; esac
+    case $status in awaiting_dba*) echo "publicada e checada: $status"; return 0;; esac
     sleep 1
   done
-  "${C[@]}" logs hub-worker | tail -20; echo "a requisição não saiu de generating: $status"; return 1
+  "${C[@]}" logs hub-worker hub-runner | tail -30; echo "a requisição não chegou a awaiting_dba: $status"; return 1
 }
-run "worker no compose (publica uma requisição de ponta a ponta)" worker_e2e
+run "worker e runner no compose (requisição de ponta a ponta até awaiting_dba)" worker_e2e
 run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" --env-file "$env_file"
 run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" --env-file "$env_file"
 if [ "${SKIP_LINT:-0}" = "1" ]; then

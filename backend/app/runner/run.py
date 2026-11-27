@@ -1,0 +1,322 @@
+"""Runner de checks: pega um `check_run` em `queued` e roda o fluxo do checker.
+
+Fluxo (quadro "Fluxo do checker"): banco de teste a partir da baseline → aplica a `main` → foto S0 →
+dry-run → lint → aplicar (S1) → desfazer (S2 = S0?) → reaplicar → apaga o banco → grava o resultado.
+Todos os passos rodam, mesmo se um falhar; o passo que depende de outro que falhou fica `skipped`.
+
+- `failed`: a migration tem problema → decisão automática `rejected` e requisição `rejected`.
+- `succeeded`: requisição vai para `awaiting_dba`.
+- `error`: problema do hub (baseline, banco de teste, Git, `main`) → sem decisão; requisição continua.
+Só o commit mais recente da requisição muda o status dela.
+
+O runner só conhece o Postgres dos checks (HUB_CHECK_DB_*). Nunca recebe credencial de banco real.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from psycopg import Connection, sql
+from psycopg.types.json import Jsonb
+
+from ..generation import scope_label
+from ..git import GitError, GitProvider
+from . import lint as lint_mod
+from . import schema
+from .liquibase import Liquibase, changeset_sql
+
+log = logging.getLogger("hub.runner")
+
+PASSED, FAILED, SKIPPED = "passed", "failed", "skipped"
+LOG_LIMIT = 100_000
+
+
+@dataclass(frozen=True)
+class RunnerConfig:
+    check_host: str
+    check_port: int
+    check_user: str
+    check_password: str
+    baseline_path: Path | None
+    step_timeout: int = 120
+
+    @classmethod
+    def from_env(cls) -> "RunnerConfig":
+        baseline = os.environ.get("HUB_BASELINE_PATH")
+        return cls(
+            check_host=os.environ.get("HUB_CHECK_DB_HOST", "check-db"),
+            check_port=int(os.environ.get("HUB_CHECK_DB_PORT", "5432")),
+            check_user=os.environ.get("HUB_CHECK_DB_USER", "postgres"),
+            check_password=os.environ["HUB_CHECK_DB_PASSWORD"],
+            baseline_path=Path(baseline) if baseline else None,
+            step_timeout=int(os.environ.get("HUB_CHECK_STEP_TIMEOUT", "120")),
+        )
+
+    def admin_conn(self) -> Connection:
+        return psycopg.connect(host=self.check_host, port=self.check_port, user=self.check_user,
+                               password=self.check_password, dbname="postgres", autocommit=True)
+
+
+class InfraError(Exception):
+    """Problema do hub, não da migration. Vira `error` e não gera decisão."""
+
+
+@dataclass
+class Outcome:
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    log: list[str] = field(default_factory=list)
+    generated_sql: str | None = None
+    findings: list[dict] = field(default_factory=list)
+    schema_diff: str | None = None
+    error: str | None = None
+
+    def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None) -> None:
+        self.steps.append({"name": name, "status": status, "seconds": seconds, "detail": detail})
+
+    def failed_steps(self) -> list[dict]:
+        return [s for s in self.steps if s["status"] == FAILED]
+
+    def status(self) -> str:
+        if self.error:
+            return "error"
+        return "failed" if self.failed_steps() else "succeeded"
+
+    def result(self) -> dict[str, Any]:
+        return {"steps": self.steps, "generated_sql": self.generated_sql, "lint": self.findings,
+                "warnings": [f for f in self.findings if f["level"] == lint_mod.WARNING],
+                "schema_diff": self.schema_diff, "error": self.error}
+
+
+# --- baseline --------------------------------------------------------------
+
+def _baseline_template(cfg: RunnerConfig) -> str:
+    """Restaura a baseline uma vez num banco modelo; cada check copia o modelo (CREATE DATABASE ... TEMPLATE)."""
+    path = cfg.baseline_path
+    if path is None or not path.is_file():
+        raise InfraError(f"baseline não encontrada: {path}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    name = f"baseline_{digest}"
+    with cfg.admin_conn() as admin:
+        if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
+            return name
+        building = f"{name}_building"
+        admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(building)))
+        env = {**os.environ, "PGPASSWORD": cfg.check_password}
+        conn_args = ["-h", cfg.check_host, "-p", str(cfg.check_port), "-U", cfg.check_user, "-d", building]
+        is_custom = path.read_bytes()[:5] == b"PGDMP"
+        cmd = (["pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", *conn_args, str(path)] if is_custom
+               else ["psql", "-v", "ON_ERROR_STOP=1", "-q", *conn_args, "-f", str(path)])
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+        if r.returncode != 0:
+            raise InfraError(f"baseline não restaurou: {r.stderr.strip()[:2000]}")
+        admin.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(building), sql.Identifier(name)))
+        admin.execute(sql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false")
+                      .format(sql.Identifier(name)))
+        log.info("baseline %s restaurada no modelo %s", path, name)
+    return name
+
+
+def cleanup_leftovers(cfg: RunnerConfig) -> None:
+    """Apaga bancos run_* que tenham sobrado de execuções interrompidas."""
+    with cfg.admin_conn() as admin:
+        for (db,) in admin.execute("SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%'").fetchall():
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
+            log.info("banco de teste esquecido apagado: %s", db)
+
+
+# --- changelog montado na hora ---------------------------------------------
+
+def _labels(scope: str) -> str:
+    return "core" if scope == "core" else f"core or {scope_label(scope)}"
+
+
+def _write_changelogs(hub: Connection, provider: GitProvider, job: dict, workdir: Path) -> tuple[str, str]:
+    """Escreve os arquivos da `main` (na ordem do version_number) e o do PR. Devolve (master_main, master_pr)."""
+    main = hub.execute(
+        """SELECT file_path, merge_commit_sha FROM migrations
+           WHERE version_number IS NOT NULL ORDER BY version_number""").fetchall()
+    includes = []
+    for m in main:
+        (workdir / m["file_path"]).parent.mkdir(parents=True, exist_ok=True)
+        (workdir / m["file_path"]).write_text(provider.read_file(m["merge_commit_sha"], m["file_path"]) + "\n")
+        includes.append(m["file_path"])
+    pr_file = workdir / job["file_path"]
+    pr_file.parent.mkdir(parents=True, exist_ok=True)
+    pr_file.write_text(provider.read_file(job["commit_sha"], job["file_path"]) + "\n")
+
+    def master(files: list[str]) -> str:
+        return json.dumps({"databaseChangeLog": [{"include": {"file": f}} for f in files]})
+
+    (workdir / "master_main.json").write_text(master(includes))
+    (workdir / "master_pr.json").write_text(master(includes + [job["file_path"]]))
+    return "master_main.json", "master_pr.json"
+
+
+# --- execução --------------------------------------------------------------
+
+def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
+    out = Outcome()
+    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+                   timeout=cfg.step_timeout)
+    database = f"run_{job['check_run_id']}"
+    labels = _labels(job["scope"])
+    snap = dict(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+                database=database, timeout=cfg.step_timeout)
+
+    def lb_step(name, master, command):
+        r = lb.run(database, workdir, master, command, label_filter=labels)
+        out.log.append(f"### {name}: {' '.join(command)} --label-filter={labels} (exit {r.exit_code}, {r.seconds}s)\n"
+                       f"{r.output}")
+        return r
+
+    with tempfile.TemporaryDirectory() as tmp:
+        workdir = Path(tmp)
+        os.chmod(workdir, 0o755)
+        try:
+            # Preparar: falha aqui é problema do hub, não da migration
+            t0 = time.monotonic()
+            try:
+                template = _baseline_template(cfg)
+                master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
+                with cfg.admin_conn() as admin:
+                    admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                        sql.Identifier(database), sql.Identifier(template)))
+                r = lb_step("preparar", master_main, ["update"])
+                if not r.ok:
+                    raise InfraError("a main não aplicou no banco de teste")
+                s0 = schema.snapshot(**snap)
+            except (InfraError, GitError, psycopg.Error, RuntimeError, OSError) as e:
+                out.error = f"{type(e).__name__}: {e}"
+                out.step("preparar", FAILED, round(time.monotonic() - t0, 2), out.error)
+                return out
+            out.step("preparar", PASSED, round(time.monotonic() - t0, 2))
+
+            # Dry-run
+            r = lb_step("dry-run", master_pr, ["update-sql"])
+            out.generated_sql = changeset_sql(r.output, job["file_path"], job["changeset_id"]) if r.ok else None
+            if r.ok and out.generated_sql:
+                out.step("dry-run", PASSED, r.seconds)
+            else:
+                out.step("dry-run", FAILED, r.seconds, "update-sql falhou" if not r.ok else "o changeset não gerou SQL")
+
+            # Lint
+            if out.generated_sql:
+                out.findings = [f.to_dict() for f in lint_mod.lint(out.generated_sql)]
+                errors = [f for f in out.findings if f["level"] == lint_mod.ERROR]
+                out.step("lint", FAILED if errors else PASSED, 0.0,
+                         "; ".join(f["message"] for f in errors) or None)
+            else:
+                out.step("lint", SKIPPED, 0.0, "sem SQL do dry-run")
+
+            # Aplicar
+            r = lb_step("aplicar", master_pr, ["update"])
+            applied = r.ok
+            if applied:
+                s1 = schema.snapshot(**snap)
+                out.schema_diff = schema.diff(s0, s1)
+                out.step("aplicar", PASSED, r.seconds)
+            else:
+                out.step("aplicar", FAILED, r.seconds, _last_error(r.output))
+
+            # Desfazer
+            reverted = False
+            if applied:
+                r = lb_step("desfazer", master_pr, ["rollback-count", "--count=1"])
+                if not r.ok:
+                    out.step("desfazer", FAILED, r.seconds, _last_error(r.output))
+                else:
+                    s2 = schema.snapshot(**snap)
+                    reverted = True
+                    if schema.canonical(s2) == schema.canonical(s0):
+                        out.step("desfazer", PASSED, r.seconds)
+                    else:
+                        out.step("desfazer", FAILED, r.seconds,
+                                 "o rollback não voltou o schema ao estado anterior:\n" + schema.diff(s0, s2, 80))
+            else:
+                out.step("desfazer", SKIPPED, 0.0, "aplicar falhou")
+
+            # Reaplicar
+            if reverted:
+                r = lb_step("reaplicar", master_pr, ["update"])
+                out.step("reaplicar", PASSED if r.ok else FAILED, r.seconds, None if r.ok else _last_error(r.output))
+            else:
+                out.step("reaplicar", SKIPPED, 0.0, "desfazer não rodou")
+            return out
+        finally:
+            try:
+                with cfg.admin_conn() as admin:
+                    admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
+            except psycopg.Error as e:
+                log.warning("não consegui apagar %s: %s", database, e)
+
+
+def _last_error(output: str) -> str:
+    lines = [l for l in output.splitlines() if "ERROR" in l or "Error" in l or "ERRO" in l]
+    return (lines[-1] if lines else output[-500:]).strip()[:1000]
+
+
+# --- fila e registro -------------------------------------------------------
+
+PICK = """
+    SELECT cr.id AS check_run_id, m.id AS migration_id, m.request_id, m.commit_sha, m.file_path,
+           m.changeset_id, m.scope
+    FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
+    WHERE cr.status = 'queued' {only}
+    ORDER BY cr.created_at, cr.id
+    LIMIT 1
+    FOR UPDATE OF cr SKIP LOCKED
+"""
+
+
+def _reason(outcome: Outcome) -> str:
+    parts = [f"{s['name']}: {s['detail'] or 'falhou'}" for s in outcome.failed_steps()]
+    return "Checks reprovaram. " + " | ".join(parts)
+
+
+def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
+                  only_check_run_id: int | None = None) -> bool:
+    """Roda o próximo check da fila. Devolve False se a fila está vazia. `hub` em autocommit."""
+    with hub.transaction():
+        only = "AND cr.id = %s" if only_check_run_id is not None else ""
+        job = hub.execute(PICK.format(only=only), (only_check_run_id,) if only else ()).fetchone()
+        if job is None:
+            return False
+        hub.execute("UPDATE check_runs SET status = 'running', started_at = now() WHERE id = %s",
+                    (job["check_run_id"],))
+
+    log.info("check %s (requisição %s, commit %s)", job["check_run_id"], job["request_id"], job["commit_sha"][:12])
+    try:
+        outcome = execute(cfg, hub, provider, job)
+    except Exception as e:  # qualquer coisa inesperada é problema do hub
+        outcome = Outcome(error=f"{type(e).__name__}: {e}")
+        log.exception("erro inesperado no check %s", job["check_run_id"])
+    status = outcome.status()
+
+    with hub.transaction():
+        hub.execute(
+            """UPDATE check_runs SET status = %s, result = %s, log = %s, finished_at = now() WHERE id = %s""",
+            (status, Jsonb(outcome.result()), "\n\n".join(outcome.log)[-LOG_LIMIT:], job["check_run_id"]))
+        latest = hub.execute("SELECT max(id) AS id FROM migrations WHERE request_id = %s",
+                             (job["request_id"],)).fetchone()["id"] == job["migration_id"]
+        if latest and status == "failed":
+            hub.execute(
+                """INSERT INTO decisions (migration_id, decision, origin, check_run_id, reason)
+                   VALUES (%s, 'rejected', 'automatic', %s, %s)""",
+                (job["migration_id"], job["check_run_id"], _reason(outcome)[:4000]))
+            hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() WHERE id = %s AND status = 'checking'",
+                        (job["request_id"],))
+        elif latest and status == "succeeded":
+            hub.execute("UPDATE requests SET status = 'awaiting_dba', updated_at = now() "
+                        "WHERE id = %s AND status = 'checking'", (job["request_id"],))
+    log.info("check %s terminou: %s", job["check_run_id"], status)
+    return True

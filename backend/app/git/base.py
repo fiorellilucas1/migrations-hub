@@ -29,3 +29,7 @@ class GitProvider(ABC):
     def publish(self, *, branch: str, file_path: str, content: str, message: str,
                 author_name: str, author_email: str, previous_path: str | None = None) -> PublishResult:
         ...
+
+    @abstractmethod
+    def read_file(self, ref: str, path: str) -> str:
+        """Conteúdo de `path` no commit ou branch `ref`. Levanta GitError se não existir."""

@@ -90,10 +90,12 @@ def _detail(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
         (row["id"],),
     ).fetchall()
     for m in migrations:
-        m["generated_sql"] = None  # vem do dry-run do runner (Backend 2)
         m["check_runs"] = conn.execute(
             """SELECT id, migration_id, status, result, log, created_at, started_at, finished_at
                FROM check_runs WHERE migration_id = %s ORDER BY id DESC""", (m["id"],)).fetchall()
+        # SQL do último dry-run que chegou a rodar
+        m["generated_sql"] = next((c["result"]["generated_sql"] for c in m["check_runs"]
+                                   if c["result"] and c["result"].get("generated_sql")), None)
         m["decisions"] = [_decision_out(d) for d in conn.execute(
             """SELECT d.id, d.migration_id, d.decision, d.origin, d.check_run_id, d.reason, d.created_at,
                       u.id AS user_id, u.github_login AS user_login, u.name AS user_name

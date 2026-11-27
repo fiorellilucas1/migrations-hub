@@ -51,6 +51,9 @@ class FailingProvider(GitProvider):
     def publish(self, **kwargs):
         raise GitError("remoto fora do ar")
 
+    def read_file(self, ref, path):
+        raise GitError("remoto fora do ar")
+
 
 def test_publica_e_enfileira_o_check(conn, provider):
     rid = new_request(conn)

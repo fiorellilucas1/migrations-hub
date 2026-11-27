@@ -925,7 +925,11 @@ components:
         status: { $ref: "#/components/schemas/CheckRunStatus" }
         result:
           type: [object, "null"]
-          description: Resultado estruturado (lint, dry-run, testes, reversibilidade).
+          description: |
+            Resultado do runner: `steps` (cada um com `name`, `status` passed|failed|skipped, `seconds` e
+            `detail`), `generated_sql` (SQL do dry-run), `lint` e `warnings` (achados com `rule`, `level`,
+            `message`, `statement`), `schema_diff` (antes → depois de aplicar) e `error` (quando o status é
+            `error`).
         log: { type: [string, "null"] }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         started_at:

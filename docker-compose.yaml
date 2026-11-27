@@ -1,5 +1,5 @@
-# Banco do próprio hub, migrations dele via Liquibase e a API.
-#   docker compose up -d                        # sobe o banco, aplica as migrations, a API e o worker
+# Banco do próprio hub, migrations dele via Liquibase, a API, o worker e o runner de checks.
+#   docker compose up -d                        # sobe tudo
 #   docker compose run --rm hub-migrate status  # outros comandos do Liquibase
 # Variáveis em .env (copiar de .env.example). O .env não vai para o git.
 services:
@@ -62,6 +62,44 @@ services:
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
     volumes:
       - hub-git:/var/lib/hub-git
+
+  # Postgres só dos checks: cada check cria um banco run_<id> aqui e apaga no fim.
+  # Fica numa rede própria, que o banco do hub não enxerga.
+  check-db:
+    image: ${HUB_CHECK_PG_IMAGE:-postgres:16}
+    environment:
+      POSTGRES_PASSWORD: ${HUB_CHECK_DB_PASSWORD}
+    networks: [checks]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  hub-runner:
+    build:
+      context: backend
+      dockerfile: runner.Dockerfile
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+      check-db:
+        condition: service_healthy
+    environment:
+      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
+      HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
+      HUB_CHECK_DB_HOST: check-db
+      HUB_CHECK_DB_PASSWORD: ${HUB_CHECK_DB_PASSWORD}
+      HUB_BASELINE_PATH: /baseline/baseline
+    volumes:
+      - hub-git:/var/lib/hub-git:ro
+      - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro
+    networks: [default, checks]
+
+networks:
+  checks:
+    internal: true
 
 volumes:
   hub-db-data:

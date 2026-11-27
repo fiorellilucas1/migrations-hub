@@ -56,6 +56,32 @@ A implementação fica em `backend/` (Python, FastAPI, psycopg 3 com SQL puro). 
 - **Providers** ([`backend/app/git/`](backend/app/git/)): interface `GitProvider`. Por enquanto só existe o `local`, um repositório bare no volume `hub-git` em que o "PR" é a branch (`pr_url = local:<branch>`). O GitHub App entra quando o app for criado.
 - **Sem changelog mestre:** o repositório de changelogs não tem arquivo mestre, e cada PR só adiciona o arquivo da sua migration. A ordem de aplicação é a do `version_number` do hub: quem aplica (runner e deploy) monta na hora um changelog com a `main` nessa ordem. Isso evita conflito entre PRs abertos ao mesmo tempo.
 
+**Runner de checks** ([`backend/app/runner/`](backend/app/runner/), serviço `hub-runner`): pega os `check_runs` em `queued` e segue o [Fluxo do checker](https://claude.ai/artifact/KrxMG1Rgvtu2XZp1Ma9quW).
+1. **Preparar:** cria um banco `run_<id>` no `check-db`, que é um Postgres só dos checks numa rede própria, a partir de um modelo com a baseline. Depois aplica a `main` (migrations mergeadas, na ordem do `version_number`) com o filtro `core` ou `core or client-x` e tira a foto do schema.
+2. **Dry-run:** roda `update-sql`.
+3. **Lint:** aplica as regras próprias de [`lint.py`](backend/app/runner/lint.py).
+4. **Aplicar.**
+5. **Desfazer:** o schema tem que voltar igual. A ordem das colunas não conta.
+6. **Reaplicar.**
+7. **Fechar:** apaga o banco e grava o resultado.
+
+Todos os passos rodam, e um passo que depende de outro que falhou fica `skipped`. O resultado muda o estado da requisição:
+- `failed`: decisão automática `rejected` e requisição `rejected`;
+- `succeeded`: `awaiting_dba`;
+- `error`: problema do hub, sem decisão.
+
+O runner não tem acesso ao Docker nem a credencial de banco real.
+
+| Regra de lint | Nível |
+| --- | --- |
+| `ADD COLUMN ... NOT NULL` sem `DEFAULT` | erro (reprova) |
+| `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, `DROP SCHEMA` | aviso (irreversível) |
+| `CREATE INDEX` sem `CONCURRENTLY` | aviso |
+| `ALTER COLUMN ... TYPE` | aviso |
+| `FOREIGN KEY` sem `NOT VALID` | aviso |
+
+**Baseline dos checks:** por padrão é a fictícia [`db/seed/baseline_dev.sql`](db/seed/baseline_dev.sql). Para testar com um dump só de schema (`pg_dump -Fc --schema-only`), aponte `HUB_BASELINE_FILE` no `.env`; o arquivo nunca vai para o repositório. Ela é restaurada uma vez num banco modelo, e cada check só copia o modelo. Com um schema de 782 tabelas, a primeira restauração levou cerca de 14 s e cada check seguinte prepara em cerca de 1 s.
+
 - O `default` de coluna aceita só literal (número, texto entre aspas, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp` e `gen_random_uuid()`. O Liquibase põe o default no SQL sem escapar, então qualquer outra coisa é recusada.
 
 ## Testes
@@ -70,7 +96,8 @@ SKIP_LINT=1 scripts/test.sh  # sem o lint
 | Etapa | O que confere |
 | --- | --- |
 | `pytest` (`backend/tests/`) | **Git local** (`test_git_local.py`): branch, autor e committer, idempotência, correção na mesma branch, troca de caminho. **Worker** (`test_worker.py`): publicação, falha do Git e nova tentativa, repetição sem duplicar, correção. **Geração** (`test_generation.py`): YAML e SQL gerados, validações, injeção no default. **Sessão** (`test_auth.py`): cookie adulterado ou expirado. **Schema do banco** (`test_db_schema.py`): cada CHECK, FK e UNIQUE pelo nome da constraint, o "só insert" de `decisions` como `hub_app` e a view `applied_migrations`. **API** (`test_api.py`): todas as rotas implementadas, e **toda resposta é conferida contra o `openapi.yaml`** (`contract.py`). Status não documentado ou corpo fora do schema faz o teste falhar. Sai com relatório de cobertura. |
-| worker no compose | Sobe o `hub-worker` e confere que uma requisição em `generating` vira `checking`, com branch. |
+| runner | Dentro do container do runner, com Liquibase e `check-db` de verdade: migration boa, `NOT NULL` sem default, SQL inválido, rollback que não desfaz, `DROP COLUMN` com aviso, `CONCURRENTLY`, escopo de cliente, baseline ausente (`error`) e commit antigo. |
+| worker e runner no compose | Sobe o `hub-worker` e o `hub-runner` e confere que uma requisição sai de `generating` e chega a `awaiting_dba`. |
 | `scripts/check-hub-changelog.sh` | O changelog do hub, num Postgres separado: aplica do zero, roda de novo sem aplicar nada, desfaz tudo (schema e papel somem), reaplica e recusa um changeset editado por checksum. |
 | `scripts/check-generated-with-liquibase.sh` | Os arquivos que o hub gera rodam no Liquibase: `update-sql`, `update`, filtro por label de cliente, `rollback-count` e o schema de volta ao inicial. |
 | lint | `@redocly/cli lint` no contrato, com as regras de `redocly.yaml`. |
