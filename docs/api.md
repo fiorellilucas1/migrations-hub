@@ -1,0 +1,227 @@
+# API
+
+O contrato completo está em [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1). Este documento resume o que **já está implementado** e como usar.
+
+- **Base:** `http://127.0.0.1:${HUB_API_PORT}/api/v1` (porta padrão 8000).
+- **Formato:** JSON, com nomes em `snake_case` iguais aos do banco.
+- **Swagger:** `http://127.0.0.1:8000/docs` serve para clicar e testar (usa o mesmo cookie). A documentação gerada ali é a do FastAPI; a referência é o `openapi.yaml`.
+
+## Autenticação
+
+A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse cookie.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /auth/github/login` | Em `HUB_AUTH_MODE=dev`, entra direto como o usuário de `HUB_DEV_USER_GITHUB_ID`, grava o cookie e redireciona para `HUB_FRONT_URL` (padrão `/`, que dá 404 porque ainda não há front: o login funcionou mesmo assim). Fora do modo dev, responde 501. |
+| `GET /auth/github/callback` | Responde 501 até o GitHub App existir. |
+| `POST /auth/logout` | Apaga o cookie. Responde 204. |
+
+O usuário precisa existir e estar ativo em `hub.users`. Senão, a resposta é 403.
+
+## Papéis
+
+| Ação | dev | dba | dba com `can_approve` |
+| --- | --- | --- | --- |
+| Criar, listar e ver requisições e migrations | ✓ | ✓ | ✓ |
+| Corrigir a própria requisição (`PATCH`) | ✓ | ✓ | ✓ |
+| Fila do DBA e "testar agora" | | ✓ | ✓ |
+| Aprovar ou reprovar | | | ✓ (não aprova a própria requisição) |
+
+## Erros
+
+Os erros saem como `application/problem+json` (RFC 9457):
+
+```json
+{ "type": "about:blank", "title": "Conflito", "status": 409,
+  "detail": "Esta migration não é o commit mais recente da requisição." }
+```
+
+Um erro de validação (400) traz também a lista `errors` com `field` e `message`:
+
+| Status | Quando |
+| --- | --- |
+| 400 | JSON mal formado, campo faltando ou valor fora do formato |
+| 401 | Sem sessão ou sessão expirada |
+| 403 | Usuário inativo, papel errado, sem `can_approve` ou autoaprovação |
+| 404 | Registro não encontrado |
+| 409 | O estado não permite a ação (veja cada rota) |
+| 501 | Recurso ainda não implementado (login com GitHub) |
+
+## Paginação
+
+As listas devolvem `{"items": [...], "next_cursor": "..."}`. Para pedir a próxima página, mande `cursor=<next_cursor>`. Na última página, `next_cursor` vem `null`. O parâmetro `limit` vai de 1 a 100 (padrão 25).
+
+---
+
+## `GET /me`
+
+Devolve o usuário logado.
+
+```json
+{ "id": 1, "github_id": 1001, "github_login": "dev-ana", "name": "Ana (dev)",
+  "role": "dev", "can_approve": false, "is_active": true }
+```
+
+## `POST /requests`
+
+Cria uma requisição e gera o arquivo do changelog na hora.
+
+**Modo guiado:**
+
+```json
+{
+  "title": "Adicionar email em member",
+  "mode": "guided",
+  "scope": "core",
+  "input": {
+    "operations": [
+      { "type": "add_column", "table": "iam.member",
+        "column": { "name": "email", "data_type": "varchar(255)", "nullable": true } }
+    ]
+  }
+}
+```
+
+Os campos de cada operação:
+- `create_table`: `table` e `columns`, uma lista de colunas.
+- `add_column`: `table` e `column`, uma coluna só.
+- Cada coluna tem `name`, `data_type`, `nullable` (padrão `true`), `default` (opcional) e `primary_key` (só em `create_table`).
+
+**Modo SQL** (`rollback_sql` é obrigatório):
+
+```json
+{
+  "title": "Índice em member.name",
+  "mode": "sql",
+  "scope": "client:clientea",
+  "input": {
+    "sql": "CREATE INDEX CONCURRENTLY ix_member_name ON iam.member (name);",
+    "rollback_sql": "DROP INDEX CONCURRENTLY iam.ix_member_name;"
+  }
+}
+```
+
+- **`scope`:** `core` (todos os clientes) ou `client:<nome>`.
+- **201:** devolve o detalhe da requisição, como em `GET /requests/{id}`.
+  - Se a geração passou: `status = "generating"`, com o arquivo em `generated_file`.
+  - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
+- **400:** JSON mal formado. Nada é gravado.
+
+## `GET /requests`
+
+Lista as requisições, da mais nova para a mais antiga.
+
+**Filtros:**
+
+| Parâmetro | O que filtra |
+| --- | --- |
+| `status` | Status da requisição |
+| `requester_id` | Quem pediu |
+| `scope` | Escopo |
+| `mine=true` | Só as suas |
+
+Também aceita `limit` e `cursor`. Cada item tem os mesmos campos da requisição, sem `migrations` e sem `generated_file`.
+
+## `GET /requests/{id}`
+
+Detalhe da requisição, com o pipeline inteiro:
+
+```json
+{
+  "id": 1, "title": "Adicionar email em member", "mode": "guided", "scope": "core",
+  "status": "awaiting_dba", "generation_error": null,
+  "branch": "migration/1-adicionar-email-em-member", "publish_error": null,
+  "requester": { "id": 1, "github_login": "dev-ana", "name": "Ana (dev)" },
+  "input": { "operations": [ ... ] },
+  "generated_file": { "file_path": "changelogs/core/r1_adicionar-email-em-member.yaml", "content": "..." },
+  "migrations": [
+    {
+      "id": 1, "commit_sha": "39485e3d...", "pr_url": "local:migration/1-adicionar-email-em-member",
+      "changeset_id": "r1-adicionar-email-em-member", "file_path": "changelogs/core/r1_...yaml",
+      "is_latest_commit": true, "version_number": null, "latest_check_status": "succeeded",
+      "generated_sql": "ALTER TABLE iam.member ADD email VARCHAR(255);",
+      "warnings": [],
+      "check_runs": [ { "id": 1, "status": "succeeded", "result": { "steps": [ ... ] }, "log": "..." } ],
+      "decisions": []
+    }
+  ],
+  "created_at": "...", "updated_at": "..."
+}
+```
+
+`migrations` vem do commit mais novo para o mais antigo. Em cada check, o campo `result` traz:
+
+| Campo | O que é |
+| --- | --- |
+| `steps` | Lista de passos, cada um com `name`, `status` (`passed`, `failed` ou `skipped`), `seconds` e `detail` |
+| `generated_sql` | SQL do changeset, tirado do dry-run |
+| `lint` e `warnings` | Achados do lint, com `rule`, `level`, `message` e `statement` |
+| `schema_diff` | Diferença do schema antes e depois de aplicar |
+| `error` | Preenchido só quando o status é `error` |
+
+## `PATCH /requests/{id}`
+
+Corrige uma requisição. Só quem pediu pode corrigir, e só nos status `generation_failed`, `rejected`, `awaiting_dba` e `approved`.
+
+```json
+{ "title": "Adicionar email em member (corrigido)", "input": { "operations": [ ... ] } }
+```
+
+Os campos são `title`, `scope` e `input`, e é preciso mandar pelo menos um. O `input` tem que ser do mesmo modo da requisição.
+
+- **200:** a geração rodou de novo. A requisição vai para `generating`, e o worker vai fazer um commit novo, que invalida qualquer aprovação anterior. Se a geração falhar, ela fica em `generation_failed`.
+- **403:** você não é quem pediu.
+- **409:** a requisição está em `generating`, `checking` ou `merged`.
+
+## `GET /migrations/{id}`
+
+Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings` e `latest_check_status`.
+
+## `GET /review-queue` (DBA)
+
+Lista as requisições que estão esperando o DBA, da mais antiga para a mais nova. Entra na fila a requisição que cumpre todas estas condições:
+- está em `awaiting_dba`;
+- o commit mais recente dela passou no último check;
+- esse commit ainda não tem decisão de DBA.
+
+Cada item vem assim:
+
+```json
+{ "request": { ... }, "migration": { ..., "generated_sql": "...", "warnings": [ ... ] } }
+```
+
+## `POST /migrations/{id}/decisions` (DBA com `can_approve`)
+
+```json
+{ "decision": "approved", "reason": "Revisado, ok", "acknowledge_irreversible": false }
+```
+
+- **`decision`:** `approved` ou `rejected`.
+- **`reason`:** obrigatório, e não pode ser só espaços.
+- **`acknowledge_irreversible`:** só importa ao aprovar. Precisa ser `true` quando o último check tem aviso `irreversible`.
+
+**201:** devolve a decisão. A requisição vai para `approved` ou `rejected`.
+
+| Erro | Quando |
+| --- | --- |
+| 403 | O usuário não é DBA ou não tem `can_approve`, ou é quem pediu e está tentando **aprovar** (reprovar a própria pode) |
+| 409 | Não é o commit mais recente, o último check não passou, o commit já tem decisão de DBA, a requisição não está em `awaiting_dba` ou falta `acknowledge_irreversible` |
+
+## `POST /migrations/{id}/check-runs` (DBA)
+
+O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre, do zero.
+
+- **202:** devolve o check em `queued`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `checking`, e o resultado do check novo passa a valer para ela.
+- **409:** já existe um check em `queued` ou `running` para esse commit.
+
+---
+
+## Rotas do contrato ainda não implementadas
+
+Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404. Elas fazem parte do Backend 4:
+- `GET /versions`
+- `GET /target-databases`
+- `GET /target-databases/{id}/applied-migrations`
+- `POST /target-databases/{id}/rollback`
+- `POST /deployments`, `GET /deployments` e `GET /deployments/{id}`
+- `POST /webhooks/github`

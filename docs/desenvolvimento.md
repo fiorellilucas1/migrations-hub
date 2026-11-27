@@ -1,0 +1,106 @@
+# Desenvolvimento
+
+## Estrutura do repositório
+
+```
+api/openapi.yaml            contrato da API (OpenAPI 3.1)
+backend/
+  app/
+    main.py                 app FastAPI, rotas em /api/v1, erros em problem+json
+    settings.py             configuração por variáveis de ambiente
+    db.py                   pool do psycopg 3 (SQL puro, sem ORM)
+    auth.py                 sessão (cookie assinado) e rotas de login
+    schemas.py              formato das entradas (Pydantic)
+    generation.py           requisição -> arquivo do changelog (função pura)
+    views.py                montagem das respostas de migration, check e decisão
+    routes/                 me, requests, review (fila, decisões, "testar agora")
+    git/                    GitProvider e o provider local
+    worker.py               fila de publicação (hub-worker)
+    runner/                 fluxo do checker (hub-runner): lint, liquibase, schema, run
+  tests/                    pytest
+  Dockerfile                imagem da API e do worker
+  runner.Dockerfile         imagem do runner (Liquibase + Python + cliente do Postgres)
+db/
+  changelog/                migrations do próprio hub (Liquibase)
+  liquibase/Dockerfile      imagem do hub-migrate
+  seed/                     dados fictícios de dev e a baseline fictícia dos checks
+scripts/                    test.sh e as provas com o Liquibase
+docs/                       esta documentação
+```
+
+## Variáveis de ambiente
+
+Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.example`](../.env.example).
+
+| Variável | Para quê | Padrão |
+| --- | --- | --- |
+| `HUB_DB_NAME`, `HUB_DB_USER`, `HUB_DB_PASSWORD` | Banco do hub | `hub`, `hub_owner`, — |
+| `HUB_DB_PORT` | Porta do banco do hub em `127.0.0.1` | `5440` |
+| `HUB_API_PORT` | Porta da API em `127.0.0.1` | `8000` |
+| `HUB_SESSION_SECRET` | Segredo que assina o cookie (pelo menos 32 caracteres) | — |
+| `HUB_AUTH_MODE` | `dev` (login sem GitHub). O modo GitHub ainda não existe. | `dev` |
+| `HUB_DEV_USER_GITHUB_ID` | Usuário do login no modo dev | `1001` |
+| `HUB_COOKIE_SECURE` | Flag `Secure` do cookie (`false` só em teste por http) | `true` |
+| `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
+| `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
+| `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
+| `HUB_BASELINE_FILE` | Baseline dos checks: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
+| `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
+| `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
+| `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
+
+## Testes
+
+```bash
+scripts/test.sh              # tudo
+SKIP_LINT=1 scripts/test.sh  # sem o lint do contrato (npx @redocly/cli)
+```
+
+O script sobe uma stack descartável, com `.env` e portas gerados na hora, então não mexe no seu ambiente. Ele aplica as migrations e o seed, roda as etapas abaixo e derruba tudo no fim. Todas as etapas rodam, e o resumo mostra quais passaram.
+
+| Etapa | O que testa |
+| --- | --- |
+| pytest | Geração, sessão, schema do banco (cada constraint pelo nome), API e revisão. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
+| runner | Integração do runner dentro do container dele, com Liquibase e `check-db` de verdade |
+| ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `generating` até `awaiting_dba` |
+| changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
+| arquivos gerados | Os arquivos que o hub gera rodam no Liquibase (update, filtro por label e rollback) |
+| lint | `@redocly/cli lint` no contrato |
+
+Para rodar só o pytest numa stack que já está de pé:
+
+```bash
+docker compose exec -e HUB_COOKIE_SECURE=false hub-api pytest
+```
+
+**Regra do projeto:** código novo entra com teste, e um card só vai para Feito com testes e um report.
+
+## Mudar o schema do hub
+
+1. Crie um arquivo novo em `db/changelog/changes/`, com o próximo número: `0006_<slug>.sql`.
+2. Escreva em SQL formatado do Liquibase, com `--changeset hub:0006-<slug>` e `--rollback`.
+3. Inclua o arquivo no fim de [`db.changelog-master.yaml`](../db/changelog/db.changelog-master.yaml).
+4. Nunca edite um changeset já aplicado. O Liquibase recusa por checksum, e o `scripts/check-hub-changelog.sh` testa isso.
+
+**Convenções:**
+- nomes em inglês, tabelas em `snake_case` e no plural;
+- PK `id bigint generated always as identity`;
+- FK `<tabela_no_singular>_id`;
+- datas em `timestamptz` com sufixo `_at`;
+- status em `text` com `CHECK`;
+- constraints com nome explícito: `pk_`, `fk_<tabela>_<coluna>`, `uq_`, `ck_`, `ix_`.
+
+## Mudar a API
+
+1. Atualize o [`api/openapi.yaml`](../api/openapi.yaml) primeiro.
+2. Implemente a rota.
+3. Os testes da API falham se a resposta tiver um status não documentado ou um corpo fora do schema.
+4. Rode o lint, de dentro do repositório, para ele ler o `redocly.yaml`:
+
+```bash
+npx @redocly/cli@1.25.0 lint api/openapi.yaml
+```
+
+## Mudar o lint do runner
+
+As regras ficam em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py): cada uma tem uma regex sobre o comando normalizado e um nível, `error` (reprova) ou `warning` (só avisa). Os testes ficam em `tests/test_runner_unit.py`, com casos que disparam e casos que não disparam.

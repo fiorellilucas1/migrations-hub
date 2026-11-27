@@ -1,0 +1,338 @@
+# Como usar e testar manualmente
+
+Este guia sobe o hub na sua máquina e passa pelos fluxos que já existem. Tudo roda em Docker local, com dados fictícios. Nenhum passo toca em banco da empresa.
+
+## 1. Pré-requisitos
+
+- Docker com o Compose v2 (`docker compose version`).
+- `curl`, `openssl` e `python3`. O Python serve só para ler os JSONs nos exemplos.
+- As portas `5440` (banco do hub) e `8000` (API) livres. Dá para trocar no `.env`.
+
+## 2. Subir
+
+```bash
+cd ~/repos-github/migrations-hub
+cp .env.example .env
+```
+
+No `.env`, preencha as três senhas. Pode gerar cada uma com `openssl rand -hex 32`:
+- `HUB_DB_PASSWORD`
+- `HUB_SESSION_SECRET`, com pelo menos 32 caracteres
+- `HUB_CHECK_DB_PASSWORD`
+
+Depois suba tudo. A primeira vez demora alguns minutos, porque as imagens são construídas:
+
+```bash
+docker compose up -d --build
+```
+
+Confira os serviços:
+
+```bash
+docker compose ps
+```
+
+O `hub-migrate` deve aparecer como `exited (0)`, porque ele só aplica as migrations do hub e termina. Os outros cinco devem estar `running`: `hub-db`, `hub-api`, `hub-worker`, `check-db` e `hub-runner`.
+
+Por fim, carregue os dados fictícios (usuários e bancos de destino):
+
+```bash
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < db/seed/dev_seed.sql
+```
+
+**Usuários do seed:**
+
+| `github_id` | Login | Papel |
+| --- | --- | --- |
+| 1001 | `dev-ana` | dev |
+| 1002 | `dba-bia` | dba com `can_approve` |
+
+**Baseline dos checks:** os checks partem da baseline fictícia [`db/seed/baseline_dev.sql`](../db/seed/baseline_dev.sql), que tem o schema `iam` com as tabelas `member` e `member_login`. Os exemplos abaixo usam essas tabelas.
+
+## 3. Entrar
+
+### Pelo navegador
+
+1. Abra `http://localhost:8000/api/v1/auth/github/login`. A página vai mostrar um 404, porque ainda não há front, mas o login funcionou.
+2. Abra `http://localhost:8000/docs` e use as rotas `/api/v1/...` pelo Swagger.
+
+### Pelo terminal (`curl`)
+
+Os exemplos usam estas variáveis e dois atalhos:
+
+```bash
+API=http://127.0.0.1:8000/api/v1
+json() { python3 -m json.tool; }
+campo() { python3 -c 'import json,sys
+d=json.load(sys.stdin)
+for k in sys.argv[1].split("."): d=d[int(k)] if k.isdigit() else d[k]
+print(d)' "$1"; }
+```
+
+Faça login como a dev, guardando o cookie em `ana.txt`:
+
+```bash
+curl -s -c ana.txt -o /dev/null "$API/auth/github/login"
+curl -s -b ana.txt "$API/me" | json
+```
+
+### Como entrar como DBA
+
+O modo dev entra sempre com o usuário de `HUB_DEV_USER_GITHUB_ID`. Para ter também uma sessão de DBA:
+1. troque a variável para o DBA;
+2. recrie a API;
+3. faça login de novo, guardando outro cookie.
+
+Os dois cookies continuam valendo ao mesmo tempo:
+
+```bash
+sed -i 's/^HUB_DEV_USER_GITHUB_ID=.*/HUB_DEV_USER_GITHUB_ID=1002/' .env
+docker compose up -d hub-api
+curl -s -c bia.txt -o /dev/null "$API/auth/github/login"
+curl -s -b bia.txt "$API/me" | campo github_login      # dba-bia
+```
+
+Para voltar o padrão depois: `sed -i 's/^HUB_DEV_USER_GITHUB_ID=.*/HUB_DEV_USER_GITHUB_ID=1001/' .env && docker compose up -d hub-api`.
+
+## 4. Cenários
+
+Cada cenário cria uma requisição como a Ana. O worker e o runner trabalham sozinhos em segundo plano; um check leva poucos segundos. Dois atalhos para acompanhar:
+
+```bash
+status() { curl -s -b ana.txt "$API/requests/$1" | campo status; }
+# espera a requisição chegar ao status pedido (até 60 s)
+espera() { for _ in $(seq 1 60); do s=$(status "$1"); [ "$s" = "$2" ] && { echo "$s"; return 0; }; sleep 1; done; echo "ainda em $s"; return 1; }
+```
+
+### 4.1 Caminho feliz: criar, checar e aprovar
+
+Primeiro, crie a requisição como a Ana:
+
+```bash
+ID=$(curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '{
+  "title": "Adicionar email em member", "mode": "guided", "scope": "core",
+  "input": {"operations": [{"type": "add_column", "table": "iam.member",
+    "column": {"name": "email", "data_type": "varchar(255)"}}]}}' | campo id)
+espera $ID awaiting_dba
+```
+
+O status começa em `generating`, passa para `checking` e chega a `awaiting_dba`.
+
+Veja o que o hub gerou e o resultado dos checks:
+
+```bash
+curl -s -b ana.txt "$API/requests/$ID" | campo generated_file.content
+curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.generated_sql
+curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.result.steps
+```
+
+Veja também o commit no repositório de changelogs. A autora é a Ana e o committer é `hub[bot]`:
+
+```bash
+docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --format='%h %an <%ae> | %cn | %s'
+```
+
+Agora, como DBA, veja a fila e aprove:
+
+```bash
+curl -s -b bia.txt "$API/review-queue" | json
+MIG=$(curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.id)
+curl -s -b bia.txt -H 'content-type: application/json' "$API/migrations/$MIG/decisions" \
+  -d '{"decision": "approved", "reason": "Revisado, ok"}' | json
+status $ID                                                  # approved
+```
+
+### 4.2 Reprovação automática e correção
+
+Um `NOT NULL` sem default numa tabela que já existe é reprovado pelo lint:
+
+```bash
+ID=$(curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '{
+  "title": "Coluna obrigatória", "mode": "guided", "scope": "core",
+  "input": {"operations": [{"type": "add_column", "table": "iam.member",
+    "column": {"name": "documento", "data_type": "text", "nullable": false}}]}}' | campo id)
+```
+
+Espere o status chegar a `rejected`. Depois veja o motivo da reprovação automática:
+
+```bash
+espera $ID rejected
+curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.decisions.0.reason
+```
+
+Corrija: com um default, a coluna passa no lint. A correção gera um commit novo na mesma branch:
+
+```bash
+curl -s -b ana.txt -X PATCH -H 'content-type: application/json' "$API/requests/$ID" -d '{
+  "input": {"operations": [{"type": "add_column", "table": "iam.member",
+    "column": {"name": "documento", "data_type": "text", "nullable": false, "default": "'"''"'"}}]}}' | campo status
+```
+
+Depois do `PATCH`, o status é `generating`. Em seguida ele passa por `checking` e chega a `awaiting_dba`. A requisição agora tem dois commits, e o mais novo vem primeiro:
+
+```bash
+espera $ID awaiting_dba
+curl -s -b ana.txt "$API/requests/$ID" | python3 -c 'import json,sys; [print(m["commit_sha"][:10], m["is_latest_commit"], m["latest_check_status"]) for m in json.load(sys.stdin)["migrations"]]'
+```
+
+### 4.3 Erro de geração
+
+Um `default` com SQL extra não chega a ser gerado. A requisição já nasce em `generation_failed`, com o motivo:
+
+```bash
+curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '{
+  "title": "Default perigoso", "mode": "guided", "scope": "core",
+  "input": {"operations": [{"type": "add_column", "table": "iam.member",
+    "column": {"name": "x", "data_type": "text", "default": "now()); DROP TABLE iam.member; --"}}]}}' \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"]); print(d["generation_error"])'
+```
+
+Para corrigir, mande um `PATCH` com um `input` válido, como no cenário 4.2.
+
+### 4.4 Operação irreversível exige confirmação
+
+```bash
+ID=$(curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '{
+  "title": "Remover logged_at", "mode": "sql", "scope": "core",
+  "input": {"sql": "ALTER TABLE iam.member_login DROP COLUMN logged_at;",
+            "rollback_sql": "ALTER TABLE iam.member_login ADD COLUMN logged_at timestamptz NOT NULL;"}}' | campo id)
+```
+
+Espere chegar a `awaiting_dba` e pegue o id da migration. Ela tem um aviso `irreversible`:
+
+```bash
+espera $ID awaiting_dba
+MIG=$(curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.id)
+curl -s -b ana.txt "$API/migrations/$MIG" | campo warnings
+```
+
+Aprovar sem confirmar é recusado com 409:
+
+```bash
+curl -s -b bia.txt -H 'content-type: application/json' "$API/migrations/$MIG/decisions" \
+  -d '{"decision": "approved", "reason": "ok"}' | campo detail
+```
+
+Com a confirmação, a aprovação passa:
+
+```bash
+curl -s -b bia.txt -H 'content-type: application/json' "$API/migrations/$MIG/decisions" \
+  -d '{"decision": "approved", "reason": "Coluna sem uso, confirmado", "acknowledge_irreversible": true}' | campo decision
+```
+
+### 4.5 Rollback que não desfaz
+
+O check reprova no passo **Desfazer**: depois do rollback, o schema não volta igual. O passo **Reaplicar** também falha, porque a tabela continua existindo.
+
+```bash
+ID=$(curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '{
+  "title": "Tabela sem rollback de verdade", "mode": "sql", "scope": "core",
+  "input": {"sql": "CREATE TABLE iam.extra (id int);", "rollback_sql": "SELECT 1;"}}' | campo id)
+```
+
+Espere chegar a `rejected` e veja os passos:
+
+```bash
+espera $ID rejected
+curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.result.steps
+```
+
+### 4.6 "Testar agora"
+
+O DBA roda os checks de novo no commit da requisição do cenário 4.5, que foi reprovada:
+
+```bash
+MIG=$(curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.id)
+curl -s -b bia.txt -X POST "$API/migrations/$MIG/check-runs" | campo status   # queued
+status $ID                                                                   # checking
+curl -s -b bia.txt -X POST "$API/migrations/$MIG/check-runs" | campo status   # 409 enquanto o outro está na fila
+espera $ID rejected
+```
+
+O commit não tinha decisão de DBA, então a requisição voltou para `checking`, e o resultado do check novo passou a valer para ela. Como o rollback continua sem desfazer, ela foi reprovada de novo.
+
+### 4.7 Quatro olhos: quem pediu não aprova
+
+Crie uma requisição como a Bia (DBA). Espere chegar a `awaiting_dba` e pegue o id da migration:
+
+```bash
+ID=$(curl -s -b bia.txt -H 'content-type: application/json' "$API/requests" -d '{
+  "title": "Pedido da Bia", "mode": "guided", "scope": "core",
+  "input": {"operations": [{"type": "add_column", "table": "iam.member",
+    "column": {"name": "apelido", "data_type": "text"}}]}}' | campo id)
+espera $ID awaiting_dba
+MIG=$(curl -s -b bia.txt "$API/requests/$ID" | campo migrations.0.id)
+```
+
+Aprovar a própria requisição é recusado com 403:
+
+```bash
+curl -s -b bia.txt -H 'content-type: application/json' "$API/migrations/$MIG/decisions" \
+  -d '{"decision": "approved", "reason": "ok"}' | campo detail
+```
+
+Para aprovar, é preciso outro DBA com `can_approve`. Crie um no banco e faça login com ele pelo mesmo caminho da seção 3: `HUB_DEV_USER_GITHUB_ID=1004`, recrie a API e guarde o cookie em `duda.txt`.
+
+```bash
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+INSERT INTO hub.users (github_id, github_login, name, role, can_approve)
+VALUES (1004, 'dba-duda', 'Duda (dba)', 'dba', true) ON CONFLICT DO NOTHING;
+SQL
+```
+
+### 4.8 Escopo de cliente
+
+Com `"scope": "client:clientea"`, o arquivo vai para `changelogs/client-clientea/`, e o check roda com o filtro `core or client-clientea`:
+
+```bash
+ID=$(curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '{
+  "title": "Coluna do cliente A", "mode": "guided", "scope": "client:clientea",
+  "input": {"operations": [{"type": "add_column", "table": "iam.member",
+    "column": {"name": "codigo_clientea", "data_type": "text"}}]}}' | campo id)
+espera $ID awaiting_dba
+curl -s -b ana.txt "$API/requests/$ID" | campo generated_file.file_path
+curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.log | grep -m1 label-filter
+```
+
+## 5. Onde olhar
+
+| O quê | Como |
+| --- | --- |
+| Logs | `docker compose logs -f hub-api hub-worker hub-runner` |
+| Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
+| Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
+| Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |
+| Repositório de changelogs | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
+| Arquivo de um commit | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
+
+## 6. Testar com um schema real
+
+Para os checks rodarem contra um schema de verdade, aponte no `.env` um dump **só de schema**, sem dados. O dump é montado como somente leitura e nunca vai para o repositório. Depois recrie o runner:
+
+```bash
+echo "HUB_BASELINE_FILE=$HOME/Documents/Feng/db-poc/db-feng-cli.dump" >> .env
+docker compose up -d hub-runner
+```
+
+O primeiro check restaura o dump uma vez num banco modelo, o que leva cerca de 14 s para 782 tabelas. Os seguintes preparam em cerca de 1 s.
+
+Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, no lugar de `iam.member`.
+
+## 7. Limpar
+
+| Comando | O que faz |
+| --- | --- |
+| `docker compose down` | Para tudo e mantém os dados |
+| `docker compose down -v` | Para tudo e apaga os dados: banco do hub, repositório de changelogs e bancos de check |
+
+## 8. Problemas comuns
+
+| Sintoma | Causa e solução |
+| --- | --- |
+| 404 depois do login | Esperado: o login redireciona para `/`, que ainda não existe. O cookie foi gravado. |
+| 401 em tudo | Faltou o cookie (`-b arquivo.txt`) ou a sessão expirou (8 h). Faça login de novo. |
+| 403 em `/me` | O usuário de `HUB_DEV_USER_GITHUB_ID` não está em `hub.users`. Rode o seed. |
+| Requisição parada em `generating` | Olhe o `publish_error` da requisição e o log do `hub-worker`. |
+| Requisição parada em `checking` | Olhe o último check. Se o status for `error`, o problema é do hub (baseline, `check-db`). Corrija e use o "testar agora". Veja também o log do `hub-runner`. |
+| `docker compose up` falha com porta ocupada | Troque `HUB_DB_PORT` ou `HUB_API_PORT` no `.env`. |
+| `/docs` mostra erros 422 | É a documentação gerada pelo FastAPI. A API responde 400, como está no contrato. |

@@ -219,7 +219,7 @@ paths:
     patch:
       tags: [requests]
       operationId: updateRequest
-      summary: Corrigir uma requisição que falhou na geração
+      summary: Corrigir uma requisição
       description: |
         Só o solicitante corrige, em `generation_failed`, `rejected`, `awaiting_dba` ou `approved` (não em
         andamento nem mergeada). Os campos enviados substituem os atuais e a geração roda de novo: se
