@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import auth
 from .db import make_pool
-from .routes import me, requests
+from .routes import me, requests, review
 from .settings import load_settings
 
 PROBLEM = "application/problem+json"
@@ -54,6 +54,7 @@ def create_app() -> FastAPI:
     api.include_router(auth.router)
     api.include_router(me.router)
     api.include_router(requests.router)
+    api.include_router(review.router)
     app.include_router(api)
     return app
 

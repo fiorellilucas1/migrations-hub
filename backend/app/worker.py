@@ -61,14 +61,24 @@ def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
            ON CONFLICT (request_id, commit_sha) DO NOTHING RETURNING id""",
         (row["id"], f.changeset_id, f.file_path, row["scope"], result.pr_url, result.commit_sha),
     ).fetchone()
-    if mig is None:  # o mesmo commit já tinha sido registrado numa tentativa anterior
+    status = "checking"
+    if mig is not None:
+        conn.execute("INSERT INTO check_runs (migration_id) VALUES (%s)", (mig["id"],))
+    else:
+        # O conteúdo gerado é igual a um commit que já existe (ex.: correção que não mudou nada).
+        # Não há commit novo: vale o que esse commit já tem.
         mig = conn.execute("SELECT id FROM migrations WHERE request_id = %s AND commit_sha = %s",
                            (row["id"], result.commit_sha)).fetchone()
-    if not conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s", (mig["id"],)).fetchone():
-        conn.execute("INSERT INTO check_runs (migration_id) VALUES (%s)", (mig["id"],))
+        dba = conn.execute("""SELECT decision FROM decisions WHERE migration_id = %s AND origin = 'dba'
+                              ORDER BY id DESC LIMIT 1""", (mig["id"],)).fetchone()
+        if dba:
+            status = dba["decision"]  # approved | rejected
+        elif not conn.execute("""SELECT 1 FROM check_runs WHERE migration_id = %s
+                                 AND status IN ('queued', 'running')""", (mig["id"],)).fetchone():
+            conn.execute("INSERT INTO check_runs (migration_id) VALUES (%s)", (mig["id"],))
     conn.execute(
-        """UPDATE requests SET status = 'checking', branch = %s, publish_error = NULL, updated_at = now()
-           WHERE id = %s""", (branch, row["id"]))
+        """UPDATE requests SET status = %s, branch = %s, publish_error = NULL, updated_at = now()
+           WHERE id = %s""", (status, branch, row["id"]))
     log.info("requisição %s publicada: %s %s", row["id"], branch, result.commit_sha[:12])
 
 

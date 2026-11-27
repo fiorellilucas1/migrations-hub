@@ -82,6 +82,13 @@ O runner não tem acesso ao Docker nem a credencial de banco real.
 
 **Baseline dos checks:** por padrão é a fictícia [`db/seed/baseline_dev.sql`](db/seed/baseline_dev.sql). Para testar com um dump só de schema (`pg_dump -Fc --schema-only`), aponte `HUB_BASELINE_FILE` no `.env`; o arquivo nunca vai para o repositório. Ela é restaurada uma vez num banco modelo, e cada check só copia o modelo. Com um schema de 782 tabelas, a primeira restauração levou cerca de 14 s e cada check seguinte prepara em cerca de 1 s.
 
+**Revisão do DBA** ([`backend/app/routes/review.py`](backend/app/routes/review.py)):
+- `GET /review-queue` lista as requisições em `awaiting_dba` cujo commit mais recente passou no último check e ainda não tem decisão de DBA. Mostra o SQL e os avisos do lint.
+- `POST /migrations/{id}/decisions` aprova ou reprova, sempre com motivo. Só DBA com `can_approve`, e quem pediu não aprova a própria requisição (reprovar pode). Com aviso de operação irreversível, aprovar exige `acknowledge_irreversible: true`.
+- A decisão fica presa ao commit. Se o solicitante corrigir (`PATCH`, aceito em `generation_failed`, `rejected`, `awaiting_dba` e `approved`), o worker faz um commit novo, e a aprovação antiga deixa de valer.
+- `POST /migrations/{id}/check-runs` é o "testar agora": roda o mesmo fluxo do zero. Se o commit é o mais recente e não tem decisão de DBA, a requisição volta para `checking`.
+- **Correção que não muda nada:** se a correção gera o mesmo conteúdo, não há commit novo. Vale a decisão que esse commit já tem, ou o check roda de novo se ainda não houver decisão.
+
 - O `default` de coluna aceita só literal (número, texto entre aspas, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp` e `gen_random_uuid()`. O Liquibase põe o default no SQL sem escapar, então qualquer outra coisa é recusada.
 
 ## Testes
@@ -95,7 +102,7 @@ SKIP_LINT=1 scripts/test.sh  # sem o lint
 
 | Etapa | O que confere |
 | --- | --- |
-| `pytest` (`backend/tests/`) | **Git local** (`test_git_local.py`): branch, autor e committer, idempotência, correção na mesma branch, troca de caminho. **Worker** (`test_worker.py`): publicação, falha do Git e nova tentativa, repetição sem duplicar, correção. **Geração** (`test_generation.py`): YAML e SQL gerados, validações, injeção no default. **Sessão** (`test_auth.py`): cookie adulterado ou expirado. **Schema do banco** (`test_db_schema.py`): cada CHECK, FK e UNIQUE pelo nome da constraint, o "só insert" de `decisions` como `hub_app` e a view `applied_migrations`. **API** (`test_api.py`): todas as rotas implementadas, e **toda resposta é conferida contra o `openapi.yaml`** (`contract.py`). Status não documentado ou corpo fora do schema faz o teste falhar. Sai com relatório de cobertura. |
+| `pytest` (`backend/tests/`) | **Revisão** (`test_review.py`): fila, quem pode decidir, autoaprovação, confirmação de irreversível, commit antigo, "testar agora" e correção por status. **Git local** (`test_git_local.py`): branch, autor e committer, idempotência, correção na mesma branch, troca de caminho. **Worker** (`test_worker.py`): publicação, falha do Git e nova tentativa, repetição sem duplicar, correção. **Geração** (`test_generation.py`): YAML e SQL gerados, validações, injeção no default. **Sessão** (`test_auth.py`): cookie adulterado ou expirado. **Schema do banco** (`test_db_schema.py`): cada CHECK, FK e UNIQUE pelo nome da constraint, o "só insert" de `decisions` como `hub_app` e a view `applied_migrations`. **API** (`test_api.py`): todas as rotas implementadas, e **toda resposta é conferida contra o `openapi.yaml`** (`contract.py`). Status não documentado ou corpo fora do schema faz o teste falhar. Sai com relatório de cobertura. |
 | runner | Dentro do container do runner, com Liquibase e `check-db` de verdade: migration boa, `NOT NULL` sem default, SQL inválido, rollback que não desfaz, `DROP COLUMN` com aviso, `CONCURRENTLY`, escopo de cliente, baseline ausente (`error`) e commit antigo. |
 | worker e runner no compose | Sobe o `hub-worker` e o `hub-runner` e confere que uma requisição sai de `generating` e chega a `awaiting_dba`. |
 | `scripts/check-hub-changelog.sh` | O changelog do hub, num Postgres separado: aplica do zero, roda de novo sem aplicar nada, desfaz tudo (schema e papel somem), reaplica e recusa um changeset editado por checksum. |

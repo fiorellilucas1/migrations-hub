@@ -221,9 +221,10 @@ paths:
       operationId: updateRequest
       summary: Corrigir uma requisição que falhou na geração
       description: |
-        Só o solicitante corrige, e só em `generation_failed`. Os campos enviados substituem os atuais
-        e a geração roda de novo: se passar, a requisição volta para `generating`; se falhar, continua
-        em `generation_failed` com o novo motivo.
+        Só o solicitante corrige, em `generation_failed`, `rejected`, `awaiting_dba` ou `approved` (não em
+        andamento nem mergeada). Os campos enviados substituem os atuais e a geração roda de novo: se
+        passar, a requisição vai para `generating` e o worker faz um commit novo, que invalida qualquer
+        aprovação anterior; se falhar, fica em `generation_failed` com o novo motivo.
       requestBody:
         required: true
         content:
@@ -240,7 +241,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: A requisição não está em `generation_failed`.
+          description: A requisição está em andamento (`generating`, `checking`) ou já foi mergeada.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -269,7 +270,10 @@ paths:
       tags: [migrations]
       operationId: rerunChecks
       summary: Rodar os checks de novo ("testar agora")
-      description: Coloca uma nova execução na fila do runner. Só DBA.
+      description: |
+        Coloca uma nova execução na fila do runner, com o mesmo fluxo de sempre, do zero. Só DBA. Se o
+        commit é o mais recente e não tem decisão de DBA, a requisição volta para `checking` e o
+        resultado do novo check vale para ela.
       responses:
         "202":
           description: Execução criada em `queued`.
@@ -322,7 +326,10 @@ paths:
       summary: Aprovar ou reprovar
       description: |
         Registra uma decisão do DBA (`origin` = `dba`). As decisões automáticas são registradas pelo
-        runner e não passam por aqui. Só usuário com `can_approve`. O motivo é obrigatório nos dois casos.
+        runner e não passam por aqui. Só DBA com `can_approve`, e quem pediu não aprova a própria
+        requisição (pode reprovar). O motivo é obrigatório nos dois casos. Se o último check tem aviso de
+        operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
+        commit: um commit novo na requisição volta para a fila.
       requestBody:
         required: true
         content:
@@ -340,8 +347,9 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            A migration não está na fila: não é o commit mais recente da requisição, os checks não
-            passaram, ou já tem decisão.
+            A migration não está na fila (não é o commit mais recente, o último check não passou, já tem
+            decisão de DBA ou a requisição não está em `awaiting_dba`), ou falta confirmar a operação
+            irreversível.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -914,7 +922,24 @@ components:
         generated_sql:
           type: [string, "null"]
           description: SQL do último dry-run (`update-sql`), tirado do `result` do check.
+        warnings:
+          type: array
+          description: Avisos do lint no último check que terminou (operação irreversível, índice sem CONCURRENTLY...).
+          items: { $ref: "#/components/schemas/LintFinding" }
+        latest_check_status:
+          oneOf:
+            - $ref: "#/components/schemas/CheckRunStatus"
+            - type: "null"
         created_at: { $ref: "#/components/schemas/Timestamp" }
+
+    LintFinding:
+      type: object
+      required: [rule, level, message, statement]
+      properties:
+        rule: { type: string, examples: [irreversible, not_null_without_default] }
+        level: { type: string, enum: [error, warning] }
+        message: { type: string }
+        statement: { type: string }
 
     CheckRun:
       type: object
@@ -944,9 +969,14 @@ components:
     DecisionCreate:
       type: object
       required: [decision, reason]
+      additionalProperties: false
       properties:
         decision: { type: string, enum: [approved, rejected] }
         reason: { type: string, minLength: 1, pattern: "\\S" }
+        acknowledge_irreversible:
+          type: boolean
+          default: false
+          description: Obrigatório como `true` para aprovar migration com aviso de operação irreversível.
 
     Decision:
       type: object

@@ -126,3 +126,44 @@ def test_correcao_gera_commit_novo_na_mesma_branch(conn, provider):
     files = git(provider.repo, "ls-tree", "-r", "--name-only", m2["commit_sha"]).splitlines()
     assert m2["file_path"] in files and m1["file_path"] not in files       # o arquivo antigo saiu
     assert conn.execute("SELECT count(*) AS n FROM check_runs WHERE migration_id = %s", (m2["id"],)).fetchone()["n"] == 1
+
+
+def test_correcao_sem_mudanca_mantem_a_decisao_do_dba(conn, provider):
+    """Se a correção gera o mesmo conteúdo, não há commit novo: vale a decisão que o commit já tem."""
+    rid = new_request(conn)
+    publish_one(conn, provider, only_request_id=rid)
+    [m] = migrations(conn, rid)
+    dba = conn.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
+    conn.execute("UPDATE check_runs SET status = 'succeeded' WHERE migration_id = %s", (m["id"],))
+    conn.execute("INSERT INTO decisions (migration_id, decision, origin, user_id, reason) VALUES (%s, 'approved', 'dba', %s, 'ok')",
+                 (m["id"], dba))
+    conn.execute("UPDATE requests SET status = 'generating' WHERE id = %s", (rid,))
+    publish_one(conn, provider, only_request_id=rid)
+    assert req(conn, rid)["status"] == "approved"
+    assert len(migrations(conn, rid)) == 1
+
+
+def test_correcao_sem_mudanca_e_sem_decisao_roda_o_check_de_novo(conn, provider):
+    rid = new_request(conn)
+    publish_one(conn, provider, only_request_id=rid)
+    [m] = migrations(conn, rid)
+    conn.execute("UPDATE check_runs SET status = 'failed' WHERE migration_id = %s", (m["id"],))
+    conn.execute("UPDATE requests SET status = 'generating' WHERE id = %s", (rid,))
+    publish_one(conn, provider, only_request_id=rid)
+    assert req(conn, rid)["status"] == "checking"
+    runs = conn.execute("SELECT status FROM check_runs WHERE migration_id = %s ORDER BY id", (m["id"],)).fetchall()
+    assert [r["status"] for r in runs] == ["failed", "queued"]
+
+
+def test_commit_novo_invalida_a_aprovacao(conn, provider):
+    rid = new_request(conn)
+    publish_one(conn, provider, only_request_id=rid)
+    [m1] = migrations(conn, rid)
+    dba = conn.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
+    conn.execute("INSERT INTO decisions (migration_id, decision, origin, user_id, reason) VALUES (%s, 'approved', 'dba', %s, 'ok')",
+                 (m1["id"], dba))
+    conn.execute("UPDATE requests SET status = 'generating', title = 'Outro título' WHERE id = %s", (rid,))
+    publish_one(conn, provider, only_request_id=rid)
+    m1, m2 = migrations(conn, rid)
+    assert req(conn, rid)["status"] == "checking"           # a aprovação era do commit antigo
+    assert conn.execute("SELECT count(*) AS n FROM decisions WHERE migration_id = %s", (m2["id"],)).fetchone()["n"] == 0

@@ -8,12 +8,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from .. import views
 from ..auth import current_user
 from ..db import get_conn
 from ..generation import GenerationError, generate
 from ..schemas import RequestCreate, RequestUpdate, check_mode
 
 router = APIRouter(prefix="/requests", tags=["requests"])
+
+# Status em que o solicitante pode corrigir. Fora daqui: em andamento (generating, checking) ou merged.
+# Corrigir depois de aprovada gera commit novo, e a aprovação antiga deixa de valer.
+EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 
 REQUEST_SELECT = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
@@ -68,12 +73,6 @@ def _apply_generation(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
     return _load(conn, row["id"])
 
 
-def _decision_out(d: dict[str, Any]) -> dict[str, Any]:
-    user_id, login, name = d.pop("user_id"), d.pop("user_login"), d.pop("user_name")
-    d["user"] = {"id": user_id, "github_login": login, "name": name} if user_id else None
-    return d
-
-
 def _detail(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
     out = _request_out(row)
     generated = None
@@ -82,25 +81,12 @@ def _detail(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
         generated = {"file_path": f.file_path, "content": f.content} if f else None
     out["generated_file"] = generated
 
-    migrations = conn.execute(
-        """SELECT id, request_id, changeset_id, file_path, scope, pr_url, commit_sha, version_number,
-                  merged_at, merge_commit_sha, created_at,
-                  id = max(id) OVER () AS is_latest_commit
-           FROM migrations WHERE request_id = %s ORDER BY id DESC""",
-        (row["id"],),
-    ).fetchall()
-    for m in migrations:
-        m["check_runs"] = conn.execute(
-            """SELECT id, migration_id, status, result, log, created_at, started_at, finished_at
-               FROM check_runs WHERE migration_id = %s ORDER BY id DESC""", (m["id"],)).fetchall()
-        # SQL do último dry-run que chegou a rodar
-        m["generated_sql"] = next((c["result"]["generated_sql"] for c in m["check_runs"]
-                                   if c["result"] and c["result"].get("generated_sql")), None)
-        m["decisions"] = [_decision_out(d) for d in conn.execute(
-            """SELECT d.id, d.migration_id, d.decision, d.origin, d.check_run_id, d.reason, d.created_at,
-                      u.id AS user_id, u.github_login AS user_login, u.name AS user_name
-               FROM decisions d LEFT JOIN users u ON u.id = d.user_id
-               WHERE d.migration_id = %s ORDER BY d.id DESC""", (m["id"],)).fetchall()]
+    migrations = []
+    for m in conn.execute(f"SELECT {views.MIGRATION_COLUMNS} FROM migrations m WHERE m.request_id = %s "
+                          "ORDER BY m.id DESC", (row["id"],)).fetchall():
+        runs = views.check_runs(conn, m["id"])
+        migrations.append({**views.migration_out(conn, m, runs=runs), "check_runs": runs,
+                           "decisions": views.decisions(conn, m["id"])})
     out["migrations"] = migrations
     return out
 
@@ -169,8 +155,9 @@ def update_request(request_id: int, body: RequestUpdate, user=Depends(current_us
         raise HTTPException(404, f"Requisição {request_id} não encontrada.")
     if row["requester_id"] != user["id"]:
         raise HTTPException(403, "Só quem pediu pode corrigir a requisição.")
-    if row["status"] != "generation_failed":
-        raise HTTPException(409, f"A requisição está em '{row['status']}'; só dá para corrigir em generation_failed.")
+    if row["status"] not in EDITABLE:
+        raise HTTPException(409, f"A requisição está em '{row['status']}'; só dá para corrigir em "
+                                 f"{', '.join(sorted(EDITABLE))}.")
     if body.input is not None:
         try:
             check_mode(row["mode"], body.input)

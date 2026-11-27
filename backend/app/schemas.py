@@ -76,3 +76,9 @@ class RequestUpdate(Strict):
         if self.title is None and self.scope is None and self.input is None:
             raise ValueError("envie pelo menos um campo")
         return self
+
+
+class DecisionCreate(Strict):
+    decision: Literal["approved", "rejected"]
+    reason: TitleStr  # obrigatório e não pode ser só espaço
+    acknowledge_irreversible: bool = False
