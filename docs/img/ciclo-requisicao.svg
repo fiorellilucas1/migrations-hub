@@ -1,115 +1,145 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" width="1000" height="440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title>Ciclo de vida de uma requisição</title>
-  <desc>POST /requests leva a generating, ou a generation_failed quando uma regra quebra. O worker leva de generating a checking. O runner leva de checking a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, fica em checking. O DBA leva de awaiting_dba a approved ou rejected. Um PATCH em generation_failed, rejected, awaiting_dba ou approved volta para generating e gera commit novo. O DBA leva de approved a merged (merge, que dá o número da versão).</desc>
-  <style>
-    .bg { fill: #ffffff; }
-    .run { fill: #eef4ff; stroke: #4f7cff; }
-    .wait { fill: #fff8e6; stroke: #d4a017; }
-    .ok { fill: #eaf7ee; stroke: #2da44e; }
-    .bad { fill: #fdeeee; stroke: #cf222e; }
-    .future { fill: none; stroke: #8b93a1; stroke-dasharray: 5 4; }
-    .start { fill: none; stroke: #8b93a1; }
-    .node { stroke-width: 1.6; }
-    .name { fill: #1f2328; font-size: 15px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .muted { fill: #8b93a1; }
-    .lbl { fill: #59636e; font-size: 12px; }
-    .lane { fill: #59636e; font-size: 12.5px; font-weight: 600; }
-    .arrow { stroke: #59636e; stroke-width: 1.6; fill: none; }
-    .back { stroke: #8250df; stroke-width: 1.6; fill: none; stroke-dasharray: 6 4; }
-    .head { fill: #59636e; }
-    .head-back { fill: #8250df; }
-    .back-lbl { fill: #8250df; font-size: 12.5px; font-weight: 600; }
-    @media (prefers-color-scheme: dark) {
-      .bg { fill: #0d1117; }
-      .run { fill: #16223b; stroke: #6d8cff; }
-      .wait { fill: #2b2210; stroke: #d29922; }
-      .ok { fill: #12261a; stroke: #3fb950; }
-      .bad { fill: #2d1517; stroke: #f85149; }
-      .future, .start { stroke: #6e7681; }
-      .name { fill: #e6edf3; }
-      .lbl, .lane { fill: #9198a1; }
-      .arrow { stroke: #9198a1; }
-      .head { fill: #9198a1; }
-      .back { stroke: #a371f7; }
-      .head-back { fill: #a371f7; }
-      .back-lbl { fill: #a371f7; }
-    }
-  </style>
-  <defs>
-    <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path class="head" d="M0,0 L10,5 L0,10 z"/>
-    </marker>
-    <marker id="hb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path class="head-back" d="M0,0 L10,5 L0,10 z"/>
-    </marker>
-  </defs>
-
-  <rect class="bg" x="0" y="0" width="1000" height="440" rx="12"/>
-
-  <!-- início -->
-  <rect class="start node" x="8" y="152" width="140" height="46" rx="23"/>
-  <text class="name" x="78" y="180" text-anchor="middle" font-size="12.5">POST /requests</text>
-
-  <!-- trilha principal -->
-  <rect class="run node" x="180" y="150" width="150" height="50" rx="25"/>
-  <text class="name" x="255" y="180" text-anchor="middle">generating</text>
-
-  <rect class="run node" x="395" y="150" width="150" height="50" rx="25"/>
-  <text class="name" x="470" y="180" text-anchor="middle">checking</text>
-
-  <rect class="wait node" x="610" y="150" width="150" height="50" rx="25"/>
-  <text class="name" x="685" y="180" text-anchor="middle">awaiting_dba</text>
-
-  <rect class="ok node" x="830" y="150" width="150" height="50" rx="25"/>
-  <text class="name" x="905" y="180" text-anchor="middle">approved</text>
-
-  <rect class="ok node" x="830" y="34" width="150" height="50" rx="25"/>
-  <text class="name" x="905" y="64" text-anchor="middle">merged</text>
-  <text class="lbl" x="914" y="124" text-anchor="start">DBA: merge</text>
-
-  <!-- desvios -->
-  <rect class="bad node" x="165" y="34" width="180" height="50" rx="25"/>
-  <text class="name" x="255" y="64" text-anchor="middle" font-size="14">generation_failed</text>
-
-  <rect class="bad node" x="502" y="278" width="150" height="50" rx="25"/>
-  <text class="name" x="577" y="308" text-anchor="middle">rejected</text>
-
-  <!-- setas principais -->
-  <line class="arrow" x1="148" y1="175" x2="178" y2="175" marker-end="url(#h)"/>
-
-  <line class="arrow" x1="330" y1="175" x2="393" y2="175" marker-end="url(#h)"/>
-  <text class="lbl" x="362" y="165" text-anchor="middle">worker</text>
-
-  <line class="arrow" x1="545" y1="175" x2="608" y2="175" marker-end="url(#h)"/>
-  <text class="lbl" x="577" y="165" text-anchor="middle">checks ok</text>
-
-  <line class="arrow" x1="760" y1="175" x2="828" y2="175" marker-end="url(#h)"/>
-  <text class="lbl" x="794" y="165" text-anchor="middle">DBA aprova</text>
-
-  <line class="arrow" x1="905" y1="150" x2="905" y2="86" marker-end="url(#h)"/>
-
-  <!-- POST com regra quebrada -->
-  <path class="arrow" d="M100,152 C100,90 125,59 163,59" marker-end="url(#h)"/>
-  <text class="lbl" x="92" y="118" text-anchor="end">regra</text>
-  <text class="lbl" x="92" y="133" text-anchor="end">quebrada</text>
-
-  <!-- checking: erro do hub fica em checking -->
-  <path class="arrow" d="M440,150 C440,108 500,108 500,148" marker-end="url(#h)"/>
-  <text class="lbl" x="470" y="102" text-anchor="middle">erro do hub</text>
-
-  <!-- reprovações -->
-  <line class="arrow" x1="500" y1="200" x2="548" y2="276" marker-end="url(#h)"/>
-  <text class="lbl" x="478" y="250" text-anchor="end">checks reprovam</text>
-
-  <line class="arrow" x1="660" y1="200" x2="610" y2="276" marker-end="url(#h)"/>
-  <text class="lbl" x="660" y="250" text-anchor="start">DBA reprova</text>
-
-  <!-- correções (PATCH) -->
-  <line class="back" x1="255" y1="84" x2="255" y2="148" marker-end="url(#hb)"/>
-  <text class="back-lbl" x="263" y="122">PATCH</text>
-
-  <path class="back" d="M577,328 V392 H255 V202" marker-end="url(#hb)"/>
-  <path class="back" d="M745,200 V392 H577"/>
-  <path class="back" d="M905,200 V392 H745"/>
-  <text class="back-lbl" x="590" y="414" text-anchor="middle">PATCH: a correção gera um commit novo (e invalida a aprovação)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 640" width="1500" height="640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Ciclo de vida de uma requisição</title>
+<desc>Cada coluna é uma etapa do fluxo, com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a generating, ou a generation_failed quando uma regra quebra. O hub-worker leva de generating a checking (branch e commit). O hub-runner leva de checking a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, fica em checking. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a checking. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para generating e gera commit novo. O deploy ainda não existe.</desc>
+<style>
+ .bg{fill:#ffffff}
+ .band{fill:#f6f8fa;stroke:#d0d7de}
+ .band.fut{fill:none;stroke:#8b93a1;stroke-dasharray:6 5}
+ .bt{fill:#1f2328;font-size:14px;font-weight:700}
+ .chip{fill:#eef2ff;stroke:#4f6bed}
+ .chip.fut{fill:none;stroke:#8b93a1;stroke-dasharray:4 3}
+ .ct{fill:#2a3a8f;font-size:11.5px;font-weight:600}
+ .ct.fut{fill:#8b93a1}
+ .ln{fill:#59636e;font-size:11.5px}
+ .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+ .run{fill:#eef4ff;stroke:#4f7cff}.wait{fill:#fff8e6;stroke:#d4a017}.ok{fill:#eaf7ee;stroke:#2da44e}.bad{fill:#fdeeee;stroke:#cf222e}.start{fill:#ffffff;stroke:#8b93a1}
+ .node{stroke-width:1.6}
+ .name{fill:#1f2328;font-size:14.5px;font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+ .lbl{fill:#59636e;font-size:12px}
+ .arrow{stroke:#59636e;stroke-width:1.6;fill:none}
+ .head{fill:#59636e}
+ .back{stroke:#8250df;stroke-width:1.6;fill:none;stroke-dasharray:6 4}
+ .hb{fill:#8250df}
+ .blbl{fill:#8250df;font-size:12.5px;font-weight:600}
+ .tn{stroke:#0969da;stroke-width:1.6;fill:none;stroke-dasharray:3 3}
+ .ht{fill:#0969da}
+ .tlbl{fill:#0969da;font-size:12px;font-weight:600}
+ @media (prefers-color-scheme: dark){
+  .bg{fill:#0d1117}.band{fill:#161b22;stroke:#30363d}.band.fut{stroke:#6e7681}
+  .bt{fill:#e6edf3}.chip{fill:#16223b;stroke:#6d8cff}.ct{fill:#a5b8ff}.ct.fut{fill:#6e7681}.ln{fill:#9198a1}
+  .run{fill:#16223b;stroke:#6d8cff}.wait{fill:#2b2210;stroke:#d29922}.ok{fill:#12261a;stroke:#3fb950}.bad{fill:#2d1517;stroke:#f85149}.start{fill:#0d1117;stroke:#6e7681}
+  .name{fill:#e6edf3}.lbl{fill:#9198a1}.arrow{stroke:#9198a1}.head{fill:#9198a1}
+  .back{stroke:#a371f7}.hb{fill:#a371f7}.blbl{fill:#a371f7}.tn{stroke:#58a6ff}.ht{fill:#58a6ff}.tlbl{fill:#58a6ff}
+ }
+</style>
+<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker><marker id="hb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="hb" d="M0,0 L10,5 L0,10 z"/></marker><marker id="ht" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ht" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="bg" width="1500" height="640" rx="12"/>
+<rect class="band" x="20" y="14" width="235" height="612" rx="10"/>
+<text class="bt" x="34" y="38">2. Criar</text>
+<rect class="chip" x="34" y="50" width="109" height="20" rx="10"/>
+<text class="ct" x="88.5" y="64" text-anchor="middle">Pessoa / front</text>
+<rect class="chip" x="149" y="50" width="62" height="20" rx="10"/>
+<text class="ct" x="180.0" y="64" text-anchor="middle">hub-api</text>
+<text class="ln" x="34" y="94">POST /requests</text>
+<text class="ln" x="34" y="111">gera o arquivo (em memória)</text>
+<text class="ln" x="34" y="128">grava: requests</text>
+<line x1="30" y1="176" x2="245" y2="176" stroke="#d0d7de" stroke-width="1"/>
+<rect class="band" x="265" y="14" width="235" height="612" rx="10"/>
+<text class="bt" x="279" y="38">3. Publicar no Git</text>
+<rect class="chip" x="279" y="50" width="83" height="20" rx="10"/>
+<text class="ct" x="320.5" y="64" text-anchor="middle">hub-worker</text>
+<rect class="chip" x="368" y="50" width="62" height="20" rx="10"/>
+<text class="ct" x="399.0" y="64" text-anchor="middle">hub-git</text>
+<text class="ln" x="279" y="94">fila: requests em generating</text>
+<text class="ln" x="279" y="111">branch + commit da pessoa</text>
+<text class="ln" x="279" y="128">grava: migrations, check_runs</text>
+<line x1="275" y1="176" x2="490" y2="176" stroke="#d0d7de" stroke-width="1"/>
+<rect class="band" x="510" y="14" width="235" height="612" rx="10"/>
+<text class="bt" x="524" y="38">4. Checar</text>
+<rect class="chip" x="524" y="50" width="83" height="20" rx="10"/>
+<text class="ct" x="565.5" y="64" text-anchor="middle">hub-runner</text>
+<rect class="chip" x="613" y="50" width="69" height="20" rx="10"/>
+<text class="ct" x="647.5" y="64" text-anchor="middle">check-db</text>
+<rect class="chip" x="524" y="76" width="62" height="20" rx="10"/>
+<text class="ct" x="555.0" y="90" text-anchor="middle">hub-git</text>
+<text class="ln" x="524" y="120">fila: check_runs em queued</text>
+<text class="ln" x="524" y="137">Liquibase em run_&lt;id&gt;</text>
+<text class="ln" x="524" y="154">grava: resultado, decisão auto.</text>
+<line x1="520" y1="176" x2="735" y2="176" stroke="#d0d7de" stroke-width="1"/>
+<rect class="band" x="755" y="14" width="235" height="612" rx="10"/>
+<text class="bt" x="769" y="38">5. Revisão do DBA</text>
+<rect class="chip" x="769" y="50" width="36" height="20" rx="10"/>
+<text class="ct" x="787.0" y="64" text-anchor="middle">DBA</text>
+<rect class="chip" x="811" y="50" width="62" height="20" rx="10"/>
+<text class="ct" x="842.0" y="64" text-anchor="middle">hub-api</text>
+<text class="ln" x="769" y="94">/review-queue, /decisions</text>
+<text class="ln" x="769" y="111">&quot;testar agora&quot;</text>
+<text class="ln" x="769" y="128">grava: decisions (dba)</text>
+<line x1="765" y1="176" x2="980" y2="176" stroke="#d0d7de" stroke-width="1"/>
+<rect class="band" x="1000" y="14" width="235" height="612" rx="10"/>
+<text class="bt" x="1014" y="38">6. Merge</text>
+<rect class="chip" x="1014" y="50" width="36" height="20" rx="10"/>
+<text class="ct" x="1032.0" y="64" text-anchor="middle">DBA</text>
+<rect class="chip" x="1056" y="50" width="62" height="20" rx="10"/>
+<text class="ct" x="1087.0" y="64" text-anchor="middle">hub-api</text>
+<rect class="chip" x="1124" y="50" width="62" height="20" rx="10"/>
+<text class="ct" x="1155.0" y="64" text-anchor="middle">hub-git</text>
+<text class="ln" x="1014" y="94">POST /requests/{id}/merge</text>
+<text class="ln" x="1014" y="111">versão N + changelog.yaml</text>
+<text class="ln" x="1014" y="128">grava: version_number, main</text>
+<line x1="1010" y1="176" x2="1225" y2="176" stroke="#d0d7de" stroke-width="1"/>
+<rect class="band fut" x="1245" y="14" width="235" height="612" rx="10"/>
+<text class="bt" x="1259" y="38">7. Deploy (4c)</text>
+<rect class="chip fut" x="1259" y="50" width="123" height="20" rx="10"/>
+<text class="ct fut" x="1320.5" y="64" text-anchor="middle">ainda não existe</text>
+<text class="ln" x="1259" y="94">bancos de destino</text>
+<text class="ln" x="1259" y="111">aplica até a versão N</text>
+<text class="ln" x="1259" y="128">grava: deployments</text>
+<line x1="1255" y1="176" x2="1470" y2="176" stroke="#d0d7de" stroke-width="1"/>
+<rect class="start node" x="57.0" y="266" width="160" height="48" rx="24"/>
+<text class="name" x="137" y="295" text-anchor="middle" font-size="13">POST /requests</text>
+<rect class="run node" x="297.0" y="266" width="170" height="48" rx="24"/>
+<text class="name" x="382" y="295" text-anchor="middle">generating</text>
+<rect class="run node" x="547.0" y="266" width="160" height="48" rx="24"/>
+<text class="name" x="627" y="295" text-anchor="middle">checking</text>
+<rect class="wait node" x="787.0" y="266" width="170" height="48" rx="24"/>
+<text class="name" x="872" y="295" text-anchor="middle">awaiting_dba</text>
+<rect class="ok node" x="1037.0" y="266" width="160" height="48" rx="24"/>
+<text class="name" x="1117" y="295" text-anchor="middle">approved</text>
+<rect class="ok node" x="1282.0" y="266" width="160" height="48" rx="24"/>
+<text class="name" x="1362" y="295" text-anchor="middle">merged</text>
+<rect class="bad node" x="39.5" y="396" width="195" height="48" rx="24"/>
+<text class="name" x="137" y="425" text-anchor="middle" font-size="13.5">generation_failed</text>
+<rect class="bad node" x="670.0" y="416" width="160" height="48" rx="24"/>
+<text class="name" x="750" y="445" text-anchor="middle">rejected</text>
+<line class="arrow" x1="217" y1="290" x2="295" y2="290" marker-end="url(#h)"/>
+<text class="lbl" x="256" y="280" text-anchor="middle">geração ok</text>
+<line class="arrow" x1="467" y1="290" x2="545" y2="290" marker-end="url(#h)"/>
+<text class="lbl" x="506" y="280" text-anchor="middle">push</text>
+<line class="arrow" x1="707" y1="290" x2="785" y2="290" marker-end="url(#h)"/>
+<text class="lbl" x="746" y="280" text-anchor="middle">checks ok</text>
+<line class="arrow" x1="957" y1="290" x2="1035" y2="290" marker-end="url(#h)"/>
+<text class="lbl" x="996" y="280" text-anchor="middle">aprova</text>
+<line class="arrow" x1="1197" y1="290" x2="1280" y2="290" marker-end="url(#h)"/>
+<text class="lbl" x="1238" y="280" text-anchor="middle">merge</text>
+<line class="arrow" x1="137" y1="314" x2="137" y2="394" marker-end="url(#h)"/>
+<text class="lbl" x="147" y="362" text-anchor="start">regra quebrada</text>
+<line class="arrow" x1="640" y1="314" x2="715" y2="414" marker-end="url(#h)"/>
+<text class="lbl" x="600" y="372" text-anchor="end">checks reprovam</text>
+<text class="lbl" x="600" y="387" text-anchor="end">(decisão automática)</text>
+<line class="arrow" x1="860" y1="314" x2="785" y2="414" marker-end="url(#h)"/>
+<text class="lbl" x="868" y="372" text-anchor="start">DBA reprova</text>
+<path class="arrow" d="M595,266 C595,228 650,228 650,264" marker-end="url(#h)"/>
+<text class="lbl" x="560" y="234" text-anchor="start">erro do hub (error)</text>
+<path class="tn" d="M872,266 C872,210 690,210 670,263" marker-end="url(#ht)"/>
+<text class="tlbl" x="790" y="194" text-anchor="middle">testar agora (DBA)</text>
+<text class="lbl" x="790" y="209" text-anchor="middle">também de rejected, se não tem decisão do DBA</text>
+<path class="back" d="M137,444 V545 H382 V316" marker-end="url(#hb)"/>
+<path class="back" d="M750,464 V545 H382"/>
+<path class="back" d="M945,314 V545 H750"/>
+<path class="back" d="M1117,314 V545 H945"/>
+<text class="blbl" x="640" y="575" text-anchor="middle">PATCH (só quem pediu): gera de novo, commit novo na mesma branch, a aprovação antiga deixa de valer</text>
+<text class="ln" x="1258" y="580">Cada coluna é uma etapa.</text>
+<text class="ln" x="1258" y="596">O status dentro dela é o que</text>
+<text class="ln" x="1258" y="612">o serviço da etapa pega.</text>
 </svg>
