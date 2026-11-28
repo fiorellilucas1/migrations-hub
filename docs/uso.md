@@ -61,6 +61,11 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 3. **Requisições** lista tudo, com filtro por status e "só as minhas". **Nova** cria uma requisição no modo guiado ou SQL.
 4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks. Mostra o arquivo gerado, os commits, cada passo do check, o SQL, os avisos, o diff e as decisões. Quem pediu vê **Corrigir**; o DBA vê **Testar agora** e, quando a requisição está aguardando, o formulário de decisão.
 5. **Fila do DBA** (só para DBA) mostra o que está pronto para revisar, com aprovar ou reprovar. Se houver operação irreversível, a aprovação pede a confirmação.
+6. **Versões** lista as versões mergeadas, da maior para a menor, com filtro por escopo e link para a requisição.
+7. **Bancos** mostra cada banco de destino com a versão atual e quantas versões faltam. No detalhe de um banco:
+   - **Aplicar** (DBA): escolha a versão; a prévia mostra o que vai rodar, em ordem, com o SQL de cada versão. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem.
+   - **Voltar** (DBA): escolha a versão (ou 0) e veja o que vai ser desfeito, da maior para a menor.
+   - **Versões aplicadas** e **Histórico** de deploys e rollbacks, com o log de cada um ao clicar. A tela se atualiza sozinha enquanto há algo na fila ou rodando.
 
 O Swagger continua em `http://localhost:8000/docs`.
 
@@ -329,7 +334,7 @@ Depois do merge, as outras requisições que ainda não foram mergeadas mostram 
 
 ### 4.10 Deploy
 
-Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo `curl`, como Bia:
+Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo front, como Bia: **Bancos** → o banco → **Aplicar**. Pelo `curl`:
 
 ```bash
 curl -s -b bia.txt "$API/target-databases" | json                       # versão atual e pendentes de cada banco
@@ -363,7 +368,7 @@ Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as
 
 ### 4.11 Rollback
 
-Com versões aplicadas num banco (4.10), volte o banco para uma versão menor. Pelo `curl`, como Bia:
+Com versões aplicadas num banco (4.10), volte o banco para uma versão menor. Pelo front, como Bia: **Bancos** → o banco → **Voltar**. Pelo `curl`:
 
 ```bash
 curl -s -b bia.txt "$API/target-databases/$DEV/applied-migrations" | json     # o que está aplicado

@@ -1,6 +1,6 @@
 import type {
-  CheckRun, Decision, DecisionCreate, DevUser, Page, Problem, Request, RequestCreate, RequestDetail,
-  RequestUpdate, ReviewQueueItem, User,
+  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, Page, PendingVersion, Problem, Request,
+  RequestCreate, RequestDetail, RequestUpdate, ReviewQueueItem, TargetDatabase, User, Version,
 } from "./types";
 
 export const API = "/api/v1";
@@ -52,4 +52,16 @@ export const api = {
     call<Decision>(`/migrations/${migrationId}/decisions`, { method: "POST", body: JSON.stringify(body) }),
   testNow: (migrationId: number) => call<CheckRun>(`/migrations/${migrationId}/check-runs`, { method: "POST" }),
   merge: (requestId: number) => call<RequestDetail>(`/requests/${requestId}/merge`, { method: "POST" }),
+
+  listVersions: (f: { scope?: string; cursor?: string | null }) =>
+    call<Page<Version>>(`/versions${qs({ ...f, limit: 25 })}`),
+  listTargets: () => call<{ items: TargetDatabase[] }>("/target-databases"),
+  appliedMigrations: (id: number) => call<{ items: AppliedMigration[] }>(`/target-databases/${id}/applied-migrations`),
+  pendingVersions: (id: number, toVersion?: number | null) =>
+    call<{ items: PendingVersion[] }>(`/target-databases/${id}/pending${qs({ to_version: toVersion })}`),
+  deploy: (targetId: number, toVersion: number) =>
+    call<{ items: Deployment[] }>("/deployments", { method: "POST", body: JSON.stringify({ target_database_id: targetId, to_version: toVersion }) }),
+  rollback: (targetId: number, toVersion: number) =>
+    call<{ items: Deployment[] }>(`/target-databases/${targetId}/rollback`, { method: "POST", body: JSON.stringify({ to_version: toVersion }) }),
+  listDeployments: (targetId: number) => call<Page<Deployment>>(`/deployments${qs({ target_database_id: targetId, limit: 50 })}`),
 };

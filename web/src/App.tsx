@@ -5,6 +5,9 @@ import { NewRequest } from "./pages/NewRequest";
 import { RequestDetail } from "./pages/RequestDetail";
 import { RequestList } from "./pages/RequestList";
 import { ReviewQueue } from "./pages/ReviewQueue";
+import { TargetDetail } from "./pages/TargetDetail";
+import { TargetList } from "./pages/TargetList";
+import { VersionList } from "./pages/VersionList";
 import { useSession } from "./session";
 
 export function App() {
@@ -18,6 +21,8 @@ export function App() {
             <NavLink to="/" end>Requisições</NavLink>
             <NavLink to="/requests/new">Nova</NavLink>
             {me.role === "dba" && <NavLink to="/review">Fila do DBA</NavLink>}
+            <NavLink to="/versions">Versões</NavLink>
+            <NavLink to="/databases">Bancos</NavLink>
           </nav>
         )}
         <div className="who">
@@ -37,6 +42,9 @@ export function App() {
             <Route path="/requests/new" element={<NewRequest />} />
             <Route path="/requests/:id" element={<RequestDetail />} />
             <Route path="/review" element={<ReviewQueue />} />
+            <Route path="/versions" element={<VersionList />} />
+            <Route path="/databases" element={<TargetList />} />
+            <Route path="/databases/:id" element={<TargetDetail />} />
             <Route path="*" element={<p>Página não encontrada.</p>} />
           </Routes>
         )}

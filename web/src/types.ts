@@ -22,6 +22,11 @@ export type AddColumnOp = S["AddColumnOp"];
 export type GuidedInput = S["GuidedInput"];
 export type SqlInput = S["SqlInput"];
 export type Problem = S["Problem"];
+export type Version = S["Version"];
+export type TargetDatabase = S["TargetDatabase"];
+export type AppliedMigration = S["AppliedMigration"];
+export type PendingVersion = S["PendingVersion"];
+export type Deployment = S["Deployment"];
 
 export type DevUser = { github_id: number; github_login: string; name?: string | null; role: "dev" | "dba"; can_approve: boolean };
 

@@ -29,7 +29,7 @@ db/
 web/                        front (React + Vite + TypeScript)
   src/api-types.ts          tipos gerados do contrato (npm run types); o test.sh confere se estão em dia
   src/api.ts                chamadas à API, erros problem+json viram mensagem
-  src/pages/                Requisições, Nova, Detalhe, Fila do DBA
+  src/pages/                Requisições, Nova, Detalhe, Fila do DBA, Versões, Bancos, Detalhe do banco
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
 scripts/                    test.sh e as provas com o Liquibase

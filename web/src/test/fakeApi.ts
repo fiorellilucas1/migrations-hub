@@ -1,5 +1,7 @@
 import { vi } from "vitest";
-import type { CheckRun, Request, RequestDetail, User } from "../types";
+import type {
+  AppliedMigration, CheckRun, Deployment, PendingVersion, Request, RequestDetail, TargetDatabase, User, Version,
+} from "../types";
 
 /** Simula a API trocando o `fetch`: cada rota responde o que o teste mandar. Guarda as chamadas. */
 export type Route = { method?: string; path: string | RegExp; status?: number; body?: unknown };
@@ -57,4 +59,29 @@ export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
     created_at: NOW, check_runs: [checkRun()], decisions: [],
   }],
   ...over,
+});
+
+// --- versões, bancos e deploys (Front 2) ---
+
+export const version = (n: number, over: Partial<Version> = {}): Version => ({
+  version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "core",
+  merged_at: NOW, merge_commit_sha: "b".repeat(40), ...over,
+});
+
+export const TARGETS: TargetDatabase[] = [
+  { id: 1, client: "clientea", environment: "dev", wave: 1, is_active: true, current_version: 2, pending_count: 1 },
+  { id: 2, client: "clientea", environment: "prod", wave: 2, is_active: true, current_version: null, pending_count: 3 },
+];
+
+export const applied = (n: number): AppliedMigration => ({ migration_id: 100 + n, version_number: n, scope: "core", applied_at: NOW });
+
+export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`): PendingVersion => ({
+  version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "core",
+  file_path: `changelogs/core/r${10 + n}_v.yaml`, changeset_id: `r${10 + n}-v`, generated_sql: sql,
+});
+
+export const deployment = (over: Partial<Deployment> = {}): Deployment => ({
+  id: 50, migration_id: 101, version_number: 1, target_database_id: 1, kind: "apply", status: "succeeded",
+  executed_by: { id: 2, github_login: "dba-bia", name: "Bia" }, liquibase_deployment_id: "1234567890",
+  log: "### liquibase update ...\nUPDATE SUMMARY", created_at: NOW, started_at: NOW, finished_at: NOW, ...over,
 });
