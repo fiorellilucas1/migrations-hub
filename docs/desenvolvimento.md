@@ -13,17 +13,19 @@ backend/
     schemas.py              formato das entradas (Pydantic)
     generation.py           requisição -> arquivo do changelog (função pura)
     views.py                montagem das respostas de migration, check e decisão
-    routes/                 me, requests, review (fila, decisões, "testar agora")
+    routes/                 me, requests, review (fila, decisões, "testar agora"), versions, deployments
     git/                    GitProvider e o provider local
     worker.py               fila de publicação (hub-worker)
     runner/                 fluxo do checker (hub-runner): lint, liquibase, schema, run
+    deployer/               fila de deploy (hub-deployer): targets (secret por variável de ambiente), run
   tests/                    pytest
   Dockerfile                imagem da API e do worker
-  runner.Dockerfile         imagem do runner (Liquibase + Python + cliente do Postgres)
+  runner.Dockerfile         imagem do runner e do deployer (Liquibase + Python + cliente do Postgres)
 db/
   changelog/                migrations do próprio hub (Liquibase)
   liquibase/Dockerfile      imagem do hub-migrate
   seed/                     dados fictícios de dev e a baseline fictícia dos checks
+  targets/init.sh           cria os bancos de destino fictícios (clientea_dev e clientea_prod) no target-db
 web/                        front (React + Vite + TypeScript)
   src/api-types.ts          tipos gerados do contrato (npm run types); o test.sh confere se estão em dia
   src/api.ts                chamadas à API, erros problem+json viram mensagem
@@ -54,6 +56,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_BASELINE_FILE` | Baseline dos checks: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
+| `HUB_TARGET_DB_PASSWORD` | Senha do Postgres dos bancos de destino fictícios (`target-db`) | — |
+| `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 
 ## Testes
@@ -69,6 +73,7 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 | --- | --- |
 | pytest | Geração, sessão, schema do banco (cada constraint pelo nome), API e revisão. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
 | runner | Integração do runner dentro do container dele, com Liquibase e `check-db` de verdade |
+| deployer | Deploy dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, e o `changelog.yaml` da `main` sem nada pendente depois |
 | ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
 | arquivos gerados | Os arquivos que o hub gera rodam no Liquibase (update, filtro por label e rollback) |

@@ -1,0 +1,165 @@
+"""Bancos de destino e deploys (Backend 4c).
+
+- `GET /target-databases`: versão atual e quantas versões faltam em cada banco.
+- `GET /target-databases/{id}/pending`: prévia do que um deploy até a versão N aplicaria, com o SQL que o
+  check gerou para cada versão (o mesmo `update-sql` do changeset). A API não acessa o banco de destino.
+- `POST /deployments`: aplicar até a versão N num banco. Um `deployment` por versão, em `queued`; quem
+  aplica é o deployer. Só DBA.
+
+Uma versão vale para o banco se o escopo é `core` ou `client:<client do banco>`. Fora de dev, cada versão
+precisa estar aplicada no dev do mesmo cliente (pela view `applied_migrations`).
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from psycopg import Connection
+
+from ..auth import current_user
+from ..db import get_conn
+from ..schemas import DeploymentCreate
+from .review import require_dba
+
+router = APIRouter(tags=["deployments"])
+
+# Versões mergeadas que valem para o banco e ainda não estão aplicadas nele.
+PENDING_WHERE = """m.version_number IS NOT NULL
+      AND m.scope IN ('core', 'client:' || %(client)s)
+      AND NOT EXISTS (SELECT 1 FROM applied_migrations a
+                      WHERE a.target_database_id = %(tdb)s AND a.migration_id = m.id)"""
+
+TARGET_SELECT = """
+    SELECT t.id, t.client, t.environment, t.wave, t.is_active,
+           (SELECT max(a.version_number) FROM applied_migrations a WHERE a.target_database_id = t.id) AS current_version,
+           (SELECT count(*) FROM migrations m
+            WHERE m.version_number IS NOT NULL AND m.scope IN ('core', 'client:' || t.client)
+              AND NOT EXISTS (SELECT 1 FROM applied_migrations a
+                              WHERE a.target_database_id = t.id AND a.migration_id = m.id)) AS pending_count
+    FROM target_databases t
+"""
+
+DEPLOYMENT_SELECT = """
+    SELECT d.id, d.migration_id, m.version_number, d.target_database_id, d.kind, d.status,
+           d.liquibase_deployment_id, d.log, d.created_at, d.started_at, d.finished_at,
+           u.id AS user_id, u.github_login AS user_login, u.name AS user_name
+    FROM deployments d
+    JOIN migrations m ON m.id = d.migration_id
+    JOIN users u ON u.id = d.executed_by
+"""
+
+
+def _deployment_out(d: dict[str, Any]) -> dict[str, Any]:
+    d["executed_by"] = {"id": d.pop("user_id"), "github_login": d.pop("user_login"), "name": d.pop("user_name")}
+    return d
+
+
+def _target_or_404(conn: Connection, target_database_id: int, *, lock: bool = False) -> dict[str, Any]:
+    t = conn.execute("SELECT id, client, environment, is_active FROM target_databases WHERE id = %s"
+                     + (" FOR UPDATE" if lock else ""), (target_database_id,)).fetchone()
+    if t is None or not t["is_active"]:
+        raise HTTPException(404, f"Banco de destino {target_database_id} não encontrado.")
+    return t
+
+
+def _pending(conn: Connection, t: dict[str, Any], to_version: int | None) -> list[dict[str, Any]]:
+    extra = " AND m.version_number <= %(to)s" if to_version is not None else ""
+    return conn.execute(
+        """SELECT m.version_number, m.id AS migration_id, m.request_id, r.title, m.scope, m.file_path,
+                  m.changeset_id,
+                  (SELECT c.result->>'generated_sql' FROM check_runs c
+                   WHERE c.migration_id = m.id AND c.result->>'generated_sql' IS NOT NULL
+                   ORDER BY c.id DESC LIMIT 1) AS generated_sql
+           FROM migrations m JOIN requests r ON r.id = m.request_id
+           WHERE """ + PENDING_WHERE + extra + " ORDER BY m.version_number",
+        {"client": t["client"], "tdb": t["id"], "to": to_version}).fetchall()
+
+
+@router.get("/target-databases", tags=["versions"])
+def list_target_databases(client: str | None = None, environment: str | None = None, user=Depends(current_user),
+                          conn: Connection = Depends(get_conn, scope="function")):
+    where, params = ["t.is_active"], []
+    if client:
+        where.append("t.client = %s"); params.append(client)
+    if environment:
+        where.append("t.environment = %s"); params.append(environment)
+    rows = conn.execute(TARGET_SELECT + f" WHERE {' AND '.join(where)} ORDER BY t.client, t.wave, t.id",
+                        params).fetchall()
+    return {"items": rows}
+
+
+@router.get("/target-databases/{target_database_id}/applied-migrations", tags=["versions"])
+def list_applied_migrations(target_database_id: int, user=Depends(current_user),
+                            conn: Connection = Depends(get_conn, scope="function")):
+    _target_or_404(conn, target_database_id)
+    rows = conn.execute("""SELECT migration_id, version_number, scope, applied_at FROM applied_migrations
+                           WHERE target_database_id = %s ORDER BY version_number DESC""",
+                        (target_database_id,)).fetchall()
+    return {"items": rows}
+
+
+@router.get("/target-databases/{target_database_id}/pending")
+def pending_versions(target_database_id: int, to_version: int | None = Query(None, ge=1), user=Depends(current_user),
+                     conn: Connection = Depends(get_conn, scope="function")):
+    t = _target_or_404(conn, target_database_id)
+    return {"items": _pending(conn, t, to_version)}
+
+
+@router.post("/deployments", status_code=202)
+def create_deployments(body: DeploymentCreate, user=Depends(require_dba),
+                       conn: Connection = Depends(get_conn, scope="function")):
+    t = _target_or_404(conn, body.target_database_id, lock=True)  # o lock serializa dois POSTs no mesmo banco
+    if conn.execute("SELECT 1 FROM migrations WHERE version_number = %s", (body.to_version,)).fetchone() is None:
+        raise HTTPException(409, f"A versão {body.to_version} não existe (nenhuma migration mergeada com esse número).")
+    if conn.execute("SELECT 1 FROM deployments WHERE target_database_id = %s AND status IN ('queued', 'running')",
+                    (t["id"],)).fetchone():
+        raise HTTPException(409, "Já existe um deploy na fila ou rodando neste banco.")
+    pending = _pending(conn, t, body.to_version)
+    if not pending:
+        raise HTTPException(409, f"Nada pendente neste banco até a versão {body.to_version}.")
+    if t["environment"] != "dev":
+        dev = conn.execute("SELECT id FROM target_databases WHERE client = %s AND environment = 'dev' AND is_active",
+                           (t["client"],)).fetchone()
+        if dev is None:
+            raise HTTPException(409, f"O cliente {t['client']} não tem banco de dev; fora de dev, a versão precisa "
+                                     "ter sido aplicada em dev antes.")
+        applied_dev = {r["migration_id"] for r in conn.execute(
+            "SELECT migration_id FROM applied_migrations WHERE target_database_id = %s", (dev["id"],)).fetchall()}
+        missing = [p["version_number"] for p in pending if p["migration_id"] not in applied_dev]
+        if missing:
+            raise HTTPException(409, f"Versões ainda não aplicadas no dev de {t['client']}: "
+                                     f"{', '.join(map(str, missing))}. Aplique em dev primeiro.")
+    ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by)
+                           VALUES (%s, %s, 'apply', %s) RETURNING id""",
+                        (p["migration_id"], t["id"], user["id"])).fetchone()["id"] for p in pending]
+    rows = conn.execute(DEPLOYMENT_SELECT + " WHERE d.id = ANY(%s) ORDER BY d.id", (ids,)).fetchall()
+    return {"items": [_deployment_out(r) for r in rows]}
+
+
+@router.get("/deployments")
+def list_deployments(target_database_id: int | None = None, version_number: int | None = None,
+                     status: str | None = None, limit: int = Query(25, ge=1, le=100), cursor: str | None = None,
+                     user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
+    """Do mais novo para o mais antigo. `cursor` é o id do último deploy da página anterior."""
+    where, params = ["true"], []
+    for col, val in (("d.target_database_id", target_database_id), ("m.version_number", version_number),
+                     ("d.status", status)):
+        if val is not None:
+            where.append(f"{col} = %s"); params.append(val)
+    if cursor:
+        if not cursor.isdigit():
+            raise HTTPException(400, "cursor inválido")
+        where.append("d.id < %s"); params.append(int(cursor))
+    rows = conn.execute(DEPLOYMENT_SELECT + f" WHERE {' AND '.join(where)} ORDER BY d.id DESC LIMIT %s",
+                        (*params, limit + 1)).fetchall()
+    page = rows[:limit]
+    return {"items": [_deployment_out(r) for r in page],
+            "next_cursor": str(page[-1]["id"]) if len(rows) > limit else None}
+
+
+@router.get("/deployments/{deployment_id}")
+def get_deployment(deployment_id: int, user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
+    row = conn.execute(DEPLOYMENT_SELECT + " WHERE d.id = %s", (deployment_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, f"Deploy {deployment_id} não encontrado.")
+    return _deployment_out(row)

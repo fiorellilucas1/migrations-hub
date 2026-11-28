@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" width="1100" height="760" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 820" width="1400" height="820" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Componentes do migrations-hub</title>
-  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e no hub-api (merge) e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de baseline é montado só leitura no hub-runner.</desc>
+  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e no hub-api (merge) e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de baseline é montado só leitura no hub-runner. A rede interna targets contém o target-db (bancos de destino fictícios clientea_dev e clientea_prod) e o hub-deployer, que está na rede default e na targets: ele lê a fila de deploys no hub-db por SQL, lê os arquivos no hub-git (só leitura) e aplica com o Liquibase no target-db. O target-db é criado com db/targets/init.sh e a baseline fictícia, montados só leitura.</desc>
   <style>
     .bg { fill: #ffffff; }
     .host { fill: #fafbfc; stroke: #8b93a1; stroke-width: 1.5; }
@@ -17,6 +17,8 @@
     .h-host { fill: #1f2328; font-size: 15px; font-weight: 700; }
     .h-net { fill: #3b5bdb; font-size: 12.5px; font-weight: 600; }
     .h-chk { fill: #b45309; font-size: 12.5px; font-weight: 600; }
+    .net-tgt { fill: #16a34a; fill-opacity: 0.06; stroke: #15803d; stroke-width: 1.4; stroke-dasharray: 7 5; }
+    .h-tgt { fill: #15803d; font-size: 12.5px; font-weight: 600; }
     .title { fill: #1f2328; font-size: 16px; font-weight: 600; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .sub { fill: #59636e; font-size: 12px; }
@@ -39,6 +41,8 @@
       .h-host, .title { fill: #e6edf3; }
       .h-net { fill: #8ea7ff; }
       .h-chk { fill: #e3b341; }
+      .net-tgt { fill: #3fb950; fill-opacity: 0.07; stroke: #3fb950; }
+      .h-tgt { fill: #56d364; }
       .sub, .lbl { fill: #9198a1; }
       .lbl-vol { fill: #a371f7; }
       .conn { stroke: #9198a1; }
@@ -52,7 +56,7 @@
     </marker>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1100" height="760" rx="12"/>
+  <rect class="bg" x="0" y="0" width="1400" height="820" rx="12"/>
 
   <!-- fora da máquina -->
   <rect class="ext" x="330" y="22" width="140" height="50" rx="25"/>
@@ -63,17 +67,22 @@
   <text class="title" x="810" y="52" text-anchor="middle" font-size="14">psql (opcional)</text>
 
   <!-- máquina local -->
-  <rect class="host" x="20" y="104" width="1060" height="640" rx="14"/>
+  <rect class="host" x="20" y="104" width="1360" height="700" rx="14"/>
   <text class="h-host" x="40" y="130">Máquina local · docker compose</text>
 
   <!-- redes -->
-  <rect class="net" x="220" y="146" width="840" height="414" rx="12"/>
+  <rect class="net" x="220" y="146" width="1140" height="414" rx="12"/>
   <text class="h-net" x="236" y="168">rede default</text>
 
   <rect class="net-chk" x="234" y="440" width="306" height="272" rx="12"/>
   <text class="h-chk" x="250" y="700">rede checks (internal: sem saída)</text>
 
+  <rect class="net-tgt" x="1084" y="440" width="256" height="272" rx="12"/>
+  <text class="h-tgt" x="1100" y="700">rede targets (internal: sem saída)</text>
   <!-- serviços -->
+  <rect class="svc" x="1112" y="470" width="200" height="70" rx="10"/>
+  <text class="title mono" x="1212" y="500" text-anchor="middle">hub-deployer</text>
+  <text class="sub" x="1212" y="520" text-anchor="middle">deploy · lê hub-git (ro)</text>
   <rect class="svc" x="300" y="182" width="200" height="70" rx="10"/>
   <text class="title mono" x="400" y="212" text-anchor="middle">hub-api</text>
   <text class="sub" x="400" y="232" text-anchor="middle">FastAPI · HTTP da API</text>
@@ -99,7 +108,7 @@
   <ellipse class="store-top" cx="700" cy="282" rx="100" ry="12"/>
   <text class="title mono" x="700" y="320" text-anchor="middle">hub-db</text>
   <text class="sub" x="700" y="340" text-anchor="middle">Postgres 16 · schema hub</text>
-  <text class="sub" x="700" y="358" text-anchor="middle">filas: requests, check_runs</text>
+  <text class="sub" x="700" y="358" text-anchor="middle" style="font-size:10.5px">filas: requests, check_runs, deployments</text>
 
   <!-- check-db -->
   <path class="store" d="M310,604 v50 a90,11 0 0 0 180,0 v-50"/>
@@ -107,7 +116,15 @@
   <text class="title mono" x="400" y="634" text-anchor="middle">check-db</text>
   <text class="sub" x="400" y="652" text-anchor="middle">um banco run_&lt;id&gt; por check</text>
 
+  <!-- target-db -->
+  <path class="store" d="M1122,604 v50 a90,11 0 0 0 180,0 v-50"/>
+  <ellipse class="store-top" cx="1212" cy="604" rx="90" ry="11"/>
+  <text class="title mono" x="1212" y="634" text-anchor="middle">target-db</text>
+  <text class="sub" x="1212" y="652" text-anchor="middle">clientea_dev · clientea_prod</text>
   <!-- volumes e arquivos (fora das redes) -->
+  <path class="file" d="M1102,728 h178 l22,22 v34 h-200 z"/>
+  <text class="title mono" x="1202" y="756" text-anchor="middle" font-size="12">init.sh + baseline</text>
+  <text class="sub" x="1202" y="774" text-anchor="middle">arquivos do host</text>
   <path class="vol" d="M45,390 v48 a75,10 0 0 0 150,0 v-48"/>
   <ellipse class="vol-top" cx="120" cy="390" rx="75" ry="10"/>
   <text class="title mono" x="120" y="420" text-anchor="middle" font-size="14">hub-git</text>
@@ -154,7 +171,13 @@
   <line class="conn" x1="400" y1="540" x2="400" y2="591" marker-end="url(#a)"/>
   <text class="lbl" x="410" y="582">cria e apaga run_&lt;id&gt;</text>
 
+  <line class="conn" x1="1112" y1="485" x2="802" y2="372" marker-end="url(#a)"/>
+  <text class="lbl" x="1060" y="455" text-anchor="middle">SQL</text>
+  <line class="conn" x1="1212" y1="540" x2="1212" y2="591" marker-end="url(#a)"/>
+  <text class="lbl" x="1222" y="582">liquibase update</text>
   <!-- montagens -->
+  <path class="mount" d="M1302,760 C1345,760 1345,640 1302,640"/>
+  <text class="lbl-vol" x="1344" y="704">ro</text>
   <path class="mount" d="M195,382 C245,382 245,232 300,232"/>
   <text class="lbl-vol" x="232" y="262" text-anchor="middle">rw</text>
 
@@ -173,10 +196,10 @@
   <text class="lbl-vol" x="960" y="480">ro</text>
 
   <!-- legenda -->
-  <line class="conn" x1="580" y1="722" x2="616" y2="722" marker-end="url(#a)"/>
-  <text class="lbl" x="624" y="726">conexão de rede</text>
-  <line class="mount" x1="740" y1="722" x2="776" y2="722"/>
-  <text class="lbl" x="784" y="726">montagem (rw/ro)</text>
-  <rect class="job" x="904" y="712" width="28" height="20" rx="4"/>
-  <text class="lbl" x="940" y="726">roda e termina</text>
+  <line class="conn" x1="580" y1="772" x2="616" y2="772" marker-end="url(#a)"/>
+  <text class="lbl" x="624" y="776">conexão de rede</text>
+  <line class="mount" x1="740" y1="772" x2="776" y2="772"/>
+  <text class="lbl" x="784" y="776">montagem (rw/ro)</text>
+  <rect class="job" x="904" y="762" width="28" height="20" rx="4"/>
+  <text class="lbl" x="940" y="776">roda e termina</text>
 </svg>

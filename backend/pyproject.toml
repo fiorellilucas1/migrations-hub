@@ -18,7 +18,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["app", "app.routes", "app.git", "app.runner"]
+packages = ["app", "app.routes", "app.git", "app.runner", "app.deployer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

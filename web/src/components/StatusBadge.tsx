@@ -3,7 +3,7 @@ const KIND: Record<string, string> = {
   awaiting_dba: "warn",
   approved: "ok", succeeded: "ok", passed: "ok", merged: "ok",
   generation_failed: "bad", rejected: "bad", failed: "bad", error: "bad",
-  skipped: "",
+  skipped: "", canceled: "",
 };
 
 const LABEL: Record<string, string> = {
@@ -11,7 +11,7 @@ const LABEL: Record<string, string> = {
   awaiting_dba: "aguardando DBA", approved: "aprovada",
   rejected: "reprovada", generation_failed: "falha na geração", merged: "mergeada",
   queued: "na fila", running: "rodando", succeeded: "passou", failed: "falhou", error: "erro do hub",
-  passed: "passou", skipped: "pulado",
+  passed: "passou", skipped: "pulado", canceled: "cancelado",
 };
 
 export function StatusBadge({ status }: { status: string | null | undefined }) {

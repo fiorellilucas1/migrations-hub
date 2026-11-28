@@ -235,13 +235,46 @@ Um merge de cada vez (lock no banco). Responde com o detalhe da requisição.
 
 As versões, da maior para a menor: `version_number`, `request_id`, `title`, `scope`, `merged_at` e `merge_commit_sha`. Filtro `scope`; paginação por `cursor` (o número da última versão da página).
 
+## `GET /target-databases`
+
+Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo é `core` ou `client:<client do banco>`. Filtros `client` e `environment`. O `connection_ref` não sai pela API.
+
+## `GET /target-databases/{id}/applied-migrations`
+
+As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`).
+
+## `GET /target-databases/{id}/pending`
+
+Prévia de um deploy: as versões que `POST /deployments` com o mesmo `to_version` aplicaria, da menor para a maior, cada uma com `title`, `scope`, `file_path`, `changeset_id` e o `generated_sql` do check (o SQL do `liquibase update-sql` daquele changeset). Sem `to_version`, todas as pendentes. A API não acessa o banco de destino.
+
+## `POST /deployments` (DBA)
+
+```json
+{"target_database_id": 1, "to_version": 7}
+```
+
+Cria um deploy `apply` em `queued` para cada versão pendente no banco até `to_version`, na ordem, e responde **202** com eles. O `hub-deployer` aplica uma de cada vez com o Liquibase:
+1. se o changeset já está na `databasechangelog` do banco, o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz que a versão já estava aplicada;
+2. senão, roda `liquibase update` só com o arquivo da versão e o filtro `core or client-<client>`;
+3. confere que o changeset entrou na `databasechangelog` e grava o `liquibase_deployment_id`.
+
+Se uma versão falha, ela fica `failed`, com a saída do Liquibase no `log`, e as seguintes ficam `canceled`. A senha do banco nunca aparece no `log`.
+
+| Erro | Quando |
+| --- | --- |
+| 400 | Campo faltando, `to_version` menor que 1, ou campo a mais |
+| 403 | Não é DBA |
+| 404 | O banco não existe ou está inativo |
+| 409 | `to_version` não é uma versão mergeada; nada pendente até ela; já há deploy `queued` ou `running` no banco; ou o banco não é de dev e alguma versão ainda não está aplicada no dev do mesmo cliente (o `detail` lista quais) |
+
+## `GET /deployments` e `GET /deployments/{id}`
+
+Os deploys, do mais novo para o mais antigo, com `status` (`queued`, `running`, `succeeded`, `failed`, `canceled`), `executed_by`, `liquibase_deployment_id` e o `log`. Filtros `target_database_id`, `version_number` e `status`; paginação por `cursor` (o id do último deploy da página).
+
 ---
 
 ## Rotas do contrato ainda não implementadas
 
-Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404. Elas fazem parte do Backend 4c e 4d:
-- `GET /target-databases`
-- `GET /target-databases/{id}/applied-migrations`
-- `POST /target-databases/{id}/rollback`
-- `POST /deployments`, `GET /deployments` e `GET /deployments/{id}`
-- `POST /webhooks/github`
+Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404:
+- `POST /target-databases/{id}/rollback` (Backend 4d)
+- `POST /webhooks/github` (provider do GitHub App)

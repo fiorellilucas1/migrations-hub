@@ -109,10 +109,62 @@ services:
       - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro
     networks: [default, checks]
 
+  # Bancos de destino locais e fictícios: clientea_dev e clientea_prod, criados com a baseline fictícia
+  # na primeira subida (db/targets/init.sh). Rede própria: só o deployer enxerga.
+  # Para voltar ao zero: docker compose rm -sf target-db && docker volume rm <projeto>_target-db-data
+  target-db:
+    image: ${HUB_CHECK_PG_IMAGE:-postgres:16}
+    environment:
+      POSTGRES_PASSWORD: ${HUB_TARGET_DB_PASSWORD}
+    volumes:
+      - target-db-data:/var/lib/postgresql/data
+      - ./db/targets/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./db/seed/baseline_dev.sql:/baseline/baseline.sql:ro
+    networks: [targets]
+    healthcheck:
+      # Pela rede (-h): durante o init o Postgres só escuta no socket, então só fica saudável depois dele.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d clientea_prod"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Aplica as versões nos bancos de destino (fila em hub.deployments). Mesma imagem do runner (Liquibase).
+  # A conexão de cada banco vem de HUB_TARGET_<REF>_*, onde <REF> é o connection_ref sem "secret/"
+  # (secret/clientea-dev -> HUB_TARGET_CLIENTEA_DEV_*). A senha nunca vai para o banco do hub nem para o log.
+  hub-deployer:
+    build:
+      context: backend
+      dockerfile: runner.Dockerfile
+    command: ["python", "-m", "app.deployer"]
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+      target-db:
+        condition: service_healthy
+    environment:
+      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
+      HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
+      HUB_DEPLOY_TIMEOUT: ${HUB_DEPLOY_TIMEOUT:-300}
+      HUB_TARGET_CLIENTEA_DEV_HOST: target-db
+      HUB_TARGET_CLIENTEA_DEV_DATABASE: clientea_dev
+      HUB_TARGET_CLIENTEA_DEV_USER: postgres
+      HUB_TARGET_CLIENTEA_DEV_PASSWORD: ${HUB_TARGET_DB_PASSWORD}
+      HUB_TARGET_CLIENTEA_PROD_HOST: target-db
+      HUB_TARGET_CLIENTEA_PROD_DATABASE: clientea_prod
+      HUB_TARGET_CLIENTEA_PROD_USER: postgres
+      HUB_TARGET_CLIENTEA_PROD_PASSWORD: ${HUB_TARGET_DB_PASSWORD}
+    volumes:
+      - hub-git:/var/lib/hub-git:ro
+    networks: [default, targets]
+
 networks:
   checks:
+    internal: true
+  targets:
     internal: true
 
 volumes:
   hub-db-data:
   hub-git:
+  target-db-data:

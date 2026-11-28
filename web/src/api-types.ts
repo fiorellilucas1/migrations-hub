@@ -332,6 +332,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/target-databases/{target_database_id}/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Prévia de um deploy
+         * @description Versões que um deploy até `to_version` aplicaria neste banco, na ordem: mergeadas, do escopo
+         *     `core` ou do cliente do banco, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
+         *     O `generated_sql` é o SQL que o check gerou para o changeset (`liquibase update-sql`); a API não
+         *     acessa o banco de destino.
+         *
+         */
+        get: operations["listPendingVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/target-databases/{target_database_id}/rollback": {
         parameters: {
             query?: never;
@@ -369,11 +395,13 @@ export interface paths {
         get: operations["listDeployments"];
         put?: never;
         /**
-         * Aplicar uma versão
-         * @description Aplica uma versão num conjunto de bancos: uma lista de ids, ou uma onda de um ambiente.
-         *     Os bancos cujo escopo não inclui a migration (migration de outro cliente) são ignorados.
-         *     Regras: a versão precisa estar mergeada; para `stg` e `prod`, a mesma versão precisa ter
-         *     sucesso no ambiente anterior do mesmo cliente; um deploy por banco de cada vez. Só DBA.
+         * Aplicar até uma versão num banco
+         * @description Cria um deploy `apply` em `queued` para cada versão pendente no banco até `to_version`, na
+         *     ordem (as mesmas da prévia em `/target-databases/{id}/pending`). O deployer aplica uma de cada
+         *     vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
+         *     Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
+         *     banco de cada vez; fora de `dev`, cada versão precisa estar aplicada no `dev` do mesmo cliente.
+         *     Só DBA. Deploy em ondas fica para depois.
          *
          */
         post: operations["createDeployments"];
@@ -468,8 +496,11 @@ export interface components {
         RequestStatus: "awaiting_publish" | "generation_failed" | "awaiting_checks" | "checking" | "awaiting_dba" | "rejected" | "approved" | "merged";
         /** @enum {string} */
         CheckRunStatus: "queued" | "running" | "succeeded" | "failed" | "error";
-        /** @enum {string} */
-        DeploymentStatus: "queued" | "running" | "succeeded" | "failed";
+        /**
+         * @description `canceled`: não rodou porque uma versão menor do mesmo deploy falhou antes.
+         * @enum {string}
+         */
+        DeploymentStatus: "queued" | "running" | "succeeded" | "failed" | "canceled";
         UserSummary: {
             id: components["schemas"]["Id"];
             github_login: string;
@@ -690,13 +721,25 @@ export interface components {
             scope: components["schemas"]["Scope"];
             applied_at: components["schemas"]["Timestamp"];
         };
-        /** @description Informe `target_database_ids` ou o par `environment` + `wave`. */
         DeploymentCreate: {
+            /** Format: int64 */
+            target_database_id: number;
+            /** @description Aplica tudo o que vale para o banco até esta versão, inclusive. */
+            to_version: number;
+        };
+        PendingVersion: {
             version_number: number;
-            target_database_ids?: number[];
-            environment?: components["schemas"]["Environment"];
-            wave?: number;
-        } & (unknown | unknown);
+            /** Format: int64 */
+            migration_id: number;
+            /** Format: int64 */
+            request_id: number;
+            title: string;
+            scope: components["schemas"]["Scope"];
+            file_path: string;
+            changeset_id: string;
+            /** @description SQL do último check que o gerou. Nulo se nenhum check gerou SQL. */
+            generated_sql: string | null;
+        };
         RollbackCreate: {
             /** @description Versão em que o banco deve ficar. 0 desfaz tudo o que o hub aplicou. */
             to_version: number;
@@ -1311,6 +1354,36 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listPendingVersions: {
+        parameters: {
+            query?: {
+                to_version?: number;
+            };
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versões pendentes, da menor para a maior. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PendingVersion"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     rollbackTargetDatabase: {
         parameters: {
             query?: never;
@@ -1397,7 +1470,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Um deploy `apply` por banco, em `queued`. */
+            /** @description Um deploy `apply` por versão, em `queued`, na ordem em que vão rodar. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -1411,7 +1484,8 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description Versão não mergeada, ambiente anterior sem sucesso, ou deploy em andamento no banco. */
+            404: components["responses"]["NotFound"];
+            /** @description Versão não mergeada, nada pendente, versão ainda não aplicada em dev, ou deploy em andamento no banco. */
             409: {
                 headers: {
                     [name: string]: unknown;

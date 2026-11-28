@@ -92,3 +92,9 @@ class DecisionCreate(Strict):
     decision: Literal["approved", "rejected"]
     reason: TitleStr  # obrigatório e não pode ser só espaço
     acknowledge_irreversible: bool = False
+
+
+class DeploymentCreate(Strict):
+    """Aplicar num banco tudo o que vale para ele até a versão `to_version`, em ordem."""
+    target_database_id: int
+    to_version: int = Field(ge=1)

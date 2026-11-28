@@ -26,3 +26,6 @@ databaseChangeLog:
   - include:
       file: changes/0008_requests_status_awaiting.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0009_deployments_canceled.sql
+      relativeToChangelogFile: true

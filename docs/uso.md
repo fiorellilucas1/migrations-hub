@@ -15,10 +15,11 @@ cd ~/repos-github/migrations-hub
 cp .env.example .env
 ```
 
-No `.env`, preencha as três senhas. Pode gerar cada uma com `openssl rand -hex 32`:
+No `.env`, preencha as quatro senhas. Pode gerar cada uma com `openssl rand -hex 32`:
 - `HUB_DB_PASSWORD`
 - `HUB_SESSION_SECRET`, com pelo menos 32 caracteres
 - `HUB_CHECK_DB_PASSWORD`
+- `HUB_TARGET_DB_PASSWORD`, do Postgres dos bancos de destino fictícios
 
 Depois suba tudo. A primeira vez demora alguns minutos, porque as imagens são construídas:
 
@@ -32,7 +33,7 @@ Confira os serviços:
 docker compose ps
 ```
 
-O `hub-migrate` deve aparecer como `exited (0)`, porque ele só aplica as migrations do hub e termina. Os outros seis devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-worker`, `check-db` e `hub-runner`.
+O `hub-migrate` deve aparecer como `exited (0)`, porque ele só aplica as migrations do hub e termina. Os outros oito devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-worker`, `check-db`, `hub-runner`, `target-db` e `hub-deployer`.
 
 Por fim, carregue os dados fictícios (usuários e bancos de destino):
 
@@ -46,6 +47,8 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 | --- | --- | --- |
 | 1001 | `dev-ana` | dev |
 | 1002 | `dba-bia` | dba com `can_approve` |
+
+**Bancos de destino:** o `target-db` tem dois bancos fictícios, `clientea_dev` e `clientea_prod`, criados com a mesma baseline dos checks na primeira subida. No seed, eles são os bancos de destino `clientea/dev` e `clientea/prod`.
 
 **Baseline dos checks:** os checks partem da baseline fictícia [`db/seed/baseline_dev.sql`](../db/seed/baseline_dev.sql), que tem o schema `iam` com as tabelas `member` e `member_login`. Os exemplos abaixo usam essas tabelas.
 
@@ -324,6 +327,40 @@ docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git show main:
 
 Depois do merge, as outras requisições que ainda não foram mergeadas mostram "check desatualizado" até rodar o "testar agora", porque o check delas foi feito contra a `main` antiga.
 
+### 4.10 Deploy
+
+Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo `curl`, como Bia:
+
+```bash
+curl -s -b bia.txt "$API/target-databases" | json                       # versão atual e pendentes de cada banco
+DEV=$(curl -s -b bia.txt "$API/target-databases?environment=dev" | campo items.0.id)
+PROD=$(curl -s -b bia.txt "$API/target-databases?environment=prod" | campo items.0.id)
+N=$(curl -s -b bia.txt "$API/versions" | campo items.0.version_number)   # a versão mais recente
+curl -s -b bia.txt "$API/target-databases/$DEV/pending?to_version=$N" | json   # prévia, com o SQL de cada versão
+```
+
+Prod só recebe o que já está em dev. Antes do deploy em dev, o de prod dá 409:
+
+```bash
+curl -s -b bia.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
+  -d "{\"target_database_id\": $PROD, \"to_version\": $N}" | json        # 409: aplique em dev primeiro
+curl -s -b bia.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
+  -d "{\"target_database_id\": $DEV, \"to_version\": $N}" | json         # 202: um deploy por versão, em queued
+curl -s -b bia.txt "$API/deployments?target_database_id=$DEV" | json      # depois de alguns segundos: succeeded
+curl -s -b bia.txt "$API/deployments/<id>" | campo log                    # saída do Liquibase
+curl -s -b bia.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
+  -d "{\"target_database_id\": $PROD, \"to_version\": $N}" | json        # agora 202
+```
+
+Para conferir no banco de destino:
+
+```bash
+docker compose exec target-db psql -U postgres -d clientea_dev -c \
+  'SELECT id, filename, labels, deployment_id FROM databasechangelog ORDER BY orderexecuted'
+```
+
+Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as seguintes do mesmo deploy ficam `canceled`. Se a versão já está na `databasechangelog` do banco (aplicada fora do hub), o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz isso.
+
 ## 5. Onde olhar
 
 | O quê | Como |
@@ -332,6 +369,8 @@ Depois do merge, as outras requisições que ainda não foram mergeadas mostram 
 | Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
 | Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
 | Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |
+| Deploys | `SELECT id, migration_id, target_database_id, status, liquibase_deployment_id FROM hub.deployments ORDER BY id DESC;` |
+| Banco de destino | `docker compose exec target-db psql -U postgres -d clientea_dev` |
 | Repositório de changelogs | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
 | Arquivo de um commit | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
 
@@ -353,7 +392,7 @@ Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, 
 | Comando | O que faz |
 | --- | --- |
 | `docker compose down` | Para tudo e mantém os dados |
-| `docker compose down -v` | Para tudo e apaga os dados: banco do hub, repositório de changelogs e bancos de check |
+| `docker compose down -v` | Para tudo e apaga os dados: banco do hub, repositório de changelogs, bancos de check e bancos de destino |
 
 ## 8. Problemas comuns
 
@@ -365,5 +404,8 @@ Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, 
 | Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-worker`. |
 | Requisição parada em `awaiting_checks` | O runner não está pegando a fila: veja se o `hub-runner` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use o "testar agora". |
 | Requisição parada em `checking` | O runner está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-runner`. |
+| Deploy parado em `queued` | O `hub-deployer` não está de pé, ou há outro deploy `running` no mesmo banco. Olhe o log do `hub-deployer`. |
+| Deploy `failed` com TIMEOUT | O `liquibase update` passou de `HUB_DEPLOY_TIMEOUT`. Se o banco ficou com a `databasechangeloglock` presa, confira que nada está rodando nele e libere com `liquibase release-locks`. |
+| `target-db` não sobe | Falta `HUB_TARGET_DB_PASSWORD` no `.env`. |
 | `docker compose up` falha com porta ocupada | Troque `HUB_DB_PORT` ou `HUB_API_PORT` no `.env`. |
 | `/docs` mostra erros 422 | É a documentação gerada pelo FastAPI. A API responde 400, como está no contrato. |
