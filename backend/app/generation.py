@@ -42,9 +42,18 @@ class GeneratedFile:
     changeset_id: str
 
 
-def slugify(title: str) -> str:
+def _slug_base(title: str) -> str:
     ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
-    slug = re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")
+    return re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")
+
+
+def title_has_slug(title: str) -> bool:
+    """O título precisa ter ao menos uma letra ou número, que é o que vira o slug do arquivo e da branch."""
+    return bool(_slug_base(title))
+
+
+def slugify(title: str) -> str:
+    slug = _slug_base(title)
     if len(slug) > SLUG_MAX:
         slug = slug[:SLUG_MAX].rsplit("-", 1)[0] or slug[:SLUG_MAX]
     return slug or "migration"

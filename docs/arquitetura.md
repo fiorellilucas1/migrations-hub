@@ -63,6 +63,8 @@ Os dois consultam a fila a cada 2 s (`HUB_WORKER_POLL_SECONDS`).
 | `guided` | `create_table` e `add_column`, com tabela no formato `schema.tabela`, colunas, tipo, `nullable`, `default` e `primary_key` | YAML do Liquibase (`createTable`/`addColumn`, com rollback automático) |
 | `sql` | `sql` e `rollback_sql` (obrigatório) | SQL formatado do Liquibase com `--rollback`. Ganha `runInTransaction:false` quando tem `CONCURRENTLY` e `splitStatements:false` quando tem bloco `$$`. |
 
+**Título:** precisa ter ao menos uma letra ou número, porque é dele que sai o slug do arquivo e da branch. Sem isso, o `POST` e o `PATCH` respondem 400 e nada é gravado.
+
 **Validações** (todas as falhas aparecem juntas em `generation_error`):
 - nome de tabela e de coluna em minúsculas;
 - tipo de dado, que não aceita `;` nem SQL extra;
@@ -78,6 +80,9 @@ Os dois consultam a fila a cada 2 s (`HUB_WORKER_POLL_SECONDS`).
 | Arquivo | `changelogs/<core\|client-nome>/r<request_id>_<slug>.(yaml\|sql)` |
 | Changeset | `id: r<request_id>-<slug>`, `author: <login do GitHub>`, `labels: core` ou `client-<nome>` |
 | Branch | `migration/<request_id>-<slug>`, fixa por requisição |
+| Versão | Inteiro global (1, 2, 3…), dado no merge, na ordem em que os merges acontecem. Não entra no nome do arquivo nem do changeset |
+
+**Versão:** o deploy aplica em ordem de versão e o rollback desfaz da maior para a menor. O hub sabe o que aplicou em cada banco pela tabela `deployments`, então não usa tag do Liquibase.
 
 ## Repositório de changelogs
 
@@ -147,7 +152,7 @@ Também fazem parte do schema:
 
 ## O que ainda não existe
 
-- **Merge e versões:** `version_number`, deploy em ondas, tag e rollback de bancos de destino (Backend 4). As rotas `/versions`, `/target-databases`, `/deployments` e `/webhooks/github` estão no contrato, mas não foram implementadas.
+- **Merge e versões:** merge com `version_number`, deploy e rollback de bancos de destino (Backend 4b, 4c e 4d). As rotas `/versions`, `/target-databases`, `/deployments` e `/webhooks/github` estão no contrato, mas não foram implementadas.
 - **Avisos no Discord** (Backend 5).
 - **Login com o GitHub App de verdade:** hoje é só o modo dev. Também falta o provider Git do GitHub.
 - **Front:** por enquanto, use `/docs` (Swagger) ou `curl`.

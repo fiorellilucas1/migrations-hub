@@ -442,8 +442,8 @@ paths:
       summary: Voltar um banco para uma versão
       description: |
         Cria um deploy `rollback` para cada migration aplicada no banco com versão maior que
-        `to_version`, da maior para a menor. No Liquibase vira `rollback v<to_version>`; se essa tag
-        não existe no banco (migration de outro cliente), o hub usa a tag anterior que o banco tiver.
+        `to_version`, da maior para a menor. O hub desfaz uma versão de cada vez, pelo que ele mesmo
+        registrou em `deployments`; não usa tag do Liquibase.
         Só DBA.
       requestBody:
         required: true
@@ -823,7 +823,11 @@ components:
       type: object
       required: [title, mode, scope, input]
       properties:
-        title: { type: string, minLength: 1, pattern: "\\S" }
+        title:
+          type: string
+          minLength: 1
+          pattern: "\\S"
+          description: Precisa ter ao menos uma letra ou número (é o que vira o slug do arquivo e da branch); senão, 400.
         mode: { type: string, enum: [guided, sql] }
         scope: { $ref: "#/components/schemas/Scope" }
         input:
@@ -862,7 +866,11 @@ components:
       type: object
       minProperties: 1
       properties:
-        title: { type: string, minLength: 1, pattern: "\\S" }
+        title:
+          type: string
+          minLength: 1
+          pattern: "\\S"
+          description: Precisa ter ao menos uma letra ou número (é o que vira o slug do arquivo e da branch); senão, 400.
         scope: { $ref: "#/components/schemas/Scope" }
         input:
           description: "Precisa combinar com o `mode` da requisição."

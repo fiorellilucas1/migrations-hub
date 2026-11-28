@@ -105,7 +105,7 @@ Os campos de cada operação:
 - **201:** devolve o detalhe da requisição, como em `GET /requests/{id}`.
   - Se a geração passou: `status = "generating"`, com o arquivo em `generated_file`.
   - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
-- **400:** JSON mal formado. Nada é gravado.
+- **400:** JSON mal formado, ou título sem nenhuma letra ou número (ex.: `.`). Nada é gravado. O `PATCH` segue a mesma regra para o título.
 
 ## `GET /requests`
 

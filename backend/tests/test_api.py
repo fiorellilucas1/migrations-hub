@@ -247,3 +247,14 @@ def test_patch_concorrente_espera_o_lock(client):
     assert result["r"].status_code == 200
     # o segundo PATCH já encontra a requisição corrigida
     assert client.patch(f"{API}/requests/{body['id']}", json={"input": GUIDED_OK}).status_code == 409
+
+
+def test_titulo_sem_letras_ou_numeros_400(client):
+    c = login(client)
+    for title in [".", "???", " - "]:
+        r = new_request(c, title=title)
+        assert r.status_code == 400, title
+        assert "letras ou números" in str(r.json())
+    ok = new_request(c, title="Índice")              # acento conta como letra
+    assert ok.status_code == 201
+    assert c.patch(f"{API}/requests/{ok.json()['id']}", json={"title": "..."}).status_code == 400

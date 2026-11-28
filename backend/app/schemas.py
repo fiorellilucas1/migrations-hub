@@ -3,10 +3,20 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+from .generation import title_has_slug
 
 ScopeStr = Annotated[str, Field(pattern=r"^(core|client:[a-z0-9_-]+)$")]
-TitleStr = Annotated[str, Field(min_length=1, pattern=r"\S")]
+
+
+def _check_title(title: str) -> str:
+    if not title_has_slug(title):
+        raise ValueError("O título precisa ter letras ou números.")
+    return title
+
+
+TitleStr = Annotated[str, Field(min_length=1, pattern=r"\S"), AfterValidator(_check_title)]
 
 
 class Strict(BaseModel):
