@@ -62,7 +62,7 @@ SELECT id, 'E2E do worker', 'sql', 'core', '{"sql": "CREATE TABLE iam.e2e (id in
 FROM hub.users WHERE github_id = 1001 RETURNING id;
 SQL
 )
-  echo "requisição $rid em generating; esperando o worker publicar e o runner checar"
+  echo "requisição $rid em awaiting_publish; esperando o worker publicar e o runner checar"
   for _ in $(seq 1 90); do
     status=$(echo "SELECT status || ' ' || coalesce(branch, '-') FROM hub.requests WHERE id = $rid" |
       "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq')

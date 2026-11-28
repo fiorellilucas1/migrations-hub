@@ -41,8 +41,8 @@ describe("lista de requisições", () => {
 describe("nova requisição", () => {
   it("envia o modo guiado e vai para o detalhe", async () => {
     const calls = fakeApi([...base(ANA),
-      { method: "POST", path: "/requests", status: 201, body: detail({ status: "generating" }) },
-      { path: "/requests/7", body: detail({ status: "generating" }) }]);
+      { method: "POST", path: "/requests", status: 201, body: detail({ status: "awaiting_publish" }) },
+      { path: "/requests/7", body: detail({ status: "awaiting_publish" }) }]);
     renderAt("/requests/new");
     await userEvent.type(await screen.findByLabelText("Título"), "Adicionar email");
     await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "iam.member");
@@ -86,7 +86,7 @@ describe("detalhe da requisição", () => {
 
   it("quem pediu corrige com PATCH; outra pessoa não vê o botão", async () => {
     const calls = fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "rejected" }) },
-      { method: "PATCH", path: "/requests/7", body: detail({ status: "generating" }) }]);
+      { method: "PATCH", path: "/requests/7", body: detail({ status: "awaiting_publish" }) }]);
     renderAt("/requests/7");
     await userEvent.click(await screen.findByRole("button", { name: "Corrigir" }));
     const title = screen.getByLabelText("Título");
@@ -114,7 +114,7 @@ describe("detalhe da requisição", () => {
   });
 
   it("consulta de novo enquanto está em checks", async () => {
-    const calls = fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "checking" }) }]);
+    const calls = fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "awaiting_checks" }) }]);
     renderAt("/requests/7");
     await screen.findByText(/Atualizando sozinho/);
     await waitFor(() => expect(calls.filter((c) => c.path === "/requests/7").length).toBeGreaterThan(1), { timeout: 3000 });

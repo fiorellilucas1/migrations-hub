@@ -115,7 +115,7 @@ export interface paths {
         /**
          * Criar uma requisição de migration
          * @description Grava a requisição e gera o arquivo do changelog na hora. Se a geração passa, a requisição
-         *     fica em `generating` até o worker fazer branch, commit e PR; aí vai para `checking`. Se falha (nome inválido, tipo inválido, coluna
+         *     fica em `awaiting_publish` até o worker fazer branch, commit e PR; aí vai para `awaiting_checks` (check na fila) e `checking` (o runner rodando). Se falha (nome inválido, tipo inválido, coluna
          *     repetida, rollback vazio), fica em `generation_failed` com o motivo em `generation_error`, e o
          *     solicitante corrige com `PATCH`. JSON mal formado é recusado com 400 e não grava nada.
          *
@@ -150,7 +150,7 @@ export interface paths {
          * Corrigir uma requisição
          * @description Só o solicitante corrige, em `generation_failed`, `rejected`, `awaiting_dba` ou `approved` (não em
          *     andamento nem mergeada). Os campos enviados substituem os atuais e a geração roda de novo: se
-         *     passar, a requisição vai para `generating` e o worker faz um commit novo, que invalida qualquer
+         *     passar, a requisição vai para `awaiting_publish` e o worker faz um commit novo, que invalida qualquer
          *     aprovação anterior; se falhar, fica em `generation_failed` com o novo motivo.
          *
          */
@@ -216,7 +216,7 @@ export interface paths {
         /**
          * Rodar os checks de novo ("testar agora")
          * @description Coloca uma nova execução na fila do runner, com o mesmo fluxo de sempre, do zero. Só DBA. Se o
-         *     commit é o mais recente e não tem decisão de DBA, a requisição volta para `checking` e o
+         *     commit é o mais recente e não tem decisão de DBA, a requisição volta para `awaiting_checks` e o
          *     resultado do novo check vale para ela.
          *
          */
@@ -459,8 +459,13 @@ export interface components {
         Environment: "dev" | "stg" | "prod";
         /** @enum {string} */
         Role: "dev" | "dba";
-        /** @enum {string} */
-        RequestStatus: "generating" | "generation_failed" | "checking" | "awaiting_dba" | "rejected" | "approved" | "merged";
+        /**
+         * @description `awaiting_publish`: gerada, esperando o worker publicar no Git. `awaiting_checks`: publicada, check na
+         *     fila. `checking`: o runner está rodando o check. `awaiting_dba`: checks passaram, esperando o DBA.
+         *
+         * @enum {string}
+         */
+        RequestStatus: "awaiting_publish" | "generation_failed" | "awaiting_checks" | "checking" | "awaiting_dba" | "rejected" | "approved" | "merged";
         /** @enum {string} */
         CheckRunStatus: "queued" | "running" | "succeeded" | "failed" | "error";
         /** @enum {string} */
@@ -1039,7 +1044,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description A requisição está em andamento (`generating`, `checking`) ou já foi mergeada. */
+            /** @description A requisição está em andamento (`awaiting_publish`, `awaiting_checks`, `checking`) ou já foi mergeada. */
             409: {
                 headers: {
                     [name: string]: unknown;

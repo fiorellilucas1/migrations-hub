@@ -18,7 +18,8 @@ from ..versions import CHANGELOG_PATH, changelog_yaml
 
 router = APIRouter(prefix="/requests", tags=["requests"])
 
-# Status em que o solicitante pode corrigir. Fora daqui: em andamento (generating, checking) ou merged.
+# Status em que o solicitante pode corrigir. Fora daqui: em andamento (awaiting_publish, awaiting_checks,
+# checking) ou merged.
 # Corrigir depois de aprovada gera commit novo, e a aprovação antiga deixa de valer.
 EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 
@@ -70,7 +71,7 @@ def _apply_generation(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
     _, error = _run_generation(row)
     conn.execute(
         "UPDATE requests SET status = %s, generation_error = %s, updated_at = now() WHERE id = %s",
-        ("generation_failed" if error else "generating", error, row["id"]),
+        ("generation_failed" if error else "awaiting_publish", error, row["id"]),
     )
     return _load(conn, row["id"])
 

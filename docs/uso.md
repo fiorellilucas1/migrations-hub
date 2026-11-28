@@ -127,7 +127,7 @@ ID=$(curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '
 espera $ID awaiting_dba
 ```
 
-O status começa em `generating`, passa para `checking` e chega a `awaiting_dba`.
+O status começa em `awaiting_publish` (gerada, esperando o worker), passa para `awaiting_checks` (publicada, check na fila) e `checking` (o runner rodando) e chega a `awaiting_dba`.
 
 Veja o que o hub gerou e o resultado dos checks:
 
@@ -179,7 +179,7 @@ curl -s -b ana.txt -X PATCH -H 'content-type: application/json' "$API/requests/$
     "column": {"name": "documento", "data_type": "text", "nullable": false, "default": "'"''"'"}}]}}' | campo status
 ```
 
-Depois do `PATCH`, o status é `generating`. Em seguida ele passa por `checking` e chega a `awaiting_dba`. A requisição agora tem dois commits, e o mais novo vem primeiro:
+Depois do `PATCH`, o status é `awaiting_publish`. Em seguida ele passa por `awaiting_checks` e `checking` e chega a `awaiting_dba`. A requisição agora tem dois commits, e o mais novo vem primeiro:
 
 ```bash
 espera $ID awaiting_dba
@@ -255,12 +255,12 @@ O DBA roda os checks de novo no commit da requisição do cenário 4.5, que foi 
 ```bash
 MIG=$(curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.id)
 curl -s -b bia.txt -X POST "$API/migrations/$MIG/check-runs" | campo status   # queued
-status $ID                                                                   # checking
+status $ID                                                                   # awaiting_checks
 curl -s -b bia.txt -X POST "$API/migrations/$MIG/check-runs" | campo status   # 409 enquanto o outro está na fila
 espera $ID rejected
 ```
 
-O commit não tinha decisão de DBA, então a requisição voltou para `checking`, e o resultado do check novo passou a valer para ela. Como o rollback continua sem desfazer, ela foi reprovada de novo.
+O commit não tinha decisão de DBA, então a requisição voltou para `awaiting_checks`, e o resultado do check novo passou a valer para ela. Como o rollback continua sem desfazer, ela foi reprovada de novo.
 
 ### 4.7 Quatro olhos: quem pediu não aprova
 
@@ -362,7 +362,8 @@ Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, 
 | 404 depois do login | Esperado: o login redireciona para `/`, que ainda não existe. O cookie foi gravado. |
 | 401 em tudo | Faltou o cookie (`-b arquivo.txt`) ou a sessão expirou (8 h). Faça login de novo. |
 | 403 em `/me` | O usuário de `HUB_DEV_USER_GITHUB_ID` não está em `hub.users`. Rode o seed. |
-| Requisição parada em `generating` | Olhe o `publish_error` da requisição e o log do `hub-worker`. |
-| Requisição parada em `checking` | Olhe o último check. Se o status for `error`, o problema é do hub (baseline, `check-db`). Corrija e use o "testar agora". Veja também o log do `hub-runner`. |
+| Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-worker`. |
+| Requisição parada em `awaiting_checks` | O runner não está pegando a fila: veja se o `hub-runner` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use o "testar agora". |
+| Requisição parada em `checking` | O runner está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-runner`. |
 | `docker compose up` falha com porta ocupada | Troque `HUB_DB_PORT` ou `HUB_API_PORT` no `.env`. |
 | `/docs` mostra erros 422 | É a documentação gerada pelo FastAPI. A API responde 400, como está no contrato. |

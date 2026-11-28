@@ -34,9 +34,10 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 
 | Status | Significado | Quem tira a requisição daqui |
 | --- | --- | --- |
-| `generating` | Arquivo gerado, esperando o worker publicar no Git | worker |
+| `awaiting_publish` | Arquivo gerado, esperando o worker publicar no Git | worker |
 | `generation_failed` | A requisição quebra uma regra; o motivo está em `generation_error` | solicitante (`PATCH`) |
-| `checking` | Commit publicado; check na fila ou rodando | runner |
+| `awaiting_checks` | Commit publicado; check na fila | runner (ao pegar o check) |
+| `checking` | O runner está rodando o check | runner (ao terminar) |
 | `awaiting_dba` | Checks passaram; está na fila do DBA | DBA, ou o solicitante corrigindo |
 | `rejected` | Reprovada pelo runner (decisão automática) ou pelo DBA | solicitante (`PATCH`) |
 | `approved` | Aprovada pelo DBA | DBA (merge), ou o solicitante corrigindo |
@@ -50,7 +51,7 @@ Não há fila externa. As filas são tabelas lidas com `SELECT ... FOR UPDATE SK
 
 | Fila | Item | Consumidor |
 | --- | --- | --- |
-| Publicação | `requests` com `status = 'generating'`, a mais antiga primeiro | `hub-worker` |
+| Publicação | `requests` com `status = 'awaiting_publish'`, a mais antiga primeiro | `hub-worker` |
 | Checks | `check_runs` com `status = 'queued'` | `hub-runner` |
 
 Os dois consultam a fila a cada 2 s (`HUB_WORKER_POLL_SECONDS`).
@@ -92,7 +93,7 @@ Os dois consultam a fila a cada 2 s (`HUB_WORKER_POLL_SECONDS`).
 - **Cada PR só adiciona o arquivo da sua migration.** Não há arquivo compartilhado no PR, então os PRs nunca dão conflito.
 - **Merge** (`POST /requests/{id}/merge`, DBA): dá o `version_number` (próximo da sequência, na ordem dos merges), faz um commit de merge do `hub[bot]` na `main` e, no mesmo commit, atualiza **`changelogs/changelog.yaml`** com os `include` de todas as versões, em ordem. Só o hub escreve esse arquivo, um merge de cada vez. Com ele, a `main` sozinha diz a ordem de aplicação; numa emergência, sem o hub: `liquibase update --changelog-file=changelogs/changelog.yaml --label-filter="core or client-x"`.
 - **O runner** monta a "main" do check pelas migrations com `version_number`, na ordem. Um check que rodou antes do merge mais recente fica marcado como desatualizado (`check_outdated`); o recheck automático fica para depois.
-- **Falha no Git:** a requisição continua em `generating`, com o erro em `publish_error`, e o worker tenta de novo. Publicar o mesmo conteúdo outra vez não cria commit.
+- **Falha no Git:** a requisição continua em `awaiting_publish`, com o erro em `publish_error`, e o worker tenta de novo. Publicar o mesmo conteúdo outra vez não cria commit.
 
 ## Fluxo do checker
 
@@ -123,7 +124,7 @@ Todos os passos rodam, mesmo que um falhe, para o solicitante ver todos os probl
 **Resultado:**
 - `failed`: decisão automática `rejected`, com o motivo, e a requisição vai para `rejected`.
 - `succeeded`: a requisição vai para `awaiting_dba`.
-- `error`: nada muda, e o DBA pode usar o "testar agora".
+- `error`: sem decisão; a requisição volta para `awaiting_checks`, e o DBA pode usar o "testar agora".
 - **Commit antigo:** se a requisição já tem um commit mais novo, o resultado é gravado, mas não muda o status.
 
 **Baseline:** é o "banco atual" antes das migrations do hub. O padrão é a fictícia [`db/seed/baseline_dev.sql`](../db/seed/baseline_dev.sql), com o schema `iam` e as tabelas `member` e `member_login`. Para usar um dump só de schema (`pg_dump -Fc --schema-only`), aponte `HUB_BASELINE_FILE`. Ela é restaurada uma vez num banco modelo, e cada check só copia esse modelo. Com 782 tabelas, a primeira restauração leva cerca de 14 s e cada check seguinte prepara em cerca de 1 s.

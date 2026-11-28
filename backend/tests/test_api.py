@@ -78,7 +78,7 @@ def test_criar_guiado_ok(client):
     r = new_request(login(client))
     assert r.status_code == 201
     body = r.json()
-    assert body["status"] == "generating"
+    assert body["status"] == "awaiting_publish"
     assert body["generation_error"] is None
     f = body["generated_file"]
     assert f["file_path"].startswith(f"changelogs/core/r{body['id']}_adicionar-email-")
@@ -105,7 +105,7 @@ def test_falha_de_geracao_e_correcao(client):
     r = client.patch(f"{API}/requests/{body['id']}", json={"input": GUIDED_OK})
     assert r.status_code == 200
     fixed = r.json()
-    assert fixed["status"] == "generating"
+    assert fixed["status"] == "awaiting_publish"
     assert fixed["generation_error"] is None
     assert fixed["generated_file"]["file_path"].endswith(".yaml")
 

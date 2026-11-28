@@ -138,7 +138,7 @@ def test_baseline_ausente_e_error_sem_decisao(hub, provider, cfg):
     assert run["status"] == "error"
     assert "baseline não encontrada" in run["result"]["error"]
     assert decisions == []
-    assert req["status"] == "checking"           # ninguém é reprovado por problema do hub
+    assert req["status"] == "awaiting_checks"    # ninguém é reprovado por problema do hub; volta a esperar check
 
 
 def test_commit_antigo_nao_muda_a_requisicao(hub, provider, cfg):
@@ -202,3 +202,21 @@ def test_changelog_yaml_da_main_roda_no_liquibase_sem_o_hub(hub, provider, cfg, 
             with cfg.admin_conn() as admin:
                 admin.execute(q.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(q.Identifier(name)))
     assert results == {"lbmain_clientea": {"cl_core", "cl_cliente"}, "lbmain_outro": {"cl_core"}}
+
+
+def test_status_checking_so_enquanto_o_runner_roda(hub, provider, cfg, monkeypatch):
+    """awaiting_checks (na fila) → checking (o runner pegou) → resultado. Com erro do hub, volta a awaiting_checks."""
+    import app.runner.run as rr
+    req, run, _ = checked(hub, provider, cfg, mode="guided", inp=add_column(name="st", data_type="text"))
+    cr = hub.execute("INSERT INTO check_runs (migration_id) VALUES (%s) RETURNING id", (run["migration_id"],)).fetchone()["id"]
+    hub.execute("UPDATE requests SET status = 'awaiting_checks' WHERE id = %s", (req["id"],))
+    seen = {}
+
+    def fake_execute(cfg_, hub_, provider_, job):
+        seen["status"] = hub.execute("SELECT status FROM requests WHERE id = %s", (req["id"],)).fetchone()["status"]
+        return rr.Outcome(error="InfraError: simulado")
+
+    monkeypatch.setattr(rr, "execute", fake_execute)
+    assert run_check_one(hub, provider, cfg, only_check_run_id=cr)
+    assert seen["status"] == "checking"
+    assert hub.execute("SELECT status FROM requests WHERE id = %s", (req["id"],)).fetchone()["status"] == "awaiting_checks"

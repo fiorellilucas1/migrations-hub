@@ -293,6 +293,11 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
             return False
         hub.execute("UPDATE check_runs SET status = 'running', started_at = now() WHERE id = %s",
                     (job["check_run_id"],))
+        # O runner pegou: a requisição sai de awaiting_checks para checking (só se é o commit mais recente).
+        hub.execute("""UPDATE requests SET status = 'checking', updated_at = now()
+                       WHERE id = %s AND status = 'awaiting_checks'
+                         AND %s = (SELECT max(id) FROM migrations WHERE request_id = %s)""",
+                    (job["request_id"], job["migration_id"], job["request_id"]))
 
     log.info("check %s (requisição %s, commit %s)", job["check_run_id"], job["request_id"], job["commit_sha"][:12])
     try:
@@ -313,10 +318,14 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
                 """INSERT INTO decisions (migration_id, decision, origin, check_run_id, reason)
                    VALUES (%s, 'rejected', 'automatic', %s, %s)""",
                 (job["migration_id"], job["check_run_id"], _reason(outcome)[:4000]))
-            hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() WHERE id = %s AND status = 'checking'",
-                        (job["request_id"],))
+            hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() "
+                        "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
         elif latest and status == "succeeded":
             hub.execute("UPDATE requests SET status = 'awaiting_dba', updated_at = now() "
+                        "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
+        elif latest and status == "error":
+            # Problema do hub: sem decisão. Volta a esperar um check (o DBA usa o "testar agora").
+            hub.execute("UPDATE requests SET status = 'awaiting_checks', updated_at = now() "
                         "WHERE id = %s AND status = 'checking'", (job["request_id"],))
     log.info("check %s terminou: %s", job["check_run_id"], status)
     return True

@@ -1,4 +1,4 @@
-"""Testes do worker de publicação: fila de `generating` → branch, commit, PR, migration e check_run."""
+"""Testes do worker de publicação: fila de `awaiting_publish` → branch, commit, PR, migration e check_run."""
 import os
 import subprocess
 
@@ -27,7 +27,7 @@ def provider(tmp_path):
     return LocalGitProvider(tmp_path / "changelogs.git")
 
 
-def new_request(conn, title="Adicionar email em member", status="generating", inp=GUIDED):
+def new_request(conn, title="Adicionar email em member", status="awaiting_publish", inp=GUIDED):
     dev = conn.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
     return conn.execute(
         """INSERT INTO requests (requester_id, title, mode, scope, input, status)
@@ -62,7 +62,7 @@ def test_publica_e_enfileira_o_check(conn, provider):
     rid = new_request(conn)
     assert publish_one(conn, provider, only_request_id=rid) is True
     r = req(conn, rid)
-    assert r["status"] == "checking"
+    assert r["status"] == "awaiting_checks"
     assert r["branch"] == f"migration/{rid}-adicionar-email-em-member"
     assert r["publish_error"] is None
     [m] = migrations(conn, rid)
@@ -84,18 +84,18 @@ def test_fila_vazia(conn, provider):
     assert publish_one(conn, provider, only_request_id=rid) is False
 
 
-def test_falha_no_git_mantem_generating_e_tenta_de_novo(conn, provider):
+def test_falha_no_git_mantem_awaiting_publish_e_tenta_de_novo(conn, provider):
     rid = new_request(conn)
     assert publish_one(conn, FailingProvider(), only_request_id=rid) is True
     r = req(conn, rid)
-    assert r["status"] == "generating"
+    assert r["status"] == "awaiting_publish"
     assert "remoto fora do ar" in r["publish_error"]
     assert r["branch"] is None
     assert migrations(conn, rid) == []
     # na próxima tentativa, com o Git de volta, publica e limpa o erro
     assert publish_one(conn, provider, only_request_id=rid) is True
     r = req(conn, rid)
-    assert (r["status"], r["publish_error"]) == ("checking", None)
+    assert (r["status"], r["publish_error"]) == ("awaiting_checks", None)
 
 
 def test_repetir_depois_de_push_sem_registro_nao_duplica(conn, provider):
@@ -105,7 +105,7 @@ def test_repetir_depois_de_push_sem_registro_nao_duplica(conn, provider):
     first = migrations(conn, rid)[0]
     conn.execute("DELETE FROM check_runs WHERE migration_id = %s", (first["id"],))
     conn.execute("DELETE FROM migrations WHERE id = %s", (first["id"],))
-    conn.execute("UPDATE requests SET status = 'generating' WHERE id = %s", (rid,))
+    conn.execute("UPDATE requests SET status = 'awaiting_publish' WHERE id = %s", (rid,))
     publish_one(conn, provider, only_request_id=rid)
     [again] = migrations(conn, rid)
     assert again["commit_sha"] == first["commit_sha"]                     # mesmo commit, sem commit novo
@@ -119,7 +119,7 @@ def test_correcao_gera_commit_novo_na_mesma_branch(conn, provider):
     # correção: título e conteúdo mudam, e a requisição volta para a fila
     novo = {"operations": [{"type": "add_column", "table": "iam.member",
                             "column": {"name": "email", "data_type": "text"}}]}
-    conn.execute("UPDATE requests SET title = 'Email como text', input = %s, status = 'generating' WHERE id = %s",
+    conn.execute("UPDATE requests SET title = 'Email como text', input = %s, status = 'awaiting_publish' WHERE id = %s",
                  (Jsonb(novo), rid))
     publish_one(conn, provider, only_request_id=rid)
     r = req(conn, rid)
@@ -140,7 +140,7 @@ def test_correcao_sem_mudanca_mantem_a_decisao_do_dba(conn, provider):
     conn.execute("UPDATE check_runs SET status = 'succeeded' WHERE migration_id = %s", (m["id"],))
     conn.execute("INSERT INTO decisions (migration_id, decision, origin, user_id, reason) VALUES (%s, 'approved', 'dba', %s, 'ok')",
                  (m["id"], dba))
-    conn.execute("UPDATE requests SET status = 'generating' WHERE id = %s", (rid,))
+    conn.execute("UPDATE requests SET status = 'awaiting_publish' WHERE id = %s", (rid,))
     publish_one(conn, provider, only_request_id=rid)
     assert req(conn, rid)["status"] == "approved"
     assert len(migrations(conn, rid)) == 1
@@ -151,9 +151,9 @@ def test_correcao_sem_mudanca_e_sem_decisao_roda_o_check_de_novo(conn, provider)
     publish_one(conn, provider, only_request_id=rid)
     [m] = migrations(conn, rid)
     conn.execute("UPDATE check_runs SET status = 'failed' WHERE migration_id = %s", (m["id"],))
-    conn.execute("UPDATE requests SET status = 'generating' WHERE id = %s", (rid,))
+    conn.execute("UPDATE requests SET status = 'awaiting_publish' WHERE id = %s", (rid,))
     publish_one(conn, provider, only_request_id=rid)
-    assert req(conn, rid)["status"] == "checking"
+    assert req(conn, rid)["status"] == "awaiting_checks"
     runs = conn.execute("SELECT status FROM check_runs WHERE migration_id = %s ORDER BY id", (m["id"],)).fetchall()
     assert [r["status"] for r in runs] == ["failed", "queued"]
 
@@ -165,8 +165,8 @@ def test_commit_novo_invalida_a_aprovacao(conn, provider):
     dba = conn.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
     conn.execute("INSERT INTO decisions (migration_id, decision, origin, user_id, reason) VALUES (%s, 'approved', 'dba', %s, 'ok')",
                  (m1["id"], dba))
-    conn.execute("UPDATE requests SET status = 'generating', title = 'Outro título' WHERE id = %s", (rid,))
+    conn.execute("UPDATE requests SET status = 'awaiting_publish', title = 'Outro título' WHERE id = %s", (rid,))
     publish_one(conn, provider, only_request_id=rid)
     m1, m2 = migrations(conn, rid)
-    assert req(conn, rid)["status"] == "checking"           # a aprovação era do commit antigo
+    assert req(conn, rid)["status"] == "awaiting_checks"           # a aprovação era do commit antigo
     assert conn.execute("SELECT count(*) AS n FROM decisions WHERE migration_id = %s", (m2["id"],)).fetchone()["n"] == 0

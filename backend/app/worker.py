@@ -1,10 +1,10 @@
-"""Worker do hub: publica no Git as requisições em `generating`.
+"""Worker do hub: publica no Git as requisições em `awaiting_publish`.
 
 Para cada requisição (fila com FOR UPDATE SKIP LOCKED, a mais antiga sem tentativa recente primeiro):
 gera o arquivo de novo, faz branch, commit e PR, grava a linha em `migrations` com o SHA real,
-cria um `check_run` em `queued` e passa a requisição para `checking`. Tudo numa transação.
+cria um `check_run` em `queued` e passa a requisição para `awaiting_checks`. Tudo numa transação.
 
-Se o Git falhar, a transação é desfeita, a requisição continua em `generating` com o erro em
+Se o Git falhar, a transação é desfeita, a requisição continua em `awaiting_publish` com o erro em
 `publish_error`, e vai para o fim da fila. Publicar de novo o mesmo conteúdo não cria commit novo,
 então repetir uma tentativa não duplica nada.
 
@@ -29,7 +29,7 @@ PICK = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.branch,
            u.github_id, u.github_login, u.name
     FROM requests r JOIN users u ON u.id = r.requester_id
-    WHERE r.status = 'generating' {only}
+    WHERE r.status = 'awaiting_publish' {only}
     ORDER BY r.updated_at, r.id
     LIMIT 1
     FOR UPDATE OF r SKIP LOCKED
@@ -61,7 +61,7 @@ def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
            ON CONFLICT (request_id, commit_sha) DO NOTHING RETURNING id""",
         (row["id"], f.changeset_id, f.file_path, row["scope"], result.pr_url, result.commit_sha),
     ).fetchone()
-    status = "checking"
+    status = "awaiting_checks"
     if mig is not None:
         conn.execute("INSERT INTO check_runs (migration_id) VALUES (%s)", (mig["id"],))
     else:

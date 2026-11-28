@@ -104,7 +104,7 @@ Os campos de cada operação:
 
 - **`scope`:** `core` (todos os clientes) ou `client:<nome>`.
 - **201:** devolve o detalhe da requisição, como em `GET /requests/{id}`.
-  - Se a geração passou: `status = "generating"`, com o arquivo em `generated_file`.
+  - Se a geração passou: `status = "awaiting_publish"`, com o arquivo em `generated_file`.
   - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
 - **400:** JSON mal formado, ou título sem nenhuma letra ou número (ex.: `.`). Nada é gravado. O `PATCH` segue a mesma regra para o título.
 
@@ -170,9 +170,9 @@ Corrige uma requisição. Só quem pediu pode corrigir, e só nos status `genera
 
 Os campos são `title`, `scope` e `input`, e é preciso mandar pelo menos um. O `input` tem que ser do mesmo modo da requisição.
 
-- **200:** a geração rodou de novo. A requisição vai para `generating`, e o worker vai fazer um commit novo, que invalida qualquer aprovação anterior. Se a geração falhar, ela fica em `generation_failed`.
+- **200:** a geração rodou de novo. A requisição vai para `awaiting_publish`, e o worker vai fazer um commit novo, que invalida qualquer aprovação anterior. Se a geração falhar, ela fica em `generation_failed`.
 - **403:** você não é quem pediu.
-- **409:** a requisição está em `generating`, `checking` ou `merged`.
+- **409:** a requisição está em `awaiting_publish`, `awaiting_checks`, `checking` ou `merged`.
 
 ## `GET /migrations/{id}`
 
@@ -212,7 +212,7 @@ Cada item vem assim:
 
 O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre, do zero.
 
-- **202:** devolve o check em `queued`, com `requested_by` = o DBA que chamou. Nos checks automáticos, `requested_by` é `null`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `checking`, e o resultado do check novo passa a valer para ela.
+- **202:** devolve o check em `queued`, com `requested_by` = o DBA que chamou. Nos checks automáticos, `requested_by` é `null`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `awaiting_checks`, e o resultado do check novo passa a valer para ela.
 - **409:** já existe um check em `queued` ou `running` para esse commit.
 
 ## `POST /requests/{id}/merge` (DBA)

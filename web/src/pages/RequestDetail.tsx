@@ -13,7 +13,7 @@ const POLL_MS = 2000;
 
 /** Enquanto algo está andando (geração, publicação ou check), a tela consulta de novo. */
 const inProgress = (r: Detail) =>
-  r.status === "generating" || r.status === "checking" ||
+  ["awaiting_publish", "awaiting_checks", "checking"].includes(r.status) ||
   r.migrations.some((m) => m.check_runs.some((c) => c.status === "queued" || c.status === "running"));
 
 export function RequestDetail() {

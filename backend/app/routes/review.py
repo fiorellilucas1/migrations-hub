@@ -111,7 +111,7 @@ def create_decision(migration_id: int, body: DecisionCreate, user=Depends(requir
 @router.post("/migrations/{migration_id}/check-runs", status_code=202)
 def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection = Depends(get_conn, scope="function")):
     """'Testar agora': o mesmo fluxo de sempre, do zero. Se o commit é o mais recente e não tem decisão de
-    DBA, a requisição volta para `checking` e o resultado do novo check vale para ela."""
+    DBA, a requisição volta para `awaiting_checks` e o resultado do novo check vale para ela."""
     m = _migration_or_404(conn, migration_id, lock=True)
     if conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s AND status IN ('queued', 'running')",
                     (migration_id,)).fetchone():
@@ -119,6 +119,6 @@ def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection 
     run_id = conn.execute("INSERT INTO check_runs (migration_id, requested_by) VALUES (%s, %s) RETURNING id",
                           (migration_id, user["id"])).fetchone()["id"]
     if m["is_latest_commit"] and not views.has_dba_decision(conn, migration_id):
-        conn.execute("""UPDATE requests SET status = 'checking', updated_at = now()
-                        WHERE id = %s AND status IN ('awaiting_dba', 'rejected', 'checking')""", (m["request_id"],))
+        conn.execute("""UPDATE requests SET status = 'awaiting_checks', updated_at = now()
+                        WHERE id = %s AND status IN ('awaiting_dba', 'rejected', 'awaiting_checks')""", (m["request_id"],))
     return views.check_run(conn, run_id)

@@ -154,7 +154,7 @@ def test_check_que_nao_passou_nao_pode_ser_aprovado(client):
 
 
 def test_requisicao_fora_de_awaiting_dba(client):
-    _, mig = ready(client, status="checking")
+    _, mig = ready(client, status="awaiting_checks")
     assert decide(client_as(client, 1002), mig).status_code == 409
 
 
@@ -177,7 +177,7 @@ def test_testar_agora(client):
     assert r.json()["requested_by"]["github_login"] == "dba-bia"
     runs = login(client).get(f"{API}/requests/{req}").json()["migrations"][0]["check_runs"]
     assert [x["requested_by"] and x["requested_by"]["github_login"] for x in runs] == ["dba-bia", None]
-    assert status(client, req) == "checking"                    # o novo resultado vale para a requisição
+    assert status(client, req) == "awaiting_checks"                    # o novo resultado vale para a requisição
     assert dba.post(f"{API}/migrations/{mig}/check-runs").status_code == 409   # já tem um na fila
     assert dba.post(f"{API}/migrations/999999999/check-runs").status_code == 404
 
@@ -204,10 +204,10 @@ def test_get_migration(client):
 def test_correcao_permitida(client, st):
     req, _ = ready(client, status=st)
     r = login(client).patch(f"{API}/requests/{req}", json={"title": "Adicionar email (corrigido)"})
-    assert r.status_code == 200 and r.json()["status"] == "generating"
+    assert r.status_code == 200 and r.json()["status"] == "awaiting_publish"
 
 
-@pytest.mark.parametrize("st", ["generating", "checking", "merged"])
+@pytest.mark.parametrize("st", ["awaiting_publish", "awaiting_checks", "checking", "merged"])
 def test_correcao_bloqueada(client, st):
     req, _ = ready(client, status=st)
     assert login(client).patch(f"{API}/requests/{req}", json={"title": "x"}).status_code == 409
