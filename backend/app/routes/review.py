@@ -49,13 +49,13 @@ def _migration_or_404(conn: Connection, migration_id: int, *, lock: bool = False
 
 
 @router.get("/migrations/{migration_id}")
-def get_migration(migration_id: int, user=Depends(current_user), conn: Connection = Depends(get_conn)):
+def get_migration(migration_id: int, user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
     return views.migration_out(conn, _migration_or_404(conn, migration_id))
 
 
 @router.get("/review-queue")
 def review_queue(limit: int = Query(25, ge=1, le=100), cursor: str | None = None,
-                 user=Depends(require_dba), conn: Connection = Depends(get_conn)):
+                 user=Depends(require_dba), conn: Connection = Depends(get_conn, scope="function")):
     """Requisições em awaiting_dba cujo commit mais recente passou nos checks e não tem decisão de DBA."""
     after = _decode(cursor) if cursor else 0
     rows = conn.execute(
@@ -77,7 +77,7 @@ def review_queue(limit: int = Query(25, ge=1, le=100), cursor: str | None = None
 
 @router.post("/migrations/{migration_id}/decisions", status_code=201)
 def create_decision(migration_id: int, body: DecisionCreate, user=Depends(require_dba),
-                    conn: Connection = Depends(get_conn)):
+                    conn: Connection = Depends(get_conn, scope="function")):
     if not user["can_approve"]:
         raise HTTPException(403, "Este DBA não tem permissão para aprovar ou reprovar (can_approve).")
     m = _migration_or_404(conn, migration_id)
@@ -109,7 +109,7 @@ def create_decision(migration_id: int, body: DecisionCreate, user=Depends(requir
 
 
 @router.post("/migrations/{migration_id}/check-runs", status_code=202)
-def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection = Depends(get_conn)):
+def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection = Depends(get_conn, scope="function")):
     """'Testar agora': o mesmo fluxo de sempre, do zero. Se o commit é o mais recente e não tem decisão de
     DBA, a requisição volta para `checking` e o resultado do novo check vale para ela."""
     m = _migration_or_404(conn, migration_id, lock=True)

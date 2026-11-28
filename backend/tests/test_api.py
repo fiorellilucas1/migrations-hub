@@ -281,3 +281,14 @@ def test_fora_do_modo_dev_nao_tem_login_por_github_id(client):
         assert client.get(f"{API}/auth/dev-users").status_code == 404
     finally:
         client.app.state.settings = s
+
+
+def test_conexao_faz_commit_antes_da_resposta():
+    """get_conn precisa de scope="function": no escopo padrão o commit sai depois da resposta, e o front,
+    que lê logo depois de gravar (ex.: "testar agora"), via o dado antigo."""
+    import pathlib
+    import re
+    src = pathlib.Path(__file__).resolve().parents[1] / "app"
+    uses = [(f.name, m.group(0)) for f in src.rglob("*.py") for m in re.finditer(r"Depends\(get_conn[^)]*\)", f.read_text())]
+    assert uses, "nenhuma rota usa get_conn?"
+    assert all('scope="function"' in u for _, u in uses), [u for u in uses if 'scope="function"' not in u[1]]

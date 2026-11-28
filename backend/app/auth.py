@@ -42,7 +42,7 @@ def read_session(secret: str, value: str | None) -> int | None:
     return int(user_id)
 
 
-def current_user(request: Request, conn: Connection = Depends(get_conn)) -> dict[str, Any]:
+def current_user(request: Request, conn: Connection = Depends(get_conn, scope="function")) -> dict[str, Any]:
     settings = request.app.state.settings
     user_id = read_session(settings.session_secret, request.cookies.get(COOKIE))
     if user_id is None:
@@ -65,7 +65,7 @@ def _set_cookie(response: Response, request: Request, value: str) -> None:
 
 
 @router.get("/github/login")
-def start_login(request: Request, github_id: int | None = None, conn: Connection = Depends(get_conn)):
+def start_login(request: Request, github_id: int | None = None, conn: Connection = Depends(get_conn, scope="function")):
     """Modo dev: entra como `github_id` (se veio na URL) ou como `HUB_DEV_USER_GITHUB_ID`."""
     s = request.app.state.settings
     if s.auth_mode != "dev":
@@ -84,7 +84,7 @@ def start_login(request: Request, github_id: int | None = None, conn: Connection
 
 
 @router.get("/dev-users")
-def dev_users(request: Request, conn: Connection = Depends(get_conn)):
+def dev_users(request: Request, conn: Connection = Depends(get_conn, scope="function")):
     """Modo dev: usuários ativos, para o seletor de usuário do front. Fora do modo dev, 404."""
     if request.app.state.settings.auth_mode != "dev":
         raise HTTPException(404, "Só existe em HUB_AUTH_MODE=dev.")

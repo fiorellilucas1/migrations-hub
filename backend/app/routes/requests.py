@@ -103,7 +103,7 @@ def _decode_cursor(cursor: str) -> int:
 
 
 @router.post("", status_code=201)
-def create_request(body: RequestCreate, user=Depends(current_user), conn: Connection = Depends(get_conn)):
+def create_request(body: RequestCreate, user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
     new_id = conn.execute(
         """INSERT INTO requests (requester_id, title, mode, scope, input)
            VALUES (%s, %s, %s, %s, %s) RETURNING id""",
@@ -122,7 +122,7 @@ def list_requests(
     limit: int = Query(25, ge=1, le=100),
     cursor: str | None = None,
     user=Depends(current_user),
-    conn: Connection = Depends(get_conn),
+    conn: Connection = Depends(get_conn, scope="function"),
 ):
     where, params = [], []
     if status:
@@ -143,13 +143,13 @@ def list_requests(
 
 
 @router.get("/{request_id}")
-def get_request(request_id: int, user=Depends(current_user), conn: Connection = Depends(get_conn)):
+def get_request(request_id: int, user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
     return _detail(conn, _load(conn, request_id))
 
 
 @router.patch("/{request_id}")
 def update_request(request_id: int, body: RequestUpdate, user=Depends(current_user),
-                   conn: Connection = Depends(get_conn)):
+                   conn: Connection = Depends(get_conn, scope="function")):
     row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()
     if row is None:
         raise HTTPException(404, f"Requisição {request_id} não encontrada.")

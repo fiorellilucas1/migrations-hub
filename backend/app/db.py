@@ -20,7 +20,12 @@ def make_pool(database_url: str) -> ConnectionPool:
 
 
 def get_conn(request: Request) -> Iterator[Connection]:
-    """Uma conexão por requisição HTTP, numa transação: commit no fim, rollback se der erro."""
+    """Uma conexão por requisição HTTP, numa transação: commit no fim, rollback se der erro.
+
+    Use sempre com `Depends(get_conn, scope="function")`: o commit acontece quando a rota termina,
+    antes da resposta sair. No escopo padrão ("request"), o FastAPI só fecha a dependência depois de
+    mandar a resposta, e uma leitura logo em seguida (o front faz isso) podia ver o dado antigo.
+    """
     pool: ConnectionPool = request.app.state.pool
     with pool.connection() as conn:
         yield conn
