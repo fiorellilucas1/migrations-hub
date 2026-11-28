@@ -267,14 +267,33 @@ Se uma versão falha, ela fica `failed`, com a saída do Liquibase no `log`, e a
 | 404 | O banco não existe ou está inativo |
 | 409 | `to_version` não é uma versão mergeada; nada pendente até ela; já há deploy `queued` ou `running` no banco; ou o banco não é de dev e alguma versão ainda não está aplicada no dev do mesmo cliente (o `detail` lista quais) |
 
+## `POST /target-databases/{id}/rollback` (DBA)
+
+```json
+{"to_version": 3}
+```
+
+Volta o banco até a versão `to_version`: cria um deploy `rollback` em `queued` para cada versão aplicada nele acima dela (pela view `applied_migrations`), **da maior para a menor**, e responde **202**. `to_version: 0` desfaz tudo o que o hub aplicou. O `hub-deployer` desfaz uma de cada vez:
+1. se o changeset não está na `databasechangelog` do banco, a versão já foi desfeita fora do hub: `succeeded` sem rodar o Liquibase, e o `log` diz isso;
+2. senão, roda `liquibase rollback-count --count=1` com um changelog só com o arquivo da versão e o filtro `core or client-<client>`;
+3. confere que o changeset saiu da `databasechangelog`. O `liquibase_deployment_id` do rollback é o do deploy que ele desfez.
+
+Se a versão teve aviso de operação irreversível no check, o rollback roda normalmente e o `log` lembra que ele recria a estrutura, mas não os dados. A confirmação de operação irreversível é na aprovação. Não há regra de ambiente. Se um rollback falha, os seguintes ficam `canceled`. Depois do rollback, as versões desfeitas voltam a ser pendentes no banco; num banco de dev, isso também faz prod recusar essas versões até elas voltarem para dev.
+
+| Erro | Quando |
+| --- | --- |
+| 400 | `to_version` faltando ou negativo, ou campo a mais |
+| 403 | Não é DBA |
+| 404 | O banco não existe ou está inativo |
+| 409 | O banco já está em `to_version` ou abaixo, ou já há deploy `queued` ou `running` nele |
+
 ## `GET /deployments` e `GET /deployments/{id}`
 
-Os deploys, do mais novo para o mais antigo, com `status` (`queued`, `running`, `succeeded`, `failed`, `canceled`), `executed_by`, `liquibase_deployment_id` e o `log`. Filtros `target_database_id`, `version_number` e `status`; paginação por `cursor` (o id do último deploy da página).
+Os deploys (`kind` `apply` ou `rollback`), do mais novo para o mais antigo, com `status` (`queued`, `running`, `succeeded`, `failed`, `canceled`), `executed_by`, `liquibase_deployment_id` e o `log`. Filtros `target_database_id`, `version_number` e `status`; paginação por `cursor` (o id do último deploy da página).
 
 ---
 
 ## Rotas do contrato ainda não implementadas
 
 Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404:
-- `POST /target-databases/{id}/rollback` (Backend 4d)
 - `POST /webhooks/github` (provider do GitHub App)

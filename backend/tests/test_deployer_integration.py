@@ -240,3 +240,101 @@ def test_recupera_deploy_interrompido(hub, provider, cfg, tdb):
     r1, r2 = dep(hub, d1), dep(hub, d2)
     assert r1["status"] == "failed" and "parou no meio" in r1["log"]
     assert r2["status"] == "canceled" and f"#{d1} foi interrompido" in r2["log"]
+
+
+# --- rollback (Backend 4d) ---------------------------------------------------
+
+def queue_rollback(hub, tdb, *migrations):
+    dba = hub.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
+    return [hub.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by)
+                           VALUES (%s, %s, 'rollback', %s) RETURNING id""", (m["id"], tdb["id"], dba)).fetchone()["id"]
+            for m in migrations]
+
+
+def run_all(hub, provider, cfg, ids):
+    for i in ids:
+        assert deploy_one(hub, provider, cfg, only_deployment_id=i)
+    return [dep(hub, i) for i in ids]
+
+
+def changelog_ids(tdb):
+    with target_conn(tdb["target"]) as c:
+        return [r["id"] for r in c.execute("SELECT id FROM public.databasechangelog ORDER BY orderexecuted")]
+
+
+def test_rollback_volta_ate_n_e_reaplica(hub, provider, cfg, tdb, tmp_path):
+    v1 = version(hub, provider, tdb, "CREATE TABLE iam.rb_a (id int);", "DROP TABLE iam.rb_a;")
+    v2 = version(hub, provider, tdb, "ALTER TABLE iam.rb_a ADD COLUMN nome text;", "ALTER TABLE iam.rb_a DROP COLUMN nome;")
+    v3 = version(hub, provider, tdb, "CREATE TABLE iam.rb_b (id int);", "DROP TABLE iam.rb_b;")
+    applies = run_all(hub, provider, cfg, queue(hub, tdb, v1, v2, v3))
+    assert [a["status"] for a in applies] == ["succeeded"] * 3
+
+    r3, r2 = run_all(hub, provider, cfg, queue_rollback(hub, tdb, v3, v2))
+    assert (r3["status"], r2["status"]) == ("succeeded", "succeeded"), (r3["log"], r2["log"])
+    assert "liquibase rollback-count --count=1" in r3["log"]
+    assert r3["liquibase_deployment_id"] == applies[2]["liquibase_deployment_id"]   # o do deploy desfeito
+    assert applied_versions(hub, tdb) == [v1["version_number"]]
+    assert changelog_ids(tdb) == [v1["changeset_id"]]
+    with target_conn(tdb["target"]) as c:
+        assert c.execute("SELECT to_regclass('iam.rb_b') AS t").fetchone()["t"] is None
+        cols = [r["column_name"] for r in c.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'iam' AND table_name = 'rb_a'")]
+        assert cols == ["id"]
+
+    # O changelog.yaml da main, sem o hub, vê como pendentes exatamente as versões desfeitas.
+    work = tmp_path / "main"
+    for m in (v1, v2, v3):
+        (work / m["file_path"]).parent.mkdir(parents=True, exist_ok=True)
+        (work / m["file_path"]).write_text(m["content"] + "\n")
+    (work / CHANGELOG_PATH).write_text(changelog_yaml([(m["version_number"], 0, m["file_path"]) for m in (v1, v2, v3)]))
+    out = lb(tdb["target"]).run(tdb["target"].database, work, CHANGELOG_PATH, ["update-sql"],
+                                label_filter=labels_for(tdb["client"]))
+    assert out.ok, out.output
+    pending = [m for m in (v1, v2, v3) if f"{m['file_path']}::{m['changeset_id']}::" in out.output]
+    assert pending == [v2, v3], out.output
+
+    [again] = run_all(hub, provider, cfg, queue(hub, tdb, v2))           # reaplicar depois do rollback
+    assert again["status"] == "succeeded", again["log"]
+    assert applied_versions(hub, tdb) == [v1["version_number"], v2["version_number"]]
+
+
+def test_rollback_de_versao_ja_desfeita_fora_do_hub(hub, provider, cfg, tdb, tmp_path):
+    v1 = version(hub, provider, tdb, "CREATE TABLE iam.rb_fora (id int);", "DROP TABLE iam.rb_fora;")
+    run_all(hub, provider, cfg, queue(hub, tdb, v1))
+    work = tmp_path / "fora"
+    (work / v1["file_path"]).parent.mkdir(parents=True)
+    (work / v1["file_path"]).write_text(v1["content"] + "\n")
+    (work / "m.json").write_text(json.dumps({"databaseChangeLog": [{"include": {"file": v1["file_path"]}}]}))
+    out = lb(tdb["target"]).run(tdb["target"].database, work, "m.json", ["rollback-count", "--count=1"],
+                                label_filter=labels_for(tdb["client"]))
+    assert out.ok, out.output
+
+    [r] = run_all(hub, provider, cfg, queue_rollback(hub, tdb, v1))
+    assert r["status"] == "succeeded"
+    assert "já tinha sido desfeita fora do hub" in r["log"] and "rollback-count" not in r["log"]
+    assert applied_versions(hub, tdb) == []
+
+
+def test_rollback_que_falha_cancela_os_seguintes(hub, provider, cfg, tdb):
+    v1 = version(hub, provider, tdb, "CREATE TABLE iam.rb_f (id int);", "DROP TABLE iam.rb_f;")
+    v2 = version(hub, provider, tdb, "CREATE TABLE iam.rb_g (id int);", "DROP TABLE iam.nao_existe;")
+    run_all(hub, provider, cfg, queue(hub, tdb, v1, v2))
+    r2, r1 = queue_rollback(hub, tdb, v2, v1)
+
+    assert deploy_one(hub, provider, cfg)
+    a, b = dep(hub, r2), dep(hub, r1)
+    assert a["status"] == "failed" and "nao_existe" in a["log"]
+    assert b["status"] == "canceled" and b["log"] == f"Não rodou: o rollback da versão {v2['version_number']} falhou antes (deploy #{r2})."
+    assert applied_versions(hub, tdb) == [v1["version_number"], v2["version_number"]]
+    assert changelog_ids(tdb) == [v1["changeset_id"], v2["changeset_id"]]
+
+
+def test_rollback_de_versao_irreversivel_avisa_no_log(hub, provider, cfg, tdb):
+    v1 = version(hub, provider, tdb, "CREATE TABLE iam.rb_i (id int);", "DROP TABLE iam.rb_i;")
+    hub.execute("INSERT INTO check_runs (migration_id, status, result, started_at, finished_at) VALUES (%s, 'succeeded', %s, now(), now())",
+                (v1["id"], Jsonb({"steps": [], "warnings": [{"rule": "irreversible", "level": "warning",
+                                                               "statement": "DROP ...", "message": "irreversível"}]})))
+    run_all(hub, provider, cfg, queue(hub, tdb, v1))
+    [r] = run_all(hub, provider, cfg, queue_rollback(hub, tdb, v1))
+    assert r["status"] == "succeeded", r["log"]                         # não bloqueia
+    assert "recria a estrutura, mas não os dados" in r["log"]

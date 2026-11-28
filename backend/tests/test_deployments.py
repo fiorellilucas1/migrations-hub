@@ -169,3 +169,68 @@ def test_versao_de_outro_cliente_nao_entra(hub):
     v1, _ = merged(hub, scope="client:outro")
     r = deploy(client_as(hub, 1002), target(hub, "dev"), v1)
     assert r.status_code == 409 and "Nada pendente" in r.json()["detail"]
+
+
+# --- rollback (Backend 4d) ---------------------------------------------------
+
+def rollback(cli, target_id, to_version):
+    return cli.post(f"{API}/target-databases/{target_id}/rollback", json={"to_version": to_version})
+
+
+def test_rollback_cria_um_por_versao_da_maior_para_a_menor(hub):
+    v1, m1 = merged(hub)
+    v2, m2 = merged(hub)
+    v3, m3 = merged(hub)
+    dev, prod = target(hub, "dev"), target(hub, "prod")
+    for m in (m1, m2, m3):
+        applied(hub, m, dev)
+    dba = client_as(hub, 1002)
+
+    r = rollback(dba, dev, v1)
+    assert r.status_code == 202, r.text
+    items = r.json()["items"]
+    assert [(d["version_number"], d["migration_id"], d["kind"], d["status"]) for d in items] == [
+        (v3, m3, "rollback", "queued"), (v2, m2, "rollback", "queued")]
+    assert items[0]["executed_by"]["github_login"] == "dba-bia"
+    again = rollback(dba, dev, v1)
+    assert again.status_code == 409 and "na fila ou rodando" in again.json()["detail"]
+    assert deploy(dba, dev, v3).status_code == 409                       # nem deploy, com rollback na fila
+
+    # o deployer terminou: o estado do banco vem da applied_migrations
+    sql(hub, "UPDATE deployments SET status = 'succeeded', finished_at = now() WHERE id = ANY(%s)",
+        ([d["id"] for d in items],))
+    t = by_id(dba.get(f"{API}/target-databases").json()["items"], dev)
+    assert (t["current_version"], t["pending_count"]) == (v1, 2)
+    pend = dba.get(f"{API}/target-databases/{dev}/pending").json()["items"]
+    assert [p["version_number"] for p in pend] == [v2, v3]              # voltam a ser pendentes
+    r = deploy(dba, prod, v3)                                            # e prod deixa de aceitar
+    assert r.status_code == 409 and f"{v2}, {v3}" in r.json()["detail"]
+    assert [d["kind"] for d in dba.get(f"{API}/deployments", params={"target_database_id": dev}).json()["items"]][:2] == [
+        "rollback", "rollback"]
+
+
+def test_rollback_ate_zero_desfaz_tudo(hub):
+    v1, m1 = merged(hub)
+    v2, m2 = merged(hub)
+    dev = target(hub, "dev")
+    applied(hub, m1, dev)
+    applied(hub, m2, dev)
+    r = rollback(client_as(hub, 1002), dev, 0)
+    assert r.status_code == 202, r.text
+    assert [d["version_number"] for d in r.json()["items"]] == [v2, v1]
+
+
+def test_regras_do_rollback(hub):
+    v1, m1 = merged(hub)
+    dev, prod = target(hub, "dev"), target(hub, "prod")
+    applied(hub, m1, dev)
+    dba = client_as(hub, 1002)
+
+    assert rollback(client_as(hub, 1001), dev, 0).status_code == 403
+    assert rollback(dba, 999999, 0).status_code == 404
+    r = rollback(dba, dev, v1)
+    assert r.status_code == 409 and r.json()["detail"].startswith(f"O banco está na versão {v1};")
+    r = rollback(dba, prod, 0)
+    assert r.status_code == 409 and r.json()["detail"].startswith("O banco está na versão 0;")
+    assert rollback(dba, dev, -1).status_code == 400
+    assert dba.post(f"{API}/target-databases/{dev}/rollback", json={"to_version": 0, "acknowledge_irreversible": True}).status_code == 400

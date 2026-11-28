@@ -5,6 +5,9 @@
   check gerou para cada versão (o mesmo `update-sql` do changeset). A API não acessa o banco de destino.
 - `POST /deployments`: aplicar até a versão N num banco. Um `deployment` por versão, em `queued`; quem
   aplica é o deployer. Só DBA.
+- `POST /target-databases/{id}/rollback`: voltar o banco até a versão N. Um `deployment` `rollback` por
+  versão aplicada acima de N, da maior para a menor. Só DBA. Não há regra de ambiente nem trava por
+  operação irreversível (a trava é na aprovação).
 
 Uma versão vale para o banco se o escopo é `core` ou `client:<client do banco>`. Fora de dev, cada versão
 precisa estar aplicada no dev do mesmo cliente (pela view `applied_migrations`).
@@ -18,7 +21,7 @@ from psycopg import Connection
 
 from ..auth import current_user
 from ..db import get_conn
-from ..schemas import DeploymentCreate
+from ..schemas import DeploymentCreate, RollbackCreate
 from .review import require_dba
 
 router = APIRouter(tags=["deployments"])
@@ -111,9 +114,7 @@ def create_deployments(body: DeploymentCreate, user=Depends(require_dba),
     t = _target_or_404(conn, body.target_database_id, lock=True)  # o lock serializa dois POSTs no mesmo banco
     if conn.execute("SELECT 1 FROM migrations WHERE version_number = %s", (body.to_version,)).fetchone() is None:
         raise HTTPException(409, f"A versão {body.to_version} não existe (nenhuma migration mergeada com esse número).")
-    if conn.execute("SELECT 1 FROM deployments WHERE target_database_id = %s AND status IN ('queued', 'running')",
-                    (t["id"],)).fetchone():
-        raise HTTPException(409, "Já existe um deploy na fila ou rodando neste banco.")
+    _no_deploy_running(conn, t["id"])
     pending = _pending(conn, t, body.to_version)
     if not pending:
         raise HTTPException(409, f"Nada pendente neste banco até a versão {body.to_version}.")
@@ -132,8 +133,35 @@ def create_deployments(body: DeploymentCreate, user=Depends(require_dba),
     ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by)
                            VALUES (%s, %s, 'apply', %s) RETURNING id""",
                         (p["migration_id"], t["id"], user["id"])).fetchone()["id"] for p in pending]
+    return _deployments_out(conn, ids)
+
+
+def _deployments_out(conn: Connection, ids: list[int]) -> dict[str, Any]:
     rows = conn.execute(DEPLOYMENT_SELECT + " WHERE d.id = ANY(%s) ORDER BY d.id", (ids,)).fetchall()
     return {"items": [_deployment_out(r) for r in rows]}
+
+
+def _no_deploy_running(conn: Connection, target_database_id: int) -> None:
+    if conn.execute("SELECT 1 FROM deployments WHERE target_database_id = %s AND status IN ('queued', 'running')",
+                    (target_database_id,)).fetchone():
+        raise HTTPException(409, "Já existe um deploy na fila ou rodando neste banco.")
+
+
+@router.post("/target-databases/{target_database_id}/rollback", status_code=202)
+def rollback_target_database(target_database_id: int, body: RollbackCreate, user=Depends(require_dba),
+                             conn: Connection = Depends(get_conn, scope="function")):
+    t = _target_or_404(conn, target_database_id, lock=True)
+    _no_deploy_running(conn, t["id"])
+    applied = conn.execute("""SELECT migration_id, version_number FROM applied_migrations
+                              WHERE target_database_id = %s ORDER BY version_number DESC""", (t["id"],)).fetchall()
+    undo = [a for a in applied if a["version_number"] > body.to_version]
+    if not undo:
+        current = applied[0]["version_number"] if applied else 0
+        raise HTTPException(409, f"O banco está na versão {current}; não há nada acima da versão {body.to_version} para desfazer.")
+    ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by)
+                           VALUES (%s, %s, 'rollback', %s) RETURNING id""",
+                        (a["migration_id"], t["id"], user["id"])).fetchone()["id"] for a in undo]
+    return _deployments_out(conn, ids)
 
 
 @router.get("/deployments")

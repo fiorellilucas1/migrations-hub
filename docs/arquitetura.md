@@ -20,7 +20,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | `hub-db` | Banco do hub (schema `hub`), que também guarda as filas. Em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
 | `check-db` | Postgres só dos checks (um banco `run_<id>` por check), na rede interna `checks`. | `${HUB_CHECK_PG_IMAGE}` |
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) e termina. | `db/liquibase/Dockerfile` |
-| `hub-deployer` | Aplica as versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
+| `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
 | `target-db` | Bancos de destino fictícios (`clientea_dev`, `clientea_prod`), na rede interna `targets`. | `${HUB_CHECK_PG_IMAGE}` |
 
 O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branches) e a API (merge na `main`) escrevem; o runner e o deployer só leem.
@@ -46,7 +46,7 @@ O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branc
 | Checks | [`backend/app/runner/`](../backend/app/runner/) |
 | Revisão do DBA e "testar agora" | [`backend/app/routes/review.py`](../backend/app/routes/review.py) |
 | Versões e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
-| Bancos de destino e deploy | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
+| Bancos de destino, deploy e rollback | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
 | Banco do hub | [`db/changelog/changes/`](../db/changelog/changes/) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |
 | Front | [`web/`](../web/) |

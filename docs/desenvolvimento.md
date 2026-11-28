@@ -73,7 +73,7 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 | --- | --- |
 | pytest | Geração, sessão, schema do banco (cada constraint pelo nome), API e revisão. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
 | runner | Integração do runner dentro do container dele, com Liquibase e `check-db` de verdade |
-| deployer | Deploy dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, e o `changelog.yaml` da `main` sem nada pendente depois |
+| deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível no log, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado |
 | ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
 | arquivos gerados | Os arquivos que o hub gera rodam no Liquibase (update, filtro por label e rollback) |

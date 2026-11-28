@@ -541,10 +541,12 @@ paths:
       operationId: rollbackTargetDatabase
       summary: Voltar um banco para uma versão
       description: |
-        Cria um deploy `rollback` para cada migration aplicada no banco com versão maior que
-        `to_version`, da maior para a menor. O hub desfaz uma versão de cada vez, pelo que ele mesmo
-        registrou em `deployments`; não usa tag do Liquibase.
-        Só DBA.
+        Cria um deploy `rollback` em `queued` para cada versão aplicada no banco (pela view
+        `applied_migrations`) acima de `to_version`, da maior para a menor. O deployer desfaz uma de cada
+        vez com `liquibase rollback-count --count=1` e um changelog só com o arquivo da versão; não usa tag
+        do Liquibase. Se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
+        Não há regra de ambiente nem trava por operação irreversível: a confirmação de operação
+        irreversível é na aprovação. Só DBA.
       requestBody:
         required: true
         content:
@@ -552,7 +554,7 @@ paths:
             schema: { $ref: "#/components/schemas/RollbackCreate" }
       responses:
         "202":
-          description: Deploys de rollback criados em `queued`.
+          description: Um deploy `rollback` por versão, em `queued`, na ordem em que vão rodar (da maior versão para a menor).
           content:
             application/json:
               schema:
@@ -1195,6 +1197,7 @@ components:
 
     RollbackCreate:
       type: object
+      additionalProperties: false
       required: [to_version]
       properties:
         to_version:

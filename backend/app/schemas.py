@@ -98,3 +98,8 @@ class DeploymentCreate(Strict):
     """Aplicar num banco tudo o que vale para ele até a versão `to_version`, em ordem."""
     target_database_id: int
     to_version: int = Field(ge=1)
+
+
+class RollbackCreate(Strict):
+    """Voltar o banco até a versão `to_version`: desfaz as aplicadas acima dela, da maior para a menor."""
+    to_version: int = Field(ge=0)

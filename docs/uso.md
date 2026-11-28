@@ -361,6 +361,26 @@ docker compose exec target-db psql -U postgres -d clientea_dev -c \
 
 Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as seguintes do mesmo deploy ficam `canceled`. Se a versão já está na `databasechangelog` do banco (aplicada fora do hub), o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz isso.
 
+### 4.11 Rollback
+
+Com versões aplicadas num banco (4.10), volte o banco para uma versão menor. Pelo `curl`, como Bia:
+
+```bash
+curl -s -b bia.txt "$API/target-databases/$DEV/applied-migrations" | json     # o que está aplicado
+curl -s -b bia.txt -X POST "$API/target-databases/$DEV/rollback" -H 'Content-Type: application/json' \
+  -d '{"to_version": 0}' | json                                              # 202: um rollback por versão, da maior para a menor
+curl -s -b bia.txt "$API/deployments?target_database_id=$DEV" | json          # depois de alguns segundos: succeeded
+curl -s -b bia.txt "$API/target-databases" | json                             # current_version e pending_count recalculados
+```
+
+No banco de destino, as linhas saem da `databasechangelog` e o schema volta:
+
+```bash
+docker compose exec target-db psql -U postgres -d clientea_dev -c 'SELECT id FROM databasechangelog ORDER BY orderexecuted'
+```
+
+As versões desfeitas voltam a ser pendentes: um `POST /deployments` aplica de novo. Enquanto elas não voltarem para dev, prod recusa essas versões (409).
+
 ## 5. Onde olhar
 
 | O quê | Como |
@@ -369,7 +389,7 @@ Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as
 | Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
 | Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
 | Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |
-| Deploys | `SELECT id, migration_id, target_database_id, status, liquibase_deployment_id FROM hub.deployments ORDER BY id DESC;` |
+| Deploys e rollbacks | `SELECT id, kind, migration_id, target_database_id, status, liquibase_deployment_id FROM hub.deployments ORDER BY id DESC;` |
 | Banco de destino | `docker compose exec target-db psql -U postgres -d clientea_dev` |
 | Repositório de changelogs | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
 | Arquivo de um commit | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |

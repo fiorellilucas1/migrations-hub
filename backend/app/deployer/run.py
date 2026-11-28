@@ -1,11 +1,17 @@
-"""Deployer: pega um `deployment` em `queued` e aplica a versão no banco de destino com o Liquibase.
+"""Deployer: pega um `deployment` em `queued` e aplica (ou desfaz) a versão no banco de destino com o Liquibase.
 
-Fluxo de um deployment (uma versão num banco):
+Fluxo de um deployment `apply` (uma versão num banco):
 1. confere a `databasechangelog` do banco: se o changeset já está lá, a versão já foi aplicada (fora do hub
    ou num deploy interrompido). Fica `succeeded`, com isso no log, e o Liquibase não roda;
 2. monta um changelog só com o arquivo da versão (lido do commit de merge) e roda `liquibase update`
    com o filtro de label do cliente (`core or client-<client>`);
 3. confere de novo a `databasechangelog`: o changeset tem que estar lá. Grava o DEPLOYMENT_ID dele.
+
+Fluxo de um deployment `rollback`:
+1. se o changeset não está na `databasechangelog`, a versão já foi desfeita (fora do hub): `succeeded` sem rodar;
+2. `liquibase rollback-count --count=1` com um changelog só com o arquivo da versão e o mesmo filtro de label;
+3. confere que o changeset saiu da `databasechangelog`. Se a versão teve aviso de operação irreversível no
+   check, o log lembra que o rollback recria a estrutura, mas não os dados.
 
 Falhou: o deployment fica `failed` e os seguintes do mesmo banco, ainda na fila, ficam `canceled`.
 Um deploy por banco de cada vez: o próximo de um banco só sai quando nenhum outro está rodando nele,
@@ -79,21 +85,10 @@ def changelog_row(target: targets.Target, changeset_id: str, file_path: str) -> 
             (changeset_id, file_path)).fetchone()
 
 
-def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:
-    """Aplica uma versão. Preenche `out`; exceções sobem para quem chamou (viram `failed`)."""
-    target = targets.resolve(job["connection_ref"])
+def _liquibase(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], target: targets.Target,
+               command: list[str], out: Result) -> bool:
+    """Roda um comando do Liquibase com um changelog só com o arquivo da versão (lido do commit de merge)."""
     labels = labels_for(job["client"])
-    out.log.append(f"deploy #{job['id']}: versão {job['version_number']} ({job['file_path']}, changeset "
-                   f"{job['changeset_id']}) em {job['client']}/{job['environment']} "
-                   f"(banco {target.database} em {target.host}:{target.port})")
-
-    row = changelog_row(target, job["changeset_id"], job["file_path"])
-    if row is not None:
-        out.ok, out.liquibase_deployment_id = True, row["deployment_id"]
-        out.log.append(f"A versão já estava aplicada neste banco (databasechangelog, {row['dateexecuted']}), "
-                       "fora do hub ou num deploy interrompido. O Liquibase não rodou.")
-        return
-
     content = provider.read_file(job["merge_commit_sha"], job["file_path"])
     with tempfile.TemporaryDirectory(prefix=f"deploy_{job['id']}_") as tmp:
         workdir = Path(tmp)
@@ -102,11 +97,56 @@ def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: 
         (workdir / "master.json").write_text(json.dumps({"databaseChangeLog": [{"include": {"file": job["file_path"]}}]}))
         lb = Liquibase(host=target.host, port=target.port, user=target.user, password=target.password,
                        timeout=cfg.timeout)
-        r = lb.run(target.database, workdir, "master.json", ["update"], label_filter=labels)
-    out.log.append(f"### liquibase update --label-filter=\"{labels}\" (exit {r.exit_code}, {r.seconds}s)\n{r.output}")
-    if not r.ok:
-        if r.exit_code == -1:
-            out.log.append(f"O update passou de {cfg.timeout}s (HUB_DEPLOY_TIMEOUT) e foi interrompido. {HINT_LOCK}")
+        r = lb.run(target.database, workdir, "master.json", command, label_filter=labels)
+    out.log.append(f"### liquibase {' '.join(command)} --label-filter=\"{labels}\" (exit {r.exit_code}, {r.seconds}s)\n{r.output}")
+    if not r.ok and r.exit_code == -1:
+        out.log.append(f"O Liquibase passou de {cfg.timeout}s (HUB_DEPLOY_TIMEOUT) e foi interrompido. {HINT_LOCK}")
+    return r.ok
+
+
+def _header(job: dict[str, Any], target: targets.Target) -> str:
+    what = "rollback" if job["kind"] == "rollback" else "deploy"
+    return (f"{what} #{job['id']}: versão {job['version_number']} ({job['file_path']}, changeset "
+            f"{job['changeset_id']}) em {job['client']}/{job['environment']} "
+            f"(banco {target.database} em {target.host}:{target.port})")
+
+
+def rollback(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:
+    """Desfaz uma versão. Preenche `out`; exceções sobem para quem chamou (viram `failed`)."""
+    target = targets.resolve(job["connection_ref"])
+    out.log.append(_header(job, target))
+    row = changelog_row(target, job["changeset_id"], job["file_path"])
+    if row is None:
+        out.ok = True
+        out.log.append("A versão não está na databasechangelog deste banco: já tinha sido desfeita fora do hub. "
+                       "O Liquibase não rodou.")
+        return
+    if job.get("irreversible"):
+        out.log.append("Atenção: o check desta versão avisou de operação irreversível. O rollback recria a "
+                       "estrutura, mas não os dados que ela apagou.")
+    if not _liquibase(cfg, provider, job, target, ["rollback-count", "--count=1"], out):
+        return
+    if changelog_row(target, job["changeset_id"], job["file_path"]) is not None:
+        out.log.append("O Liquibase terminou sem erro, mas o changeset continua na databasechangelog do banco.")
+        return
+    # O rollback não cria DEPLOYMENT_ID: guarda o do deploy que foi desfeito.
+    out.ok, out.liquibase_deployment_id = True, row["deployment_id"]
+
+
+def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:
+    """Aplica uma versão. Preenche `out`; exceções sobem para quem chamou (viram `failed`)."""
+    target = targets.resolve(job["connection_ref"])
+    labels = labels_for(job["client"])
+    out.log.append(_header(job, target))
+
+    row = changelog_row(target, job["changeset_id"], job["file_path"])
+    if row is not None:
+        out.ok, out.liquibase_deployment_id = True, row["deployment_id"]
+        out.log.append(f"A versão já estava aplicada neste banco (databasechangelog, {row['dateexecuted']}), "
+                       "fora do hub ou num deploy interrompido. O Liquibase não rodou.")
+        return
+
+    if not _liquibase(cfg, provider, job, target, ["update"], out):
         return
 
     row = changelog_row(target, job["changeset_id"], job["file_path"])
@@ -120,12 +160,15 @@ def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: 
 # --- fila e registro -------------------------------------------------------
 
 PICK = """
-    SELECT d.id, d.target_database_id, m.id AS migration_id, m.version_number, m.file_path, m.changeset_id,
-           m.scope, m.merge_commit_sha, t.client, t.environment, t.connection_ref
+    SELECT d.id, d.kind, d.target_database_id, m.id AS migration_id, m.version_number, m.file_path, m.changeset_id,
+           m.scope, m.merge_commit_sha, t.client, t.environment, t.connection_ref,
+           coalesce((SELECT c.result->'warnings' @> jsonb_build_array(jsonb_build_object('rule', 'irreversible')) FROM check_runs c
+                     WHERE c.migration_id = m.id AND c.result IS NOT NULL ORDER BY c.id DESC LIMIT 1), false)
+               AS irreversible
     FROM deployments d
     JOIN migrations m ON m.id = d.migration_id
     JOIN target_databases t ON t.id = d.target_database_id
-    WHERE d.status = 'queued' AND d.kind = 'apply' {only}
+    WHERE d.status = 'queued' {only}
       AND d.id = (SELECT min(q.id) FROM deployments q
                   WHERE q.target_database_id = d.target_database_id AND q.status = 'queued')
       AND NOT EXISTS (SELECT 1 FROM deployments r
@@ -153,7 +196,8 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
             return False  # outro deployer está neste banco
         hub.execute("UPDATE deployments SET status = 'running', started_at = now() WHERE id = %s", (job["id"],))
 
-    log.info("deploy %s: versão %s no banco %s", job["id"], job["version_number"], job["target_database_id"])
+    log.info("deploy %s (%s): versão %s no banco %s", job["id"], job["kind"], job["version_number"],
+             job["target_database_id"])
     out = Result()
     secrets: list[str] = []
     try:
@@ -161,7 +205,7 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
     except targets.SecretError:
         pass
     try:
-        apply(cfg, provider, job, out)
+        (rollback if job["kind"] == "rollback" else apply)(cfg, provider, job, out)
     except Exception as e:  # secret, Git, conexão com o banco: problema do hub, mas o deploy não aconteceu
         out.ok = False
         out.log.append(f"Erro do hub: {type(e).__name__}: {e}")
@@ -176,7 +220,8 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
                         (status, text, out.liquibase_deployment_id, job["id"]))
             if not out.ok:
                 _cancel_rest(hub, job["target_database_id"],
-                             f"Não rodou: a versão {job['version_number']} falhou antes (deploy #{job['id']}).")
+                             f"Não rodou: {'o rollback da' if job['kind'] == 'rollback' else 'a'} versão "
+                             f"{job['version_number']} falhou antes (deploy #{job['id']}).")
     finally:
         hub.execute(UNLOCK, (job["target_database_id"],))
     log.info("deploy %s terminou: %s", job["id"], status)
