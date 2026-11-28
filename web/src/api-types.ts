@@ -157,6 +157,32 @@ export interface paths {
         patch: operations["updateRequest"];
         trace?: never;
     };
+    "/requests/{request_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: components["parameters"]["RequestId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge da requisição aprovada
+         * @description Só DBA. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
+         *     na `main` com um commit de merge do hub e, no mesmo commit, atualiza `changelogs/changelog.yaml`
+         *     com os `include` de todas as versões em ordem. A requisição vai para `merged`. Um merge de cada
+         *     vez. Se o Git falha, nada é gravado no hub (502).
+         *
+         */
+        post: operations["mergeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/migrations/{migration_id}": {
         parameters: {
             query?: never;
@@ -569,6 +595,10 @@ export interface components {
             /** @description Avisos do lint no último check que terminou (operação irreversível, índice sem CONCURRENTLY...). */
             warnings?: components["schemas"]["LintFinding"][];
             latest_check_status?: components["schemas"]["CheckRunStatus"] | null;
+            /** @description O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
+             *     automático fica para depois; por enquanto o DBA usa o "testar agora".
+             *      */
+            check_outdated: boolean;
             created_at: components["schemas"]["Timestamp"];
         };
         LintFinding: {
@@ -1020,6 +1050,49 @@ export interface operations {
             };
         };
     };
+    mergeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: components["parameters"]["RequestId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requisição mergeada, com a versão na migration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description A requisição não está `approved`, ou o commit mais recente não tem aprovação do DBA. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Falha no Git. Nada foi gravado; dá para tentar de novo. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getMigration: {
         parameters: {
             query?: never;
@@ -1174,6 +1247,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

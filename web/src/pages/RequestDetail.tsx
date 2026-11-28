@@ -42,6 +42,12 @@ export function RequestDetail() {
   const canDecide = me?.role === "dba" && req.status === "awaiting_dba" && latest && !dbaDecided
     && latest.latest_check_status === "succeeded";
 
+  async function merge() {
+    setNotice(null);
+    try { setReq(await api.merge(req!.id)); }
+    catch (e) { setNotice((e as Error).message); }
+  }
+
   async function testNow(m: MigrationWithRuns) {
     setNotice(null);
     try { await api.testNow(m.id); setNotice("Check colocado na fila."); load(); }
@@ -62,11 +68,18 @@ export function RequestDetail() {
           <div className="row">
             {canEdit && !editing && <button onClick={() => setEditing(true)}>Corrigir</button>}
             {me?.role === "dba" && latest && <button onClick={() => testNow(latest)}>Testar agora</button>}
+            {me?.role === "dba" && req.status === "approved" && <button className="primary" onClick={merge}>Fazer merge</button>}
           </div>
         </div>
         {notice && <div className="alert warn">{notice}</div>}
         {req.generation_error && <div className="alert bad"><strong>Falha na geração:</strong> {req.generation_error}</div>}
         {req.publish_error && <div className="alert warn"><strong>Erro ao publicar (o hub tenta de novo):</strong> {req.publish_error}</div>}
+        {latest?.version_number != null && (
+          <div className="alert ok">Mergeada como <strong>versão {latest.version_number}</strong> (commit <code>{latest.merge_commit_sha?.slice(0, 10)}</code>).</div>
+        )}
+        {latest?.check_outdated && (
+          <div className="alert warn">Check desatualizado: houve merge depois do último check. Rode "Testar agora" antes de decidir.</div>
+        )}
         {inProgress(req) && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
       </section>
 

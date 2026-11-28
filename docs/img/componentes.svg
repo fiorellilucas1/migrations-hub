@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" width="1100" height="760" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Componentes do migrations-hub</title>
-  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de baseline é montado só leitura no hub-runner.</desc>
+  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e no hub-api (merge) e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de baseline é montado só leitura no hub-runner.</desc>
   <style>
     .bg { fill: #ffffff; }
     .host { fill: #fafbfc; stroke: #8b93a1; stroke-width: 1.5; }
@@ -155,6 +155,9 @@
   <text class="lbl" x="410" y="582">cria e apaga run_&lt;id&gt;</text>
 
   <!-- montagens -->
+  <path class="mount" d="M195,382 C245,382 245,232 300,232"/>
+  <text class="lbl-vol" x="232" y="262" text-anchor="middle">rw</text>
+
   <path class="mount" d="M195,404 C250,404 250,327 300,327"/>
   <text class="lbl-vol" x="252" y="350" text-anchor="middle">rw</text>
 

@@ -141,3 +141,28 @@ describe("fila do DBA", () => {
     expect(await screen.findByText(/só para DBA/)).toBeInTheDocument();
   });
 });
+
+describe("merge", () => {
+  it("DBA faz o merge de uma aprovada e vê a versão", async () => {
+    const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40) }] });
+    const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail({ status: "approved" }) },
+      { method: "POST", path: "/requests/7/merge", body: merged }]);
+    renderAt("/requests/7");
+    await userEvent.click(await screen.findByRole("button", { name: "Fazer merge" }));
+    expect(await screen.findByText("versão 7")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/requests/7/merge")).toBe(true);
+  });
+
+  it("dev não vê o botão de merge", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "approved" }) }]);
+    renderAt("/requests/7");
+    await screen.findByRole("heading", { name: /#7/ });
+    expect(screen.queryByRole("button", { name: "Fazer merge" })).not.toBeInTheDocument();
+  });
+
+  it("avisa quando o check está desatualizado", async () => {
+    fakeApi([...base(BIA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_outdated: true }] }) }]);
+    renderAt("/requests/7");
+    expect(await screen.findByText(/Check desatualizado/)).toBeInTheDocument();
+  });
+});

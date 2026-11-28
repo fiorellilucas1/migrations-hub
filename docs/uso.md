@@ -305,6 +305,25 @@ curl -s -b ana.txt "$API/requests/$ID" | campo generated_file.file_path
 curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.log | grep -m1 label-filter
 ```
 
+### 4.9 Merge e versão
+
+Uma requisição `approved` (por exemplo, a do 4.1) vira versão no merge. Pelo front, como Bia: **Fazer merge** no detalhe. Pelo `curl`:
+
+```bash
+curl -s -b bia.txt -X POST "$API/requests/$ID/merge" | campo migrations.0.version_number   # o número da versão
+status $ID                                                                                  # merged
+curl -s -b ana.txt "$API/versions" | json
+```
+
+Veja a `main` do repositório de changelogs: o commit de merge e o `changelog.yaml`, com uma entrada por versão.
+
+```bash
+docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git log --graph --format='%h %an | %s' main
+docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git show main:changelogs/changelog.yaml
+```
+
+Depois do merge, as outras requisições que ainda não foram mergeadas mostram "check desatualizado" até rodar o "testar agora", porque o check delas foi feito contra a `main` antiga.
+
 ## 5. Onde olhar
 
 | O quê | Como |

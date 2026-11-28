@@ -75,3 +75,41 @@ def test_erro_do_git_vira_giterror(tmp_path):
     (bad / "HEAD").write_text("lixo")  # parece repositório, mas não é
     with pytest.raises(GitError):
         publish(LocalGitProvider(bad))
+
+
+def test_merge_na_main_com_changelog_no_mesmo_commit(provider):
+    pr = publish(provider)
+    sha = provider.merge(branch="migration/1-a", message="merge: versão 1 (requisição 1)",
+                         changelog_path="changelogs/changelog.yaml", changelog_content="databaseChangeLog: []\n")
+    assert git(provider.repo, "rev-parse", "main") == sha
+    parents = git(provider.repo, "log", "-1", "--format=%P", sha).split()
+    assert len(parents) == 2 and pr.commit_sha in parents            # commit de merge, nunca fast-forward
+    assert git(provider.repo, "log", "-1", "--format=%an|%cn|%s", sha) == "hub[bot]|hub[bot]|merge: versão 1 (requisição 1)"
+    assert git(provider.repo, "show", "main:changelogs/core/r1_a.yaml") == "x: 1"
+    assert git(provider.repo, "show", "main:changelogs/changelog.yaml") == "databaseChangeLog: []"
+    # o changelog.yaml entra no próprio commit de merge
+    assert "changelogs/changelog.yaml" in git(provider.repo, "diff", "--name-only", pr.commit_sha, sha)
+
+
+def test_merge_de_novo_devolve_o_mesmo_commit(provider):
+    publish(provider)
+    args = dict(branch="migration/1-a", message="m", changelog_path="changelogs/changelog.yaml", changelog_content="x\n")
+    first = provider.merge(**args)
+    assert provider.merge(**args) == first
+    assert git(provider.repo, "rev-list", "--count", "--merges", "main") == "1"
+
+
+def test_merges_em_sequencia(provider):
+    publish(provider, branch="migration/1-a", path="changelogs/core/r1_a.yaml")
+    publish(provider, branch="migration/2-b", path="changelogs/core/r2_b.yaml")
+    provider.merge(branch="migration/2-b", message="v1", changelog_path="changelogs/changelog.yaml", changelog_content="v1\n")
+    provider.merge(branch="migration/1-a", message="v2", changelog_path="changelogs/changelog.yaml", changelog_content="v2\n")
+    assert git(provider.repo, "ls-tree", "-r", "--name-only", "main").split() == \
+        ["README.md", "changelogs/changelog.yaml", "changelogs/core/r1_a.yaml", "changelogs/core/r2_b.yaml"]
+    assert git(provider.repo, "show", "main:changelogs/changelog.yaml") == "v2"
+
+
+def test_merge_de_branch_que_nao_existe(provider):
+    provider.ensure_repo()
+    with pytest.raises(GitError):
+        provider.merge(branch="migration/9-x", message="m", changelog_path="changelogs/changelog.yaml", changelog_content="x\n")

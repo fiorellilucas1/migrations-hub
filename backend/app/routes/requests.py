@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
@@ -12,7 +12,9 @@ from .. import views
 from ..auth import current_user
 from ..db import get_conn
 from ..generation import GenerationError, generate
+from ..git import GitError
 from ..schemas import RequestCreate, RequestUpdate, check_mode
+from ..versions import CHANGELOG_PATH, changelog_yaml
 
 router = APIRouter(prefix="/requests", tags=["requests"])
 
@@ -171,3 +173,41 @@ def update_request(request_id: int, body: RequestUpdate, user=Depends(current_us
     )
     row = _apply_generation(conn, _load(conn, request_id))
     return _detail(conn, row)
+
+
+@router.post("/{request_id}/merge")
+def merge_request(request_id: int, request: Request, user=Depends(current_user),
+                  conn: Connection = Depends(get_conn, scope="function")):
+    """Merge da requisição aprovada: dá o número da versão, junta a branch na `main` e atualiza o
+    `changelog.yaml` no mesmo commit. Só DBA. Tudo numa transação: se o Git falha, nada é gravado no hub."""
+    if user["role"] != "dba":
+        raise HTTPException(403, "Só DBA faz o merge.")
+    # Um merge de cada vez: a ordem das versões e o changelog.yaml dependem disso.
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext('hub-merge'))")
+    row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, f"Requisição {request_id} não encontrada.")
+    if row["status"] != "approved":
+        raise HTTPException(409, f"A requisição está em '{row['status']}'; só dá para fazer o merge de uma aprovada.")
+    m = conn.execute(f"SELECT {views.MIGRATION_COLUMNS} FROM migrations m WHERE m.request_id = %s "
+                     "ORDER BY m.id DESC LIMIT 1", (request_id,)).fetchone()
+    approved = conn.execute("""SELECT 1 FROM decisions WHERE migration_id = %s AND origin = 'dba'
+                               AND decision = 'approved'""", (m["id"],)).fetchone()
+    if not approved:
+        raise HTTPException(409, "O commit mais recente não tem aprovação do DBA.")
+
+    number = conn.execute("SELECT nextval('migration_version_seq') AS n").fetchone()["n"]
+    merged = conn.execute("""SELECT version_number, request_id, file_path FROM migrations
+                             WHERE version_number IS NOT NULL""").fetchall()
+    content = changelog_yaml([(v["version_number"], v["request_id"], v["file_path"]) for v in merged]
+                             + [(number, request_id, m["file_path"])])
+    try:
+        sha = request.app.state.git.merge(
+            branch=row["branch"], message=f"merge: versão {number} (requisição {request_id})",
+            changelog_path=CHANGELOG_PATH, changelog_content=content)
+    except GitError as e:
+        raise HTTPException(502, f"Falha no Git; nada foi gravado. Tente de novo. ({e})")
+    conn.execute("""UPDATE migrations SET version_number = %s, merged_at = now(), merge_commit_sha = %s
+                    WHERE id = %s""", (number, sha, m["id"]))
+    conn.execute("UPDATE requests SET status = 'merged', updated_at = now() WHERE id = %s", (request_id,))
+    return _detail(conn, _load(conn, request_id))

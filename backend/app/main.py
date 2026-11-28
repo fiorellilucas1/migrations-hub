@@ -10,7 +10,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import auth
 from .db import make_pool
-from .routes import me, requests, review
+from .git import make_provider
+from .routes import me, requests, review, versions
 from .settings import load_settings
 
 PROBLEM = "application/problem+json"
@@ -26,13 +27,14 @@ def _problem(status: int, title: str, detail: str | None = None, errors: list | 
 
 
 TITLES = {400: "Requisição inválida", 401: "Não autenticado", 403: "Sem permissão", 404: "Não encontrado",
-          409: "Conflito", 500: "Erro interno", 501: "Não implementado"}
+          409: "Conflito", 500: "Erro interno", 501: "Não implementado", 502: "Falha no Git"}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.settings = load_settings()
     app.state.pool = make_pool(app.state.settings.database_url)
+    app.state.git = make_provider()  # o merge (POST /requests/{id}/merge) escreve na main
     yield
     app.state.pool.close()
 
@@ -55,6 +57,7 @@ def create_app() -> FastAPI:
     api.include_router(me.router)
     api.include_router(requests.router)
     api.include_router(review.router)
+    api.include_router(versions.router)
     app.include_router(api)
     return app
 

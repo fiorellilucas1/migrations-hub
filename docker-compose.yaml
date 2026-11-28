@@ -47,8 +47,13 @@ services:
       HUB_DEV_USER_GITHUB_ID: ${HUB_DEV_USER_GITHUB_ID:-}
       HUB_COOKIE_SECURE: ${HUB_COOKIE_SECURE:-true}
       HUB_FRONT_URL: ${HUB_FRONT_URL:-/}
+      # O merge (POST /requests/{id}/merge) escreve na main do repositório de changelogs.
+      HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
+      HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
     ports:
       - "127.0.0.1:${HUB_API_PORT:-8000}:8000"
+    volumes:
+      - hub-git:/var/lib/hub-git
 
   # Front (build do Vite no nginx). Repassa /api para a hub-api, no mesmo endereço.
   hub-web:

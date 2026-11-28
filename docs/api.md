@@ -25,7 +25,7 @@ O usuário precisa existir e estar ativo em `hub.users`. Senão, a resposta é 4
 | --- | --- | --- | --- |
 | Criar, listar e ver requisições e migrations | ✓ | ✓ | ✓ |
 | Corrigir a própria requisição (`PATCH`) | ✓ | ✓ | ✓ |
-| Fila do DBA e "testar agora" | | ✓ | ✓ |
+| Fila do DBA, "testar agora" e merge | | ✓ | ✓ |
 | Aprovar ou reprovar | | | ✓ (não aprova a própria requisição) |
 
 ## Erros
@@ -176,7 +176,7 @@ Os campos são `title`, `scope` e `input`, e é preciso mandar pelo menos um. O 
 
 ## `GET /migrations/{id}`
 
-Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings` e `latest_check_status`.
+Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings`, `latest_check_status` e `check_outdated` (o último check rodou antes do merge mais recente; rode o "testar agora" antes de decidir).
 
 ## `GET /review-queue` (DBA)
 
@@ -215,12 +215,31 @@ O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre
 - **202:** devolve o check em `queued`, com `requested_by` = o DBA que chamou. Nos checks automáticos, `requested_by` é `null`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `checking`, e o resultado do check novo passa a valer para ela.
 - **409:** já existe um check em `queued` ou `running` para esse commit.
 
+## `POST /requests/{id}/merge` (DBA)
+
+Merge da requisição aprovada. Numa transação só:
+1. pega o próximo número da sequência: a **versão** (inteiro global, na ordem dos merges);
+2. junta a branch na `main` com um commit de merge do `hub[bot]` (`merge: versão N (requisição X)`);
+3. no mesmo commit, atualiza `changelogs/changelog.yaml` com os `include` de todas as versões, em ordem;
+4. grava `version_number`, `merged_at` e `merge_commit_sha` na migration e muda a requisição para `merged`.
+
+Um merge de cada vez (lock no banco). Responde com o detalhe da requisição.
+
+| Erro | Quando |
+| --- | --- |
+| 403 | Não é DBA |
+| 409 | A requisição não está `approved`, ou o commit mais recente não tem aprovação do DBA |
+| 502 | Falha no Git. Nada foi gravado no hub; dá para tentar de novo |
+
+## `GET /versions`
+
+As versões, da maior para a menor: `version_number`, `request_id`, `title`, `scope`, `merged_at` e `merge_commit_sha`. Filtro `scope`; paginação por `cursor` (o número da última versão da página).
+
 ---
 
 ## Rotas do contrato ainda não implementadas
 
-Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404. Elas fazem parte do Backend 4:
-- `GET /versions`
+Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404. Elas fazem parte do Backend 4c e 4d:
 - `GET /target-databases`
 - `GET /target-databases/{id}/applied-migrations`
 - `POST /target-databases/{id}/rollback`

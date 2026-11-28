@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" width="1000" height="440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Ciclo de vida de uma requisição</title>
-  <desc>POST /requests leva a generating, ou a generation_failed quando uma regra quebra. O worker leva de generating a checking. O runner leva de checking a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, fica em checking. O DBA leva de awaiting_dba a approved ou rejected. Um PATCH em generation_failed, rejected, awaiting_dba ou approved volta para generating e gera commit novo. merged é do Backend 4.</desc>
+  <desc>POST /requests leva a generating, ou a generation_failed quando uma regra quebra. O worker leva de generating a checking. O runner leva de checking a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, fica em checking. O DBA leva de awaiting_dba a approved ou rejected. Um PATCH em generation_failed, rejected, awaiting_dba ou approved volta para generating e gera commit novo. O DBA leva de approved a merged (merge, que dá o número da versão).</desc>
   <style>
     .bg { fill: #ffffff; }
     .run { fill: #eef4ff; stroke: #4f7cff; }
@@ -63,9 +63,9 @@
   <rect class="ok node" x="830" y="150" width="150" height="50" rx="25"/>
   <text class="name" x="905" y="180" text-anchor="middle">approved</text>
 
-  <rect class="future node" x="830" y="34" width="150" height="50" rx="25"/>
-  <text class="name muted" x="905" y="64" text-anchor="middle">merged</text>
-  <text class="lbl" x="914" y="124" text-anchor="start">Backend 4</text>
+  <rect class="ok node" x="830" y="34" width="150" height="50" rx="25"/>
+  <text class="name" x="905" y="64" text-anchor="middle">merged</text>
+  <text class="lbl" x="914" y="124" text-anchor="start">DBA: merge</text>
 
   <!-- desvios -->
   <rect class="bad node" x="165" y="34" width="180" height="50" rx="25"/>
@@ -86,7 +86,7 @@
   <line class="arrow" x1="760" y1="175" x2="828" y2="175" marker-end="url(#h)"/>
   <text class="lbl" x="794" y="165" text-anchor="middle">DBA aprova</text>
 
-  <line class="arrow" x1="905" y1="150" x2="905" y2="86" marker-end="url(#h)" stroke-dasharray="5 4"/>
+  <line class="arrow" x1="905" y1="150" x2="905" y2="86" marker-end="url(#h)"/>
 
   <!-- POST com regra quebrada -->
   <path class="arrow" d="M100,152 C100,90 125,59 163,59" marker-end="url(#h)"/>

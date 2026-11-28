@@ -23,6 +23,10 @@ class GitProvider(ABC):
     - se `previous_path` é diferente de `file_path`, o arquivo antigo sai da branch;
     - publicar de novo o mesmo conteúdo não cria commit: devolve o commit atual (idempotente);
     - abre o PR na primeira publicação e devolve sempre o mesmo `pr_url`.
+
+    E para o merge:
+    - um commit de merge do hub na `main` (nunca fast-forward), com o `changelog.yaml` no mesmo commit;
+    - se a branch já está na `main`, não faz nada e devolve o commit de merge que já existe.
     """
 
     @abstractmethod
@@ -33,3 +37,7 @@ class GitProvider(ABC):
     @abstractmethod
     def read_file(self, ref: str, path: str) -> str:
         """Conteúdo de `path` no commit ou branch `ref`. Levanta GitError se não existir."""
+
+    @abstractmethod
+    def merge(self, *, branch: str, message: str, changelog_path: str, changelog_content: str) -> str:
+        """Junta `branch` na `main` e grava `changelog_path` no mesmo commit. Devolve o SHA do merge."""

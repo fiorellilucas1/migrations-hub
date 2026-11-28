@@ -53,7 +53,7 @@ export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
   migrations: [{
     id: 5, request_id: 7, changeset_id: "r7-adicionar-email-em-member", file_path: "changelogs/core/r7.yaml",
     scope: "core", commit_sha: "a".repeat(40), is_latest_commit: true, version_number: null,
-    generated_sql: "ALTER TABLE iam.member ADD email VARCHAR(255);", warnings: [], latest_check_status: "succeeded",
+    generated_sql: "ALTER TABLE iam.member ADD email VARCHAR(255);", warnings: [], latest_check_status: "succeeded", check_outdated: false,
     created_at: NOW, check_runs: [checkRun()], decisions: [],
   }],
   ...over,

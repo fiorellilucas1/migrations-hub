@@ -24,7 +24,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 
 **Volumes e arquivos montados:**
 - `hub-db-data`: os dados do banco do hub.
-- `hub-git`: o repositório de changelogs (bare). O worker escreve nele (`rw`) e o runner só lê (`ro`).
+- `hub-git`: o repositório de changelogs (bare). O worker (branches) e a API (merge na `main`) escrevem nele (`rw`); o runner só lê (`ro`).
 - `db/changelog` (pasta do host): as migrations do próprio hub, só leitura no `hub-migrate`.
 - Baseline (`HUB_BASELINE_FILE`, arquivo do host): só leitura no `hub-runner`.
 
@@ -39,8 +39,8 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | `checking` | Commit publicado; check na fila ou rodando | runner |
 | `awaiting_dba` | Checks passaram; está na fila do DBA | DBA, ou o solicitante corrigindo |
 | `rejected` | Reprovada pelo runner (decisão automática) ou pelo DBA | solicitante (`PATCH`) |
-| `approved` | Aprovada pelo DBA | merge (Backend 4), ou o solicitante corrigindo |
-| `merged` | Reservado para o merge | — |
+| `approved` | Aprovada pelo DBA | DBA (merge), ou o solicitante corrigindo |
+| `merged` | Mergeada: tem número de versão e está na `main` | — |
 
 **A decisão fica presa ao commit.** Cada correção gera um commit novo (uma linha nova em `migrations`), e uma aprovação antiga não vale para ele.
 
@@ -89,7 +89,9 @@ Os dois consultam a fila a cada 2 s (`HUB_WORKER_POLL_SECONDS`).
 
 - **Provider:** por enquanto só existe o `local`, um repositório Git bare no volume `hub-git`. O "PR" é a própria branch (`pr_url = local:<branch>`). A interface [`GitProvider`](../backend/app/git/base.py) é onde vai entrar o provider do GitHub App.
 - **Commit:** a pessoa que pediu é a autora (`<github_id>+<login>@users.noreply.github.com`) e `hub[bot]` é o committer.
-- **Sem changelog mestre:** cada PR só adiciona o arquivo da sua migration. A ordem de aplicação é a do `version_number` do hub. Quem aplica monta o changelog na hora: hoje, o runner.
+- **Cada PR só adiciona o arquivo da sua migration.** Não há arquivo compartilhado no PR, então os PRs nunca dão conflito.
+- **Merge** (`POST /requests/{id}/merge`, DBA): dá o `version_number` (próximo da sequência, na ordem dos merges), faz um commit de merge do `hub[bot]` na `main` e, no mesmo commit, atualiza **`changelogs/changelog.yaml`** com os `include` de todas as versões, em ordem. Só o hub escreve esse arquivo, um merge de cada vez. Com ele, a `main` sozinha diz a ordem de aplicação; numa emergência, sem o hub: `liquibase update --changelog-file=changelogs/changelog.yaml --label-filter="core or client-x"`.
+- **O runner** monta a "main" do check pelas migrations com `version_number`, na ordem. Um check que rodou antes do merge mais recente fica marcado como desatualizado (`check_outdated`); o recheck automático fica para depois.
 - **Falha no Git:** a requisição continua em `generating`, com o erro em `publish_error`, e o worker tenta de novo. Publicar o mesmo conteúdo outra vez não cria commit.
 
 ## Fluxo do checker
@@ -153,7 +155,8 @@ Também fazem parte do schema:
 
 ## O que ainda não existe
 
-- **Merge e versões:** merge com `version_number`, deploy e rollback de bancos de destino (Backend 4b, 4c e 4d). As rotas `/versions`, `/target-databases`, `/deployments` e `/webhooks/github` estão no contrato, mas não foram implementadas.
+- **Deploy e rollback de bancos de destino** (Backend 4c e 4d). As rotas `/target-databases`, `/deployments` e `/webhooks/github` estão no contrato, mas não foram implementadas.
+- **Recheck automático** das requisições abertas depois de um merge: hoje o hub só avisa (`check_outdated`).
 - **Avisos no Discord** (Backend 5).
 - **Login com o GitHub App de verdade:** hoje é só o modo dev. Também falta o provider Git do GitHub.
 - **Telas de versões e deploy** no front (Front 2).

@@ -61,7 +61,17 @@ def migration_out(conn: Connection, m: dict[str, Any], *, runs: list[dict[str, A
                                  if c["result"] and c["result"].get("generated_sql")), None)
     out["warnings"] = (last["result"].get("warnings") or []) if last else []
     out["latest_check_status"] = runs[0]["status"] if runs else None
+    out["check_outdated"] = check_outdated(conn, m, last)
     return out
+
+
+def check_outdated(conn: Connection, m: dict[str, Any], last: dict[str, Any] | None) -> bool:
+    """O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
+    automático fica para depois: por enquanto o hub só avisa, e o DBA usa o "testar agora"."""
+    if m["version_number"] is not None or last is None or last["started_at"] is None:
+        return False
+    newest_merge = conn.execute("SELECT max(merged_at) AS t FROM migrations").fetchone()["t"]
+    return newest_merge is not None and last["started_at"] < newest_merge
 
 
 def load_migration(conn: Connection, migration_id: int, *, lock: bool = False) -> dict[str, Any] | None:

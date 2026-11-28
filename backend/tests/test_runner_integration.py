@@ -155,3 +155,50 @@ def test_commit_antigo_nao_muda_a_requisicao(hub, provider, cfg):
 
 def test_fila_vazia(hub, provider, cfg):
     assert run_check_one(hub, provider, cfg, only_check_run_id=-1) is False
+
+
+def test_changelog_yaml_da_main_roda_no_liquibase_sem_o_hub(hub, provider, cfg, tmp_path):
+    """O changelog.yaml que o merge grava na main aplica as versões na ordem, com o filtro de label, só com o
+    Liquibase (o caminho de emergência sem o hub)."""
+    import subprocess
+
+    from psycopg import sql as q
+
+    from app.runner.liquibase import Liquibase
+    from app.runner.run import _baseline_template
+    from app.versions import CHANGELOG_PATH, changelog_yaml
+
+    core, _, _ = checked(hub, provider, cfg, mode="sql", title="Tabela core",
+                         inp={"sql": "CREATE TABLE iam.cl_core (id int);", "rollback_sql": "DROP TABLE iam.cl_core;"})
+    cli, _, _ = checked(hub, provider, cfg, mode="sql", scope="client:clientea", title="Tabela do cliente",
+                        inp={"sql": "CREATE TABLE iam.cl_cliente (id int);",
+                             "rollback_sql": "DROP TABLE iam.cl_cliente;"})
+    files = {r["request_id"]: r["file_path"] for r in hub.execute(
+        "SELECT request_id, file_path FROM migrations WHERE request_id IN (%s, %s)", (core["id"], cli["id"])).fetchall()}
+    # Merges só no Git (sem gravar versão no banco, para não mexer na "main" dos outros testes).
+    versions = [(1, core["id"], files[core["id"]]), (2, cli["id"], files[cli["id"]])]
+    for n, rid, _ in versions:
+        branch = hub.execute("SELECT branch FROM requests WHERE id = %s", (rid,)).fetchone()["branch"]
+        provider.merge(branch=branch, message=f"merge: versão {n}", changelog_path=CHANGELOG_PATH,
+                       changelog_content=changelog_yaml([v for v in versions if v[0] <= n]))
+    main = tmp_path / "main"
+    subprocess.run(["git", "clone", "--quiet", "--branch", "main", str(provider.repo), str(main)], check=True)
+
+    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password)
+    template = _baseline_template(cfg)
+    results = {}
+    for name, labels in (("lbmain_clientea", "core or client-clientea"), ("lbmain_outro", "core or client-outro")):
+        with cfg.admin_conn() as admin:
+            admin.execute(q.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(q.Identifier(name)))
+            admin.execute(q.SQL("CREATE DATABASE {} TEMPLATE {}").format(q.Identifier(name), q.Identifier(template)))
+        try:
+            r = lb.run(name, main, CHANGELOG_PATH, ["update"], label_filter=labels)
+            assert r.ok, r.output
+            with psycopg.connect(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user,
+                                 password=cfg.check_password, dbname=name) as c:
+                results[name] = {t for (t,) in c.execute(
+                    "SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'cl_%'").fetchall()}
+        finally:
+            with cfg.admin_conn() as admin:
+                admin.execute(q.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(q.Identifier(name)))
+    assert results == {"lbmain_clientea": {"cl_core", "cl_cliente"}, "lbmain_outro": {"cl_core"}}

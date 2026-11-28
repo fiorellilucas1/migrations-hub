@@ -81,5 +81,31 @@ class LocalGitProvider(GitProvider):
             sha = self._git("rev-parse", "HEAD", cwd=w)
         return PublishResult(commit_sha=sha, pr_url=f"local:{branch}")
 
+    def merge(self, *, branch: str, message: str, changelog_path: str, changelog_content: str) -> str:
+        self.ensure_repo()
+        with tempfile.TemporaryDirectory() as wd:
+            w = Path(wd) / "work"
+            self._git("clone", "--quiet", "--branch", "main", str(self.repo), str(w), cwd=Path(wd))
+            tip = self._git("rev-parse", f"origin/{branch}", cwd=w)
+            already = subprocess.run(["git", "merge-base", "--is-ancestor", tip, "HEAD"], cwd=w,
+                                     env=self._env(w)).returncode == 0
+            if already:
+                # Merge feito antes (ex.: o Git deu certo e a gravação no hub, não): devolve o mesmo commit.
+                for line in self._git("log", "--merges", "--format=%H %P", "HEAD", cwd=w).splitlines():
+                    sha, *parents = line.split()
+                    if tip in parents:
+                        return sha
+                raise GitError(f"a branch {branch} já está na main, mas sem commit de merge do hub")
+            self._git("-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}",
+                      "merge", "--quiet", "--no-ff", "--no-commit", tip, cwd=w)
+            target = w / changelog_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(changelog_content)
+            self._git("add", changelog_path, cwd=w)
+            self._git("-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}",
+                      "commit", "--quiet", "-m", message, cwd=w)
+            self._git("push", "--quiet", "origin", "main", cwd=w)
+            return self._git("rev-parse", "HEAD", cwd=w)
+
     def read_file(self, ref: str, path: str) -> str:
         return self._git("--git-dir", str(self.repo), "show", f"{ref}:{path}", cwd=self.repo)

@@ -51,4 +51,5 @@ export const api = {
   decide: (migrationId: number, body: DecisionCreate) =>
     call<Decision>(`/migrations/${migrationId}/decisions`, { method: "POST", body: JSON.stringify(body) }),
   testNow: (migrationId: number) => call<CheckRun>(`/migrations/${migrationId}/check-runs`, { method: "POST" }),
+  merge: (requestId: number) => call<RequestDetail>(`/requests/${requestId}/merge`, { method: "POST" }),
 };

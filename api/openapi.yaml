@@ -280,6 +280,38 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  /requests/{request_id}/merge:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+    post:
+      tags: [requests]
+      operationId: mergeRequest
+      summary: Merge da requisição aprovada
+      description: |
+        Só DBA. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
+        na `main` com um commit de merge do hub e, no mesmo commit, atualiza `changelogs/changelog.yaml`
+        com os `include` de todas as versões em ordem. A requisição vai para `merged`. Um merge de cada
+        vez. Se o Git falha, nada é gravado no hub (502).
+      responses:
+        "200":
+          description: Requisição mergeada, com a versão na migration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: A requisição não está `approved`, ou o commit mais recente não tem aprovação do DBA.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "502":
+          description: Falha no Git. Nada foi gravado; dá para tentar de novo.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /migrations/{migration_id}:
     parameters:
       - $ref: "#/components/parameters/MigrationId"
@@ -413,6 +445,7 @@ paths:
                       items:
                         type: array
                         items: { $ref: "#/components/schemas/Version" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -941,7 +974,7 @@ components:
 
     Migration:
       type: object
-      required: [id, request_id, changeset_id, file_path, scope, commit_sha, is_latest_commit, version_number, created_at]
+      required: [id, request_id, changeset_id, file_path, scope, commit_sha, is_latest_commit, version_number, check_outdated, created_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         request_id: { type: integer, format: int64 }
@@ -972,6 +1005,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CheckRunStatus"
             - type: "null"
+        check_outdated:
+          type: boolean
+          description: |
+            O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
+            automático fica para depois; por enquanto o DBA usa o "testar agora".
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
     LintFinding:
