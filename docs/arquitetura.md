@@ -98,6 +98,8 @@ Os dois consultam a fila a cada 2 s (`HUB_WORKER_POLL_SECONDS`).
 
 Cada `check_run` passa por estes passos ([`backend/app/runner/run.py`](../backend/app/runner/run.py)). Quadro visual: [Fluxo do checker](https://claude.ai/artifact/KrxMG1Rgvtu2XZp1Ma9quW).
 
+![Fluxo do runner: fila, sete passos e resultado](img/runner.svg)
+
 | Passo | O que faz | Se falhar |
 | --- | --- | --- |
 | Preparar | Cria `run_<id>` copiando o banco modelo da baseline (`CREATE DATABASE ... TEMPLATE`). Aplica a `main` (migrations já mergeadas, na ordem do `version_number`) com o filtro `core` ou `core or client-x` e tira a foto do schema (S0). | `error`: problema do hub, sem decisão |
