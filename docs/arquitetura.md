@@ -96,11 +96,11 @@ Cada `check_run` passa por estes passos ([`backend/app/runner/run.py`](../backen
 | Dry-run | `liquibase update-sql`; guarda o SQL do changeset | `failed` |
 | Lint | Regras próprias sobre o SQL (tabela abaixo) | `failed` só com regra de nível erro |
 | Aplicar | `liquibase update` e foto S1; guarda o diff S0→S1 | `failed`; Desfazer e Reaplicar ficam `skipped` |
-| Desfazer | `liquibase rollback-count --count=1` e foto S2. S2 tem que ser igual a S0 (a ordem das colunas não conta). | `failed`, com o diff |
+| Desfazer | `liquibase rollback-count --count=1` e foto S2. S2 tem que ser igual a S0 (a ordem das colunas não conta). | `failed`, com o diff; Reaplicar fica `skipped` |
 | Reaplicar | `liquibase update` de novo | `failed` |
 | Fechar | Apaga `run_<id>` e grava tudo no `check_run` | — |
 
-Todos os passos rodam, mesmo que um falhe, para o solicitante ver todos os problemas de uma vez.
+Todos os passos rodam, mesmo que um falhe, para o solicitante ver todos os problemas de uma vez. A exceção são os passos que dependem do anterior: sem aplicar não há o que desfazer, e reaplicar sobre um schema que não voltou ao S0 só repetiria o erro do desfazer. Esses ficam `skipped`, com o motivo.
 
 | Regra de lint | Nível |
 | --- | --- |

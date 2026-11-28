@@ -101,7 +101,7 @@ def test_rollback_que_nao_desfaz_e_reprovado(hub, provider, cfg):
     req, run, _ = checked(hub, provider, cfg, mode="sql",
                           inp={"sql": "CREATE TABLE iam.extra (id int);", "rollback_sql": "SELECT 1;"})
     s = steps(run)
-    assert s["aplicar"] == "passed" and s["desfazer"] == "failed"
+    assert (s["aplicar"], s["desfazer"], s["reaplicar"]) == ("passed", "failed", "skipped")
     detail = next(x["detail"] for x in run["result"]["steps"] if x["name"] == "desfazer")
     assert "não voltou o schema" in detail and "iam.extra" in detail
     assert req["status"] == "rejected"

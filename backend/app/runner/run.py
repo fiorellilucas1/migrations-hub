@@ -236,8 +236,8 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
                     out.step("desfazer", FAILED, r.seconds, _last_error(r.output))
                 else:
                     s2 = schema.snapshot(**snap)
-                    reverted = True
                     if schema.canonical(s2) == schema.canonical(s0):
+                        reverted = True
                         out.step("desfazer", PASSED, r.seconds)
                     else:
                         out.step("desfazer", FAILED, r.seconds,
@@ -249,8 +249,8 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
             if reverted:
                 r = lb_step("reaplicar", master_pr, ["update"])
                 out.step("reaplicar", PASSED if r.ok else FAILED, r.seconds, None if r.ok else _last_error(r.output))
-            else:
-                out.step("reaplicar", SKIPPED, 0.0, "desfazer não rodou")
+            else:  # reaplicar sobre um schema que não voltou ao S0 só repetiria o erro do desfazer
+                out.step("reaplicar", SKIPPED, 0.0, "desfazer falhou" if applied else "aplicar falhou")
             return out
         finally:
             try:
