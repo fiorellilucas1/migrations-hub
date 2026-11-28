@@ -2,3 +2,6 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Bancos de destino locais (Backend: bancos de destino locais): tem senha, não vai para o Git
+targets.env

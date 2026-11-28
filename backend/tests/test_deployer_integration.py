@@ -338,3 +338,25 @@ def test_rollback_de_versao_irreversivel_avisa_no_log(hub, provider, cfg, tdb):
     [r] = run_all(hub, provider, cfg, queue_rollback(hub, tdb, v1))
     assert r["status"] == "succeeded", r["log"]                         # não bloqueia
     assert "recria a estrutura, mas não os dados" in r["log"]
+
+
+# --- bancos de destino locais: trava host:porta ------------------------------
+
+def test_banco_fora_de_HUB_TARGET_ALLOWED_nao_e_tocado(hub, provider, cfg, tdb, monkeypatch):
+    v1 = version(hub, provider, tdb, "CREATE TABLE iam.trava (id int);", "DROP TABLE iam.trava;")
+    [d1] = queue(hub, tdb, v1)
+    with monkeypatch.context() as m:                       # só durante o deploy (o teardown do tdb usa o target-db)
+        m.setenv("HUB_TARGET_ALLOWED", "host.docker.internal:5434")
+        assert deploy_one(hub, provider, cfg, only_deployment_id=d1)
+    r = dep(hub, d1)
+    assert r["status"] == "failed"
+    assert "não está em HUB_TARGET_ALLOWED" in r["log"] and "liquibase" not in r["log"].lower()
+    assert tdb["target"].password not in r["log"]
+    assert changelog_ids_or_none(tdb) is None
+
+
+def changelog_ids_or_none(tdb):
+    with target_conn(tdb["target"]) as c:
+        if c.execute("SELECT to_regclass('public.databasechangelog') AS t").fetchone()["t"] is None:
+            return None
+        return changelog_ids(tdb)

@@ -412,6 +412,35 @@ O primeiro check restaura o dump uma vez num banco modelo, o que leva cerca de 1
 
 Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, no lugar de `iam.member`.
 
+## 6.1 Bancos de destino locais
+
+Além dos bancos fictícios do `target-db`, dá para cadastrar um Postgres da sua máquina, ou de outro compose, como banco de destino. Depois disso, deploy e rollback funcionam nele como nos outros.
+
+1. Cadastre o banco no hub. O cliente vira o escopo (`client:<client>`), e o `connection_ref` fica `secret/<client>-<ambiente>`:
+
+   ```bash
+   scripts/add-target.sh poc dev
+   ```
+
+2. Copie o exemplo e preencha as variáveis que o script listou. O `targets.env` não vai para o Git:
+
+   ```bash
+   cp targets.env.example targets.env
+   ```
+
+   Para um banco publicado numa porta da sua máquina, use `HOST=host.docker.internal` e a porta do host. Por exemplo, o Postgres "liquibase" do `db-poc` está na 5434.
+3. Libere o `host:porta` em `HUB_TARGET_ALLOWED`, no mesmo arquivo, e mantenha o `target-db:5432` na lista. O deployer só conecta nos `host:porta` dessa lista. Um banco fora dela fica com o deploy `failed`, e o hub não chega a tocar nele.
+4. Recrie o deployer para ele ler o arquivo:
+
+   ```bash
+   docker compose up -d hub-deployer
+   ```
+
+Cuidados:
+- **A trava não sabe o que está atrás de uma porta liberada.** Não libere a porta de um túnel para banco real (`tsh proxy db` e parecidos).
+- **A migration só aplica se o banco tem o schema que ela espera.** Uma cópia do schema real funciona; num banco vazio, só passa o que cria do zero.
+- **No primeiro deploy num banco**, o Liquibase cria a `databasechangelog` e a `databasechangeloglock` nele.
+
 ## 7. Limpar
 
 | Comando | O que faz |
@@ -432,5 +461,7 @@ Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, 
 | Deploy parado em `queued` | O `hub-deployer` não está de pé, ou há outro deploy `running` no mesmo banco. Olhe o log do `hub-deployer`. |
 | Deploy `failed` com TIMEOUT | O `liquibase update` passou de `HUB_DEPLOY_TIMEOUT`. Se o banco ficou com a `databasechangeloglock` presa, confira que nada está rodando nele e libere com `liquibase release-locks`. |
 | `target-db` não sobe | Falta `HUB_TARGET_DB_PASSWORD` no `.env`. |
+| Deploy `failed` com "não está em HUB_TARGET_ALLOWED" | O `host:porta` do banco não está liberado no `targets.env`. Libere e rode `docker compose up -d hub-deployer`. |
+| Deploy `failed` com "secret ... incompleto" | Falta variável `HUB_TARGET_<REF>_*` no `targets.env`, ou o deployer não foi recriado depois de mudar o arquivo. |
 | `docker compose up` falha com porta ocupada | Troque `HUB_DB_PORT` ou `HUB_API_PORT` no `.env`. |
 | `/docs` mostra erros 422 | É a documentação gerada pelo FastAPI. A API responde 400, como está no contrato. |

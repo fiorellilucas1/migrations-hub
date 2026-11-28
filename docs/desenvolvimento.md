@@ -32,7 +32,8 @@ web/                        front (React + Vite + TypeScript)
   src/pages/                Requisições, Nova, Detalhe, Fila do DBA, Versões, Bancos, Detalhe do banco
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
-scripts/                    test.sh e as provas com o Liquibase
+scripts/                    test.sh, as provas com o Liquibase e add-target.sh (cadastra banco de destino)
+targets.env.example         modelo do targets.env (bancos de destino locais; o targets.env não vai para o Git)
 docs/                       esta documentação
 ```
 
@@ -58,6 +59,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
 | `HUB_TARGET_DB_PASSWORD` | Senha do Postgres dos bancos de destino fictícios (`target-db`) | — |
 | `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
+| `HUB_TARGET_ALLOWED` | No `targets.env`: os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432) | `target-db:5432` |
+| `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | No `targets.env` (ou no compose, para os bancos fictícios): a conexão do banco de destino de `connection_ref` `secret/<ref>` | — |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 
 ## Testes

@@ -131,6 +131,8 @@ services:
   # Aplica as versões nos bancos de destino (fila em hub.deployments). Mesma imagem do runner (Liquibase).
   # A conexão de cada banco vem de HUB_TARGET_<REF>_*, onde <REF> é o connection_ref sem "secret/"
   # (secret/clientea-dev -> HUB_TARGET_CLIENTEA_DEV_*). A senha nunca vai para o banco do hub nem para o log.
+  # Bancos locais a mais (na máquina ou em outro compose): targets.env, fora do Git (ver targets.env.example),
+  # alcançados por host.docker.internal. O deployer só conecta nos host:porta de HUB_TARGET_ALLOWED.
   hub-deployer:
     build:
       context: backend
@@ -141,6 +143,11 @@ services:
         condition: service_completed_successfully
       target-db:
         condition: service_healthy
+    env_file:
+      - path: targets.env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
