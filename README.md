@@ -39,7 +39,7 @@ scripts/test.sh
 
 | Documento | Conteúdo |
 | --- | --- |
-| [Arquitetura](docs/arquitetura.md) | Serviços, ciclo de vida da requisição, filas, geração, Git, fluxo do checker, banco, segurança e o que ainda não existe |
+| [Arquitetura (resumo)](docs/arquitetura.md) | Componentes, ciclo da requisição, fluxo do runner e onde está cada parte no código. A documentação completa da arquitetura é a página do Notion "Hub de migrations: arquitetura" |
 | [API](docs/api.md) | Autenticação, papéis, erros e cada rota implementada, com exemplos |
 | [Uso e testes manuais](docs/uso.md) | Subir, entrar como dev e como DBA, cenários passo a passo, onde olhar e problemas comuns |
 | [Desenvolvimento](docs/desenvolvimento.md) | Estrutura do código, variáveis de ambiente, testes, mudar o schema, a API ou o lint |
