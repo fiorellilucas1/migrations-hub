@@ -116,11 +116,9 @@ def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection 
     if conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s AND status IN ('queued', 'running')",
                     (migration_id,)).fetchone():
         raise HTTPException(409, "Já existe um check na fila ou rodando para este commit.")
-    run = conn.execute(
-        """INSERT INTO check_runs (migration_id) VALUES (%s)
-           RETURNING id, migration_id, status, result, log, created_at, started_at, finished_at""",
-        (migration_id,)).fetchone()
+    run_id = conn.execute("INSERT INTO check_runs (migration_id, requested_by) VALUES (%s, %s) RETURNING id",
+                          (migration_id, user["id"])).fetchone()["id"]
     if m["is_latest_commit"] and not views.has_dba_decision(conn, migration_id):
         conn.execute("""UPDATE requests SET status = 'checking', updated_at = now()
                         WHERE id = %s AND status IN ('awaiting_dba', 'rejected', 'checking')""", (m["request_id"],))
-    return run
+    return views.check_run(conn, run_id)

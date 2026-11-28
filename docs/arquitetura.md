@@ -128,7 +128,7 @@ Schema `hub`, criado pelos changesets de [`db/changelog/changes/`](../db/changel
 | `target_databases` | Bancos de destino (cliente × ambiente, onda). Guarda só o nome do secret da conexão. |
 | `requests` | Requisições: modo, escopo, entrada, status, `generation_error`, `branch` e `publish_error`. |
 | `migrations` | Uma linha por commit do PR: changeset, arquivo, `commit_sha` e `version_number` (nulo até o merge). |
-| `check_runs` | Execuções do runner, que também são a fila. `result` guarda passos, SQL, avisos e diff. |
+| `check_runs` | Execuções do runner, que também são a fila. `result` guarda passos, SQL, avisos e diff. `requested_by` é o DBA que disparou pelo "testar agora", ou nulo quando o check veio do fluxo automático. |
 | `decisions` | Aprovações e reprovações (`origin` = `automatic` ou `dba`), sempre com motivo. Só aceita insert. |
 | `deployments` | Aplicar ou desfazer banco a banco (usada pelo Backend 4). |
 

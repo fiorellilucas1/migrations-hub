@@ -10,10 +10,26 @@ MIGRATION_COLUMNS = """m.id, m.request_id, m.changeset_id, m.file_path, m.scope,
     m.id = (SELECT max(id) FROM migrations l WHERE l.request_id = m.request_id) AS is_latest_commit"""
 
 
+CHECK_RUN_SELECT = """SELECT c.id, c.migration_id, c.status, c.result, c.log, c.created_at, c.started_at,
+                              c.finished_at, u.id AS user_id, u.github_login AS user_login, u.name AS user_name
+                       FROM check_runs c LEFT JOIN users u ON u.id = c.requested_by"""
+
+
+def check_run_out(c: dict[str, Any]) -> dict[str, Any]:
+    """`requested_by`: quem disparou pelo "testar agora"; nulo quando foi o fluxo automático."""
+    user_id, login, name = c.pop("user_id"), c.pop("user_login"), c.pop("user_name")
+    c["requested_by"] = {"id": user_id, "github_login": login, "name": name} if user_id else None
+    return c
+
+
 def check_runs(conn: Connection, migration_id: int) -> list[dict[str, Any]]:
-    return conn.execute(
-        """SELECT id, migration_id, status, result, log, created_at, started_at, finished_at
-           FROM check_runs WHERE migration_id = %s ORDER BY id DESC""", (migration_id,)).fetchall()
+    rows = conn.execute(CHECK_RUN_SELECT + " WHERE c.migration_id = %s ORDER BY c.id DESC",
+                        (migration_id,)).fetchall()
+    return [check_run_out(c) for c in rows]
+
+
+def check_run(conn: Connection, run_id: int) -> dict[str, Any]:
+    return check_run_out(conn.execute(CHECK_RUN_SELECT + " WHERE c.id = %s", (run_id,)).fetchone())
 
 
 def decisions(conn: Connection, migration_id: int) -> list[dict[str, Any]]:

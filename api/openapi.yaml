@@ -943,11 +943,16 @@ components:
 
     CheckRun:
       type: object
-      required: [id, migration_id, status, created_at]
+      required: [id, migration_id, status, requested_by, created_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         migration_id: { type: integer, format: int64 }
         status: { $ref: "#/components/schemas/CheckRunStatus" }
+        requested_by:
+          description: Quem disparou o check pelo "testar agora". `null` quando foi o fluxo automático.
+          oneOf:
+            - $ref: "#/components/schemas/UserSummary"
+            - type: "null"
         result:
           type: [object, "null"]
           description: |

@@ -17,3 +17,6 @@ databaseChangeLog:
   - include:
       file: changes/0005_requests_branch.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0006_check_runs_requested_by.sql
+      relativeToChangelogFile: true

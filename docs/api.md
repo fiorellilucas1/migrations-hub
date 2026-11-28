@@ -211,7 +211,7 @@ Cada item vem assim:
 
 O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre, do zero.
 
-- **202:** devolve o check em `queued`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `checking`, e o resultado do check novo passa a valer para ela.
+- **202:** devolve o check em `queued`, com `requested_by` = o DBA que chamou. Nos checks automáticos, `requested_by` é `null`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `checking`, e o resultado do check novo passa a valer para ela.
 - **409:** já existe um check em `queued` ou `running` para esse commit.
 
 ---
