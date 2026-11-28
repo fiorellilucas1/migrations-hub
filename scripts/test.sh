@@ -3,7 +3,8 @@
 #   1. pytest: geração, sessão, schema do banco, API (conferida contra o contrato), com cobertura
 #   2. changelog do hub: aplica do zero, desfaz, reaplica e recusa edição
 #   3. arquivos gerados rodando no Liquibase
-#   4. lint do contrato (Redocly); pule com SKIP_LINT=1
+#   4. front: tipos do contrato em dia, tsc e Vitest
+#   5. lint do contrato (Redocly); pule com SKIP_LINT=1
 # Todas as etapas rodam, mesmo se uma falhar; o resumo no fim diz quais passaram.
 # Só usa Docker local e dados fictícios.
 set -uo pipefail
@@ -73,6 +74,20 @@ SQL
 run "worker e runner no compose (requisição de ponta a ponta até awaiting_dba)" worker_e2e
 run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" --env-file "$env_file"
 run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" --env-file "$env_file"
+front() {
+  # tsc + Vitest num container Node (não precisa de Node na máquina). Confere também se os tipos
+  # gerados do contrato (web/src/api-types.ts) estão em dia com api/openapi.yaml.
+  docker run --rm -v "$PWD:/repo" -w /repo/web -u "$(id -u):$(id -g)" -e npm_config_cache=/tmp/.npm \
+    -e NPM_CONFIG_UPDATE_NOTIFIER=false node:22-alpine sh -c '
+      set -e
+      [ -d node_modules ] || npm ci --no-audit --no-fund
+      npx openapi-typescript ../api/openapi.yaml -o /tmp/api-types.ts >/dev/null
+      if ! cmp -s /tmp/api-types.ts src/api-types.ts; then
+        echo "web/src/api-types.ts desatualizado: rode npm run types em web/"; exit 1
+      fi
+      npm run check'
+}
+run "front (tipos do contrato, tsc e Vitest)" front
 if [ "${SKIP_LINT:-0}" = "1" ]; then
   results+=("PULADO  lint do contrato (SKIP_LINT=1)")
 else

@@ -1,0 +1,39 @@
+import type { components } from "./api-types";
+
+type S = components["schemas"];
+
+export type User = S["User"];
+export type UserSummary = S["UserSummary"];
+export type Request = S["Request"];
+export type RequestStatus = S["RequestStatus"];
+export type RequestCreate = S["RequestCreate"];
+export type RequestUpdate = S["RequestUpdate"];
+export type RequestDetail = S["RequestDetail"];
+export type MigrationWithRuns = RequestDetail["migrations"][number];
+export type Migration = S["Migration"];
+export type CheckRun = S["CheckRun"];
+export type Decision = S["Decision"];
+export type DecisionCreate = S["DecisionCreate"];
+export type LintFinding = S["LintFinding"];
+export type ReviewQueueItem = S["ReviewQueueItem"];
+export type ColumnDef = S["ColumnDef"];
+export type CreateTableOp = S["CreateTableOp"];
+export type AddColumnOp = S["AddColumnOp"];
+export type GuidedInput = S["GuidedInput"];
+export type SqlInput = S["SqlInput"];
+export type Problem = S["Problem"];
+
+export type DevUser = { github_id: number; github_login: string; name?: string | null; role: "dev" | "dba"; can_approve: boolean };
+
+/** `CheckRun.result` vem como objeto livre no contrato; este é o formato que o runner grava. */
+export type CheckStep = { name: string; status: "passed" | "failed" | "skipped"; seconds: number; detail: string | null };
+export type CheckResult = {
+  steps?: CheckStep[];
+  generated_sql?: string | null;
+  lint?: LintFinding[];
+  warnings?: LintFinding[];
+  schema_diff?: string | null;
+  error?: string | null;
+};
+
+export type Page<T> = { items: T[]; next_cursor?: string | null };

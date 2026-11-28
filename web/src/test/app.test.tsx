@@ -1,0 +1,143 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request } from "./fakeApi";
+import { renderAt } from "./render";
+
+const base = (me: unknown) => [
+  { path: "/me", body: me, status: me ? 200 : 401 },
+  { path: "/auth/dev-users", body: DEV_USERS },
+];
+
+describe("sessão e troca de usuário", () => {
+  it("sem sessão pede para escolher um usuário", async () => {
+    fakeApi(base(null));
+    renderAt("/");
+    expect(await screen.findByRole("heading", { name: "Entrar" })).toBeInTheDocument();
+    const select = await screen.findByRole("combobox", { name: "Trocar de usuário" });
+    expect(within(select).getByText(/dba-bia/)).toBeInTheDocument();
+  });
+
+  it("o menu do DBA só aparece para DBA", async () => {
+    fakeApi([...base(ANA), { path: /^\/requests/, body: { items: [] } }]);
+    renderAt("/");
+    await screen.findByRole("heading", { name: "Requisições" });
+    expect(screen.queryByRole("link", { name: "Fila do DBA" })).not.toBeInTheDocument();
+  });
+});
+
+describe("lista de requisições", () => {
+  it("mostra as requisições e filtra por status e minhas", async () => {
+    const calls = fakeApi([...base(ANA), { path: /^\/requests/, body: { items: [request()], next_cursor: null } }]);
+    renderAt("/");
+    expect(await screen.findByRole("link", { name: "Adicionar email em member" })).toHaveAttribute("href", "/requests/7");
+    expect(within(screen.getByRole("table")).getByText("aguardando DBA")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filtrar por status" }), "approved");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Só as minhas" }));
+    await waitFor(() => expect(calls.at(-1)?.path).toBe("/requests?status=approved&mine=true&limit=20"));
+  });
+});
+
+describe("nova requisição", () => {
+  it("envia o modo guiado e vai para o detalhe", async () => {
+    const calls = fakeApi([...base(ANA),
+      { method: "POST", path: "/requests", status: 201, body: detail({ status: "generating" }) },
+      { path: "/requests/7", body: detail({ status: "generating" }) }]);
+    renderAt("/requests/new");
+    await userEvent.type(await screen.findByLabelText("Título"), "Adicionar email");
+    await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "iam.member");
+    await userEvent.type(screen.getByLabelText("Nome da coluna"), "email");
+    await userEvent.type(screen.getByLabelText("Tipo da coluna"), "varchar(255)");
+    await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
+    await screen.findByRole("heading", { name: /#7/ });
+    const post = calls.find((c) => c.method === "POST")!;
+    expect(post.body).toEqual({
+      title: "Adicionar email", scope: "core", mode: "guided",
+      input: { operations: [{ type: "add_column", table: "iam.member",
+        column: { name: "email", data_type: "varchar(255)", nullable: true, default: null, primary_key: false } }] },
+    });
+  });
+
+  it("modo SQL e erro da API aparecem no formulário", async () => {
+    fakeApi([...base(ANA), { method: "POST", path: "/requests", status: 400,
+      body: { title: "Requisição inválida", status: 400, detail: "Campo faltando ou inválido.",
+        errors: [{ field: "title", message: "O título precisa ter letras ou números." }] } }]);
+    renderAt("/requests/new");
+    await userEvent.click(await screen.findByRole("radio", { name: "SQL" }));
+    await userEvent.type(screen.getByLabelText("Título"), ".");
+    await userEvent.type(screen.getByRole("textbox", { name: "SQL" }), "CREATE TABLE public.t (id int);");
+    await userEvent.type(screen.getByLabelText(/Rollback/), "DROP TABLE public.t;");
+    await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("title: O título precisa ter letras ou números.");
+  });
+});
+
+describe("detalhe da requisição", () => {
+  it("mostra arquivo, passos do check e quem disparou", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({
+      migrations: [{ ...detail().migrations[0], check_runs: [checkRun({ id: 9, requested_by: { id: 2, github_login: "dba-bia" } }), checkRun()] }],
+    }) }]);
+    renderAt("/requests/7");
+    expect(await screen.findByText("changelogs/core/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
+    expect(screen.getByText(/testar agora por dba-bia/)).toBeInTheDocument();
+    expect(screen.getByText(/automático/)).toBeInTheDocument();
+    expect(screen.getAllByText("preparar").length).toBeGreaterThan(0);
+  });
+
+  it("quem pediu corrige com PATCH; outra pessoa não vê o botão", async () => {
+    const calls = fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "rejected" }) },
+      { method: "PATCH", path: "/requests/7", body: detail({ status: "generating" }) }]);
+    renderAt("/requests/7");
+    await userEvent.click(await screen.findByRole("button", { name: "Corrigir" }));
+    const title = screen.getByLabelText("Título");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Adicionar email (corrigido)");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "core" });
+  });
+
+  it("DBA vê decisão e testar agora; motivo é obrigatório", async () => {
+    const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail() },
+      { method: "POST", path: "/migrations/5/check-runs", status: 202, body: checkRun({ status: "queued" }) },
+      { method: "POST", path: "/migrations/5/decisions", status: 201, body: {} }]);
+    renderAt("/requests/7");
+    const approve = await screen.findByRole("button", { name: "Aprovar" });
+    expect(approve).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Corrigir" })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Motivo da decisão"), "Revisado, ok");
+    await userEvent.click(approve);
+    await waitFor(() => expect(calls.find((c) => c.path === "/migrations/5/decisions")?.body)
+      .toEqual({ decision: "approved", reason: "Revisado, ok", acknowledge_irreversible: false }));
+    await userEvent.click(screen.getByRole("button", { name: "Testar agora" }));
+    expect(await screen.findByText("Check colocado na fila.")).toBeInTheDocument();
+  });
+
+  it("consulta de novo enquanto está em checks", async () => {
+    const calls = fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "checking" }) }]);
+    renderAt("/requests/7");
+    await screen.findByText(/Atualizando sozinho/);
+    await waitFor(() => expect(calls.filter((c) => c.path === "/requests/7").length).toBeGreaterThan(1), { timeout: 3000 });
+  });
+});
+
+describe("fila do DBA", () => {
+  it("irreversível exige confirmação antes de aprovar", async () => {
+    const warning = { rule: "irreversible", level: "warning" as const, message: "apaga dados", statement: "ALTER TABLE iam.member DROP COLUMN name" };
+    const mig = { ...detail().migrations[0], warnings: [warning] };
+    const calls = fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: mig }] } },
+      { method: "POST", path: "/migrations/5/decisions", status: 201, body: {} }]);
+    renderAt("/review");
+    expect(await screen.findByText("apaga dados")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Motivo da decisão"), "ok");
+    await userEvent.click(screen.getByRole("checkbox", { name: /operação irreversível/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ acknowledge_irreversible: true }));
+  });
+
+  it("dev não vê a fila", async () => {
+    fakeApi(base(ANA));
+    renderAt("/review");
+    expect(await screen.findByText(/só para DBA/)).toBeInTheDocument();
+  });
+});

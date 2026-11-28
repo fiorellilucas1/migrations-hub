@@ -1,0 +1,54 @@
+import type {
+  CheckRun, Decision, DecisionCreate, DevUser, Page, Problem, Request, RequestCreate, RequestDetail,
+  RequestUpdate, ReviewQueueItem, User,
+} from "./types";
+
+export const API = "/api/v1";
+
+/** Erro da API no formato problem+json, com a mensagem pronta para mostrar. */
+export class ApiError extends Error {
+  constructor(public status: number, public problem: Problem | null) {
+    const fields = problem?.errors?.map((e) => (e.field ? `${e.field}: ${e.message}` : e.message)).join("; ");
+    super([problem?.detail ?? problem?.title ?? `Erro ${status}`, fields].filter(Boolean).join(" — "));
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(API + path, {
+    credentials: "same-origin",
+    ...init,
+    headers: init.body ? { "content-type": "application/json", ...init.headers } : init.headers,
+  });
+  if (!res.ok) {
+    let problem: Problem | null = null;
+    try { problem = await res.json(); } catch { /* corpo vazio */ }
+    throw new ApiError(res.status, problem);
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "" && v !== false) p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};
+
+export const api = {
+  me: () => call<User>("/me"),
+  devUsers: () => call<{ items: DevUser[] }>("/auth/dev-users"),
+  loginUrl: (githubId: number) => `${API}/auth/github/login?github_id=${githubId}`,
+  logout: () => call<void>("/auth/logout", { method: "POST" }),
+
+  listRequests: (f: { status?: string; mine?: boolean; cursor?: string | null; limit?: number }) =>
+    call<Page<Request>>(`/requests${qs({ ...f, limit: f.limit ?? 20 })}`),
+  getRequest: (id: number) => call<RequestDetail>(`/requests/${id}`),
+  createRequest: (body: RequestCreate) => call<RequestDetail>("/requests", { method: "POST", body: JSON.stringify(body) }),
+  updateRequest: (id: number, body: RequestUpdate) =>
+    call<RequestDetail>(`/requests/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+
+  reviewQueue: (cursor?: string | null) => call<Page<ReviewQueueItem>>(`/review-queue${qs({ cursor, limit: 50 })}`),
+  decide: (migrationId: number, body: DecisionCreate) =>
+    call<Decision>(`/migrations/${migrationId}/decisions`, { method: "POST", body: JSON.stringify(body) }),
+  testNow: (migrationId: number) => call<CheckRun>(`/migrations/${migrationId}/check-runs`, { method: "POST" }),
+};

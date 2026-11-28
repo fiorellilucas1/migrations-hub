@@ -3,6 +3,7 @@
 Rodar dentro do container da API (as variáveis HUB_* vêm do compose):
     scripts/test.sh   (na raiz do repositório)
 """
+from dataclasses import replace
 import os
 import threading
 import time
@@ -258,3 +259,25 @@ def test_titulo_sem_letras_ou_numeros_400(client):
     ok = new_request(c, title="Índice")              # acento conta como letra
     assert ok.status_code == 201
     assert c.patch(f"{API}/requests/{ok.json()['id']}", json={"title": "..."}).status_code == 400
+
+
+def test_login_dev_com_github_id(client):
+    r = client.get(f"{API}/auth/github/login?github_id=1002", follow_redirects=False)
+    assert r.status_code == 302
+    assert client.get(f"{API}/me").json()["github_login"] == "dba-bia"
+    assert client.get(f"{API}/auth/github/login?github_id=999999", follow_redirects=False).status_code == 403
+
+
+def test_dev_users(client):
+    users = client.get(f"{API}/auth/dev-users").json()["items"]
+    assert {"dev-ana", "dba-bia"} <= {u["github_login"] for u in users}
+
+
+def test_fora_do_modo_dev_nao_tem_login_por_github_id(client):
+    s = client.app.state.settings
+    client.app.state.settings = replace(s, auth_mode="github")
+    try:
+        assert client.get(f"{API}/auth/github/login?github_id=1002", follow_redirects=False).status_code == 501
+        assert client.get(f"{API}/auth/dev-users").status_code == 404
+    finally:
+        client.app.state.settings = s

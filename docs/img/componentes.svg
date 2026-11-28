@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" width="1100" height="760" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Componentes do migrations-hub</title>
-  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador ou curl acessa o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de baseline é montado só leitura no hub-runner.</desc>
+  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de baseline é montado só leitura no hub-runner.</desc>
   <style>
     .bg { fill: #ffffff; }
     .host { fill: #fafbfc; stroke: #8b93a1; stroke-width: 1.5; }
@@ -55,10 +55,12 @@
   <rect class="bg" x="0" y="0" width="1100" height="760" rx="12"/>
 
   <!-- fora da máquina -->
-  <rect class="ext" x="300" y="22" width="200" height="50" rx="25"/>
-  <text class="title" x="400" y="52" text-anchor="middle" font-size="14">Navegador / curl</text>
-  <rect class="ext" x="610" y="22" width="180" height="50" rx="25"/>
-  <text class="title" x="700" y="52" text-anchor="middle" font-size="14">psql (opcional)</text>
+  <rect class="ext" x="330" y="22" width="140" height="50" rx="25"/>
+  <text class="title" x="400" y="52" text-anchor="middle" font-size="14">curl / Swagger</text>
+  <rect class="ext" x="530" y="22" width="180" height="50" rx="25"/>
+  <text class="title" x="620" y="52" text-anchor="middle" font-size="14">Navegador</text>
+  <rect class="ext" x="730" y="22" width="160" height="50" rx="25"/>
+  <text class="title" x="810" y="52" text-anchor="middle" font-size="14">psql (opcional)</text>
 
   <!-- máquina local -->
   <rect class="host" x="20" y="104" width="1060" height="640" rx="14"/>
@@ -83,6 +85,10 @@
   <rect class="svc" x="300" y="470" width="200" height="70" rx="10"/>
   <text class="title mono" x="400" y="500" text-anchor="middle">hub-runner</text>
   <text class="sub" x="400" y="520" text-anchor="middle">checks · nas duas redes</text>
+
+  <rect class="svc" x="540" y="182" width="160" height="70" rx="10"/>
+  <text class="title mono" x="620" y="212" text-anchor="middle">hub-web</text>
+  <text class="sub" x="620" y="232" text-anchor="middle">front · React no nginx</text>
 
   <rect class="job" x="860" y="296" width="180" height="70" rx="10"/>
   <text class="title mono" x="950" y="326" text-anchor="middle">hub-migrate</text>
@@ -122,13 +128,19 @@
 
   <!-- conexões de rede -->
   <line class="conn" x1="400" y1="72" x2="400" y2="180" marker-end="url(#a)"/>
-  <text class="lbl mono" x="410" y="96">127.0.0.1:8000</text>
+  <text class="lbl mono" x="408" y="96">127.0.0.1:8000</text>
 
-  <line class="conn" x1="700" y1="72" x2="700" y2="268" marker-end="url(#a)"/>
-  <text class="lbl mono" x="710" y="96">127.0.0.1:HUB_DB_PORT</text>
+  <line class="conn" x1="620" y1="72" x2="620" y2="180" marker-end="url(#a)"/>
+  <text class="lbl mono" x="628" y="96">127.0.0.1:8080</text>
 
-  <line class="conn" x1="500" y1="226" x2="612" y2="288" marker-end="url(#a)"/>
-  <text class="lbl" x="560" y="244" text-anchor="middle">SQL</text>
+  <line class="conn" x1="790" y1="72" x2="790" y2="274" marker-end="url(#a)"/>
+  <text class="lbl mono" x="798" y="96">127.0.0.1:HUB_DB_PORT</text>
+
+  <line class="conn" x1="540" y1="217" x2="502" y2="217" marker-end="url(#a)"/>
+  <text class="lbl mono" x="521" y="208" text-anchor="middle">/api</text>
+
+  <line class="conn" x1="500" y1="242" x2="612" y2="292" marker-end="url(#a)"/>
+  <text class="lbl" x="548" y="282" text-anchor="middle">SQL</text>
 
   <line class="conn" x1="500" y1="327" x2="598" y2="327" marker-end="url(#a)"/>
   <text class="lbl" x="549" y="318" text-anchor="middle">SQL</text>

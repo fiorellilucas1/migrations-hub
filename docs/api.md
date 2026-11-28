@@ -12,7 +12,8 @@ A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse co
 
 | Rota | O que faz |
 | --- | --- |
-| `GET /auth/github/login` | Em `HUB_AUTH_MODE=dev`, entra direto como o usuário de `HUB_DEV_USER_GITHUB_ID`, grava o cookie e redireciona para `HUB_FRONT_URL` (padrão `/`, que dá 404 porque ainda não há front: o login funcionou mesmo assim). Fora do modo dev, responde 501. |
+| `GET /auth/github/login` | Em `HUB_AUTH_MODE=dev`, entra direto como o usuário de `?github_id=` (ou, sem ele, de `HUB_DEV_USER_GITHUB_ID`), grava o cookie e redireciona para `HUB_FRONT_URL` (padrão `/`, a raiz do front). Fora do modo dev, responde 501. |
+| `GET /auth/dev-users` | Só em `HUB_AUTH_MODE=dev`: os usuários ativos, para o seletor do front. Fora do modo dev, 404. |
 | `GET /auth/github/callback` | Responde 501 até o GitHub App existir. |
 | `POST /auth/logout` | Apaga o cookie. Responde 204. |
 

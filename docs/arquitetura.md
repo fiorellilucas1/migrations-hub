@@ -12,6 +12,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | --- | --- | --- |
 | `hub-db` | Banco do próprio hub (schema `hub`). Escuta só em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) com `liquibase update` e termina. Os outros serviços só sobem depois dele. | `db/liquibase/Dockerfile` (Liquibase 5.0.4 + driver do Postgres) |
+| `hub-web` | Front (React). O nginx serve o build e repassa `/api` para a `hub-api`, então front e API ficam no mesmo endereço. Escuta só em `127.0.0.1:${HUB_WEB_PORT}`. | `web/Dockerfile` |
 | `hub-api` | API HTTP usada pelo front e por quem testa. Escuta só em `127.0.0.1:${HUB_API_PORT}`. | `backend/Dockerfile` |
 | `hub-worker` | Publica no Git as requisições geradas: branch, commit e PR. | `backend/Dockerfile` |
 | `hub-runner` | Roda os checks de cada commit (dry-run, lint, aplicar, desfazer, reaplicar). | `backend/runner.Dockerfile` (Liquibase + Python + cliente do Postgres) |
@@ -155,5 +156,5 @@ Também fazem parte do schema:
 - **Merge e versões:** merge com `version_number`, deploy e rollback de bancos de destino (Backend 4b, 4c e 4d). As rotas `/versions`, `/target-databases`, `/deployments` e `/webhooks/github` estão no contrato, mas não foram implementadas.
 - **Avisos no Discord** (Backend 5).
 - **Login com o GitHub App de verdade:** hoje é só o modo dev. Também falta o provider Git do GitHub.
-- **Front:** por enquanto, use `/docs` (Swagger) ou `curl`.
+- **Telas de versões e deploy** no front (Front 2).
 - **Usuário de banco com o papel `hub_app` para a API, o worker e o runner:** hoje eles conectam como dono do banco.

@@ -6,7 +6,7 @@ Este guia sobe o hub na sua máquina e passa pelos fluxos que já existem. Tudo 
 
 - Docker com o Compose v2 (`docker compose version`).
 - `curl`, `openssl` e `python3`. O Python serve só para ler os JSONs nos exemplos.
-- As portas `5440` (banco do hub) e `8000` (API) livres. Dá para trocar no `.env`.
+- As portas `5440` (banco do hub), `8000` (API) e `8080` (front) livres. Dá para trocar no `.env`.
 
 ## 2. Subir
 
@@ -32,7 +32,7 @@ Confira os serviços:
 docker compose ps
 ```
 
-O `hub-migrate` deve aparecer como `exited (0)`, porque ele só aplica as migrations do hub e termina. Os outros cinco devem estar `running`: `hub-db`, `hub-api`, `hub-worker`, `check-db` e `hub-runner`.
+O `hub-migrate` deve aparecer como `exited (0)`, porque ele só aplica as migrations do hub e termina. Os outros seis devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-worker`, `check-db` e `hub-runner`.
 
 Por fim, carregue os dados fictícios (usuários e bancos de destino):
 
@@ -51,10 +51,15 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 ## 3. Entrar
 
-### Pelo navegador
+### Pelo front (navegador)
 
-1. Abra `http://localhost:8000/api/v1/auth/github/login`. A página vai mostrar um 404, porque ainda não há front, mas o login funcionou.
-2. Abra `http://localhost:8000/docs` e use as rotas `/api/v1/...` pelo Swagger.
+1. Abra `http://127.0.0.1:8080` (serviço `hub-web`).
+2. No topo, escolha o usuário: `dev-ana` (dev) ou `dba-bia` (DBA que aprova). A troca é na hora, sem mexer no `.env`.
+3. **Requisições** lista tudo, com filtro por status e "só as minhas". **Nova** cria uma requisição no modo guiado ou SQL.
+4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks. Mostra o arquivo gerado, os commits, cada passo do check, o SQL, os avisos, o diff e as decisões. Quem pediu vê **Corrigir**; o DBA vê **Testar agora** e, quando a requisição está aguardando, o formulário de decisão.
+5. **Fila do DBA** (só para DBA) mostra o que está pronto para revisar, com aprovar ou reprovar. Se houver operação irreversível, a aprovação pede a confirmação.
+
+O Swagger continua em `http://localhost:8000/docs`.
 
 ### Pelo terminal (`curl`)
 
@@ -78,7 +83,13 @@ curl -s -b ana.txt "$API/me" | json
 
 ### Como entrar como DBA
 
-O modo dev entra sempre com o usuário de `HUB_DEV_USER_GITHUB_ID`. Para ter também uma sessão de DBA:
+No `curl`, o jeito mais simples é passar o usuário no login (só funciona em `HUB_AUTH_MODE=dev`):
+
+```bash
+curl -s -c bia.txt -o /dev/null "$API/auth/github/login?github_id=1002"
+```
+
+Sem o `github_id`, o modo dev entra com o usuário de `HUB_DEV_USER_GITHUB_ID`. Também dá para trocar por ele:
 1. troque a variável para o DBA;
 2. recrie a API;
 3. faça login de novo, guardando outro cookie.

@@ -27,7 +27,7 @@ docker compose up -d --build
 docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < db/seed/dev_seed.sql
 ```
 
-Para entrar, abra `http://localhost:8000/api/v1/auth/github/login`. O login cai num 404, porque ainda não há front, mas a sessão já foi criada. Depois use `http://localhost:8000/docs`, ou siga o [guia de uso](docs/uso.md).
+Abra o front em `http://127.0.0.1:8080` e escolha o usuário no topo (`dev-ana` ou `dba-bia`). A API e o Swagger ficam em `http://localhost:8000/docs`. O passo a passo está no [guia de uso](docs/uso.md).
 
 Para rodar todos os testes numa stack descartável:
 

@@ -65,20 +65,32 @@ def _set_cookie(response: Response, request: Request, value: str) -> None:
 
 
 @router.get("/github/login")
-def start_login(request: Request, conn: Connection = Depends(get_conn)):
+def start_login(request: Request, github_id: int | None = None, conn: Connection = Depends(get_conn)):
+    """Modo dev: entra como `github_id` (se veio na URL) ou como `HUB_DEV_USER_GITHUB_ID`."""
     s = request.app.state.settings
     if s.auth_mode != "dev":
         raise HTTPException(501, "Login com GitHub ainda não implementado; use HUB_AUTH_MODE=dev.")
-    if s.dev_user_github_id is None:
+    github_id = github_id if github_id is not None else s.dev_user_github_id
+    if github_id is None:
         raise HTTPException(500, "HUB_DEV_USER_GITHUB_ID não configurado.")
     user = conn.execute(
-        "SELECT id, is_active FROM users WHERE github_id = %s", (s.dev_user_github_id,)
+        "SELECT id, is_active FROM users WHERE github_id = %s", (github_id,)
     ).fetchone()
     if user is None or not user["is_active"]:
         raise HTTPException(403, "Usuário de dev não cadastrado ou inativo. Rode o seed de dev.")
     response = RedirectResponse(s.front_url, status_code=302)
     _set_cookie(response, request, make_session(s.session_secret, user["id"], s.session_hours))
     return response
+
+
+@router.get("/dev-users")
+def dev_users(request: Request, conn: Connection = Depends(get_conn)):
+    """Modo dev: usuários ativos, para o seletor de usuário do front. Fora do modo dev, 404."""
+    if request.app.state.settings.auth_mode != "dev":
+        raise HTTPException(404, "Só existe em HUB_AUTH_MODE=dev.")
+    rows = conn.execute("""SELECT github_id, github_login, name, role, can_approve FROM users
+                           WHERE is_active ORDER BY github_id""").fetchall()
+    return {"items": rows}
 
 
 @router.get("/github/callback")

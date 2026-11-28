@@ -50,6 +50,13 @@ services:
     ports:
       - "127.0.0.1:${HUB_API_PORT:-8000}:8000"
 
+  # Front (build do Vite no nginx). Repassa /api para a hub-api, no mesmo endereço.
+  hub-web:
+    build: web
+    depends_on: [hub-api]
+    ports:
+      - "127.0.0.1:${HUB_WEB_PORT:-8080}:80"
+
   hub-worker:
     build: backend
     command: ["python", "-m", "app.worker"]

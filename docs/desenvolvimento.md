@@ -24,6 +24,12 @@ db/
   changelog/                migrations do próprio hub (Liquibase)
   liquibase/Dockerfile      imagem do hub-migrate
   seed/                     dados fictícios de dev e a baseline fictícia dos checks
+web/                        front (React + Vite + TypeScript)
+  src/api-types.ts          tipos gerados do contrato (npm run types); o test.sh confere se estão em dia
+  src/api.ts                chamadas à API, erros problem+json viram mensagem
+  src/pages/                Requisições, Nova, Detalhe, Fila do DBA
+  src/test/                 Vitest + Testing Library, com a API simulada
+  Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
 scripts/                    test.sh e as provas com o Liquibase
 docs/                       esta documentação
 ```
@@ -37,6 +43,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_DB_NAME`, `HUB_DB_USER`, `HUB_DB_PASSWORD` | Banco do hub | `hub`, `hub_owner`, — |
 | `HUB_DB_PORT` | Porta do banco do hub em `127.0.0.1` | `5440` |
 | `HUB_API_PORT` | Porta da API em `127.0.0.1` | `8000` |
+| `HUB_WEB_PORT` | Porta do front (`hub-web`) em `127.0.0.1` | `8080` |
 | `HUB_SESSION_SECRET` | Segredo que assina o cookie (pelo menos 32 caracteres) | — |
 | `HUB_AUTH_MODE` | `dev` (login sem GitHub). O modo GitHub ainda não existe. | `dev` |
 | `HUB_DEV_USER_GITHUB_ID` | Usuário do login no modo dev | `1001` |
@@ -104,3 +111,17 @@ npx @redocly/cli@1.25.0 lint api/openapi.yaml
 ## Mudar o lint do runner
 
 As regras ficam em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py): cada uma tem uma regex sobre o comando normalizado e um nível, `error` (reprova) ou `warning` (só avisa). Os testes ficam em `tests/test_runner_unit.py`, com casos que disparam e casos que não disparam.
+
+## Front
+
+O front fica em `web/`. Não precisa de Node na máquina: os comandos rodam num container.
+
+```bash
+cd web
+docker run --rm -it -v "$PWD/..:/repo" -w /repo/web -u "$(id -u):$(id -g)" -p 127.0.0.1:5173:5173 -e HUB_API_URL=http://host.docker.internal:8000 --add-host host.docker.internal:host-gateway node:22-alpine sh -c "npm ci && npx vite --host 0.0.0.0"
+```
+
+- `npm run dev` (Vite em `http://127.0.0.1:5173`) repassa `/api` para a `hub-api`, como o `hub-web` faz.
+- Mudou o `api/openapi.yaml`? Rode `npm run types` para gerar `src/api-types.ts` de novo. O `test.sh` falha se eles estiverem diferentes.
+- `npm run check` roda o `tsc` e o Vitest.
+- Depois de mudar o front, `docker compose up -d --build hub-web` atualiza o serviço.

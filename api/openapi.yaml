@@ -49,11 +49,16 @@ paths:
       summary: Começar o login com GitHub
       description: Redireciona para a autorização do GitHub App, com um `state` aleatório guardado num cookie de curta duração.
       security: []
+      parameters:
+        - name: github_id
+          in: query
+          description: Só em `HUB_AUTH_MODE=dev`. Entra como esse usuário em vez do de `HUB_DEV_USER_GITHUB_ID`.
+          schema: { type: integer, format: int64 }
       responses:
         "302":
           description: |
             Redirecionamento para o GitHub. Em `HUB_AUTH_MODE=dev`, entra direto com o usuário de
-            `HUB_DEV_USER_GITHUB_ID`, grava o cookie de sessão e redireciona para o front.
+            `github_id` (ou de `HUB_DEV_USER_GITHUB_ID`), grava o cookie de sessão e redireciona para o front.
           headers:
             Location:
               schema: { type: string, format: uri }
@@ -67,6 +72,35 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+
+  /auth/dev-users:
+    get:
+      tags: [auth]
+      operationId: listDevUsers
+      summary: Usuários para o seletor do modo dev
+      description: Só existe em `HUB_AUTH_MODE=dev`. Lista os usuários ativos, para o front trocar de usuário.
+      security: []
+      responses:
+        "200":
+          description: Usuários ativos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [github_id, github_login, role, can_approve]
+                      properties:
+                        github_id: { type: integer, format: int64 }
+                        github_login: { type: string }
+                        name: { type: [string, "null"] }
+                        role: { type: string, enum: [dev, dba] }
+                        can_approve: { type: boolean }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /auth/github/callback:
     get:
