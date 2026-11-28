@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 700" width="1500" height="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 760" width="1500" height="760" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Ciclo de vida de uma requisição</title>
-<desc>Cada coluna é uma etapa do fluxo, com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking; ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a awaiting_checks. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para awaiting_publish e gera commit novo. O deploy ainda não existe.</desc>
+<desc>Cada coluna é uma etapa do fluxo, com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking; ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a awaiting_checks. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para awaiting_publish e gera commit novo. Depois do merge, a requisição fica em merged; o deploy tem um status próprio por versão e banco: POST /deployments cria deployments em queued, o hub-deployer leva a running e, ao terminar, a succeeded ou failed; depois de uma falha, os seguintes do mesmo banco ficam canceled.</desc>
 <style>
  .bg{fill:#ffffff}
  .band{fill:#f6f8fa;stroke:#d0d7de}
@@ -33,8 +33,8 @@
  }
 </style>
 <defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker><marker id="hb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="hb" d="M0,0 L10,5 L0,10 z"/></marker><marker id="ht" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ht" d="M0,0 L10,5 L0,10 z"/></marker></defs>
-<rect class="bg" width="1500" height="700" rx="12"/>
-<rect class="band" x="20" y="14" width="235" height="672" rx="10"/>
+<rect class="bg" width="1500" height="760" rx="12"/>
+<rect class="band" x="20" y="14" width="235" height="732" rx="10"/>
 <text class="bt" x="34" y="38">2. Criar</text>
 <rect class="chip" x="34" y="50" width="109" height="20" rx="10"/>
 <text class="ct" x="88.5" y="64" text-anchor="middle">Pessoa / front</text>
@@ -44,7 +44,7 @@
 <text class="ln" x="34" y="111">gera o arquivo (em memória)</text>
 <text class="ln" x="34" y="128">grava: requests</text>
 <line x1="30" y1="176" x2="245" y2="176" stroke="#d0d7de" stroke-width="1"/>
-<rect class="band" x="265" y="14" width="235" height="672" rx="10"/>
+<rect class="band" x="265" y="14" width="235" height="732" rx="10"/>
 <text class="bt" x="279" y="38">3. Publicar no Git</text>
 <rect class="chip" x="279" y="50" width="83" height="20" rx="10"/>
 <text class="ct" x="320.5" y="64" text-anchor="middle">hub-worker</text>
@@ -54,7 +54,7 @@
 <text class="ln" x="279" y="111">branch + commit da pessoa</text>
 <text class="ln" x="279" y="128">grava: migrations, check_runs</text>
 <line x1="275" y1="176" x2="490" y2="176" stroke="#d0d7de" stroke-width="1"/>
-<rect class="band" x="510" y="14" width="235" height="672" rx="10"/>
+<rect class="band" x="510" y="14" width="235" height="732" rx="10"/>
 <text class="bt" x="524" y="38">4. Checar</text>
 <rect class="chip" x="524" y="50" width="83" height="20" rx="10"/>
 <text class="ct" x="565.5" y="64" text-anchor="middle">hub-runner</text>
@@ -66,7 +66,7 @@
 <text class="ln" x="524" y="137">Liquibase em run_&lt;id&gt;</text>
 <text class="ln" x="524" y="154">grava: resultado, decisão auto.</text>
 <line x1="520" y1="176" x2="735" y2="176" stroke="#d0d7de" stroke-width="1"/>
-<rect class="band" x="755" y="14" width="235" height="672" rx="10"/>
+<rect class="band" x="755" y="14" width="235" height="732" rx="10"/>
 <text class="bt" x="769" y="38">5. Revisão do DBA</text>
 <rect class="chip" x="769" y="50" width="36" height="20" rx="10"/>
 <text class="ct" x="787.0" y="64" text-anchor="middle">DBA</text>
@@ -76,7 +76,7 @@
 <text class="ln" x="769" y="111">&quot;testar agora&quot;</text>
 <text class="ln" x="769" y="128">grava: decisions (dba)</text>
 <line x1="765" y1="176" x2="980" y2="176" stroke="#d0d7de" stroke-width="1"/>
-<rect class="band" x="1000" y="14" width="235" height="672" rx="10"/>
+<rect class="band" x="1000" y="14" width="235" height="732" rx="10"/>
 <text class="bt" x="1014" y="38">6. Merge</text>
 <rect class="chip" x="1014" y="50" width="36" height="20" rx="10"/>
 <text class="ct" x="1032.0" y="64" text-anchor="middle">DBA</text>
@@ -88,13 +88,19 @@
 <text class="ln" x="1014" y="111">versão N + changelog.yaml</text>
 <text class="ln" x="1014" y="128">grava: version_number, main</text>
 <line x1="1010" y1="176" x2="1225" y2="176" stroke="#d0d7de" stroke-width="1"/>
-<rect class="band fut" x="1245" y="14" width="235" height="672" rx="10"/>
-<text class="bt" x="1259" y="38">7. Deploy (4c)</text>
-<rect class="chip fut" x="1259" y="50" width="123" height="20" rx="10"/>
-<text class="ct fut" x="1320.5" y="64" text-anchor="middle">ainda não existe</text>
-<text class="ln" x="1259" y="94">bancos de destino</text>
-<text class="ln" x="1259" y="111">aplica até a versão N</text>
-<text class="ln" x="1259" y="128">grava: deployments</text>
+<rect class="band" x="1245" y="14" width="235" height="732" rx="10"/>
+<text class="bt" x="1259" y="38">7. Deploy</text>
+<rect class="chip" x="1259" y="50" width="36" height="20" rx="10"/>
+<text class="ct" x="1277.0" y="64" text-anchor="middle">DBA</text>
+<rect class="chip" x="1301" y="50" width="62" height="20" rx="10"/>
+<text class="ct" x="1332.0" y="64" text-anchor="middle">hub-api</text>
+<rect class="chip" x="1369" y="50" width="96" height="20" rx="10"/>
+<text class="ct" x="1417.0" y="64" text-anchor="middle">hub-deployer</text>
+<rect class="chip" x="1259" y="76" width="76" height="20" rx="10"/>
+<text class="ct" x="1297.0" y="90" text-anchor="middle">target-db</text>
+<text class="ln" x="1259" y="120">POST /deployments (até a versão N)</text>
+<text class="ln" x="1259" y="137">fila: deployments em queued</text>
+<text class="ln" x="1259" y="154">grava: deployments, databasechangelog</text>
 <line x1="1255" y1="176" x2="1470" y2="176" stroke="#d0d7de" stroke-width="1"/>
 <rect class="start node" x="57.0" y="246" width="160" height="48" rx="24"/>
 <text class="name" x="137" y="275" text-anchor="middle" font-size="13">POST /requests</text>
@@ -144,7 +150,33 @@
 <path class="back" d="M945,294 V605 H752"/>
 <path class="back" d="M1117,294 V605 H945"/>
 <text class="blbl" x="640" y="635" text-anchor="middle">PATCH (só quem pediu): gera de novo, commit novo na mesma branch, a aprovação antiga deixa de valer</text>
-<text class="ln" x="1258" y="640">Cada coluna é uma etapa.</text>
-<text class="ln" x="1258" y="656">O status dentro dela é o que</text>
-<text class="ln" x="1258" y="672">o serviço da etapa pega.</text>
+<text class="ln" x="1362" y="314" text-anchor="middle">a requisição fica em merged</text>
+<line x1="1255" y1="332" x2="1470" y2="332" stroke="#d0d7de" stroke-width="1"/>
+<text class="lbl" x="1362" y="352" text-anchor="middle" font-weight="600">deployments (versão × banco)</text>
+<rect class="run node" x="1307.0" y="378" width="110" height="34" rx="17"/>
+<text class="name" x="1362" y="400" text-anchor="middle" font-size="12.5">queued</text>
+<rect class="run node" x="1307.0" y="458" width="110" height="34" rx="17"/>
+<text class="name" x="1362" y="480" text-anchor="middle" font-size="12.5">running</text>
+<rect class="ok node" x="1250.0" y="543" width="110" height="34" rx="17"/>
+<text class="name" x="1305" y="565" text-anchor="middle" font-size="12.5">succeeded</text>
+<rect class="bad node" x="1373.0" y="543" width="84" height="34" rx="17"/>
+<text class="name" x="1415" y="565" text-anchor="middle" font-size="12.5">failed</text>
+<rect class="bad node" x="1365.0" y="628" width="100" height="34" rx="17"/>
+<text class="name" x="1415" y="650" text-anchor="middle" font-size="12.5">canceled</text>
+<line class="arrow" x1="1362" y1="355" x2="1362" y2="376" marker-end="url(#h)"/>
+<text class="lbl" x="1354" y="370" text-anchor="end">POST /deployments</text>
+<line class="arrow" x1="1362" y1="412" x2="1362" y2="456" marker-end="url(#h)"/>
+<text class="lbl" x="1370" y="439" text-anchor="start">deployer pega</text>
+<line class="arrow" x1="1345" y1="492" x2="1312" y2="541" marker-end="url(#h)"/>
+<text class="lbl" x="1318" y="521" text-anchor="end">ok</text>
+<line class="arrow" x1="1378" y1="492" x2="1408" y2="541" marker-end="url(#h)"/>
+<text class="lbl" x="1400" y="521" text-anchor="start">erro</text>
+<path class="arrow" d="M1415,577 V626" stroke-dasharray="5 4" marker-end="url(#h)"/>
+<text class="lbl" x="1407" y="602" text-anchor="end">versões</text>
+<text class="lbl" x="1407" y="617" text-anchor="end">seguintes</text>
+<text class="ln" x="1258" y="693">já aplicada fora do hub:</text>
+<text class="ln" x="1258" y="709">succeeded sem rodar o Liquibase</text>
+<text class="ln" x="34" y="700">Cada coluna é uma etapa.</text>
+<text class="ln" x="34" y="716">O status dentro dela é o que</text>
+<text class="ln" x="34" y="732">o serviço da etapa pega.</text>
 </svg>

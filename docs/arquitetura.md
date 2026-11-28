@@ -20,14 +20,16 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | `hub-db` | Banco do hub (schema `hub`), que também guarda as filas. Em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
 | `check-db` | Postgres só dos checks (um banco `run_<id>` por check), na rede interna `checks`. | `${HUB_CHECK_PG_IMAGE}` |
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) e termina. | `db/liquibase/Dockerfile` |
+| `hub-deployer` | Aplica as versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
+| `target-db` | Bancos de destino fictícios (`clientea_dev`, `clientea_prod`), na rede interna `targets`. | `${HUB_CHECK_PG_IMAGE}` |
 
-O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branches) e a API (merge na `main`) escrevem, o runner só lê.
+O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branches) e a API (merge na `main`) escrevem; o runner e o deployer só leem.
 
 ## Ciclo de vida de uma requisição
 
 ![Ciclo de vida de uma requisição: etapas, serviços e status](img/ciclo-requisicao.svg)
 
-`awaiting_publish` → `awaiting_checks` → `checking` → `awaiting_dba` → `approved` → `merged`, com os desvios `generation_failed` e `rejected`. Um `PATCH` de quem pediu gera um commit novo e volta para `awaiting_publish`.
+`awaiting_publish` → `awaiting_checks` → `checking` → `awaiting_dba` → `approved` → `merged`, com os desvios `generation_failed` e `rejected`. Um `PATCH` de quem pediu gera um commit novo e volta para `awaiting_publish`. Depois do merge, a requisição fica em `merged`; o deploy tem status próprio por versão e banco (`deployments`): `queued` → `running` → `succeeded` ou `failed`, e as versões seguintes de um deploy que falhou ficam `canceled`.
 
 ## Fluxo do runner
 
@@ -44,6 +46,7 @@ O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branc
 | Checks | [`backend/app/runner/`](../backend/app/runner/) |
 | Revisão do DBA e "testar agora" | [`backend/app/routes/review.py`](../backend/app/routes/review.py) |
 | Versões e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
+| Bancos de destino e deploy | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
 | Banco do hub | [`db/changelog/changes/`](../db/changelog/changes/) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |
 | Front | [`web/`](../web/) |
