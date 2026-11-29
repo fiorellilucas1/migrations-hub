@@ -276,7 +276,7 @@ Sem paginação no protótipo.
 
 ## `GET /target-databases/{id}/applied-migrations`
 
-As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`).
+As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`). Cada uma traz `request_id` e `title`, `reverted_by` (a versão que a reverteu, já mergeada) e `revert_request_id` (a requisição de reversão aberta ou mergeada).
 
 ## `GET /target-databases/{id}/pending`
 
@@ -302,16 +302,26 @@ Se uma versão falha, ela fica `failed`, com a saída do Liquibase no `log`, e a
 | 404 | O banco não existe ou está inativo |
 | 409 | `to_version` não é uma versão mergeada; nada pendente até ela; já há deploy `queued` ou `running` no banco; ou o banco não é de dev e alguma versão ainda não está aplicada no dev do mesmo cliente (o `detail` lista quais) |
 
-## `POST /target-databases/{id}/rollback` (DBA)
+## `POST /versions/{n}/revert` (DBA)
+
+Reverte a versão `n` **para a frente**: cria uma requisição no modo SQL, título `Reverte v<n>: <título>`, mesmo escopo e `reverts_version = n`, com `sql` = o rollback da versão e `rollback_sql` = o SQL dela. No modo SQL, os dois vêm da própria requisição; no modo guiado, do último check que guardou `result.rollback_sql`. Responde **201** com o detalhe da requisição, que segue o caminho normal (publicação, check, aprovação, merge) e vira a próxima versão.
+
+| Erro | Quando |
+| --- | --- |
+| 403 | Não é DBA |
+| 404 | A versão não existe |
+| 409 | A versão já tem uma reversão aberta ou mergeada, ou é do modo guiado sem o rollback guardado (checada antes da captura): crie a reversão à mão, no modo SQL |
+
+## `POST /target-databases/{id}/rollback` (DBA) — emergência
 
 ```json
 {"to_version": 3}
 ```
 
-Volta o banco até a versão `to_version`: cria um deploy `rollback` em `queued` para cada versão aplicada nele acima dela (pela view `applied_migrations`), **da maior para a menor**, e responde **202**. `to_version: 0` desfaz tudo o que o hub aplicou. O `hub-deployer` desfaz uma de cada vez:
+Rollback direto, para emergência: o caminho normal para desfazer uma versão é `POST /versions/{n}/revert`, porque o deploy é linear e uma versão desfeita só num banco volta no próximo deploy. Volta o banco até a versão `to_version`: cria um deploy `rollback` em `queued` para cada versão aplicada nele acima dela (pela view `applied_migrations`), **da maior para a menor**, e responde **202**. `to_version: 0` desfaz tudo o que o hub aplicou. O `hub-deployer` desfaz uma de cada vez:
 1. se o changeset não está na `databasechangelog` do banco, a versão já foi desfeita fora do hub: `succeeded` sem rodar o Liquibase, e o `log` diz isso;
 2. senão, roda `liquibase rollback-count --count=1` com um changelog só com o arquivo da versão e o filtro `core or client-<client>`;
-3. confere que o changeset saiu da `databasechangelog`. O `liquibase_deployment_id` do rollback é o do deploy que ele desfez.
+3. confere que o changeset saiu da `databasechangelog`. O `liquibase_deployment_id` do rollback é o do deploy que ele desfez. O `log` avisa que a versão voltou a ficar pendente e que o próximo deploy a aplica de novo.
 
 Se a versão teve aviso de operação irreversível no check, o rollback roda normalmente e o `log` lembra que ele recria a estrutura, mas não os dados. A confirmação de operação irreversível é na aprovação. Não há regra de ambiente. Se um rollback falha, os seguintes ficam `canceled`. Depois do rollback, as versões desfeitas voltam a ser pendentes no banco; num banco de dev, isso também faz prod recusar essas versões até elas voltarem para dev.
 

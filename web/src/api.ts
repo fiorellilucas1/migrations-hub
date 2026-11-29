@@ -63,6 +63,8 @@ export const api = {
     call<{ items: PendingVersion[] }>(`/target-databases/${id}/pending${qs({ to_version: toVersion })}`),
   deploy: (targetId: number, toVersion: number) =>
     call<{ items: Deployment[] }>("/deployments", { method: "POST", body: JSON.stringify({ target_database_id: targetId, to_version: toVersion }) }),
+  revertVersion: (versionNumber: number) =>
+    call<RequestDetail>(`/versions/${versionNumber}/revert`, { method: "POST" }),
   rollback: (targetId: number, toVersion: number) =>
     call<{ items: Deployment[] }>(`/target-databases/${targetId}/rollback`, { method: "POST", body: JSON.stringify({ to_version: toVersion }) }),
   listDeployments: (targetId: number) => call<Page<Deployment>>(`/deployments${qs({ target_database_id: targetId, limit: 50 })}`),

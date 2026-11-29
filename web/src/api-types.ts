@@ -338,6 +338,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/versions/{version_number}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverter uma versão para a frente (só DBA)
+         * @description Cria uma requisição no modo SQL que desfaz a versão: `sql` é o rollback da versão e `rollback_sql` é o
+         *     SQL dela. No modo SQL, os dois vêm da própria requisição; no modo guiado, do último check que guardou
+         *     o rollback (`result.rollback_sql`). A reversão passa pelo check, pela aprovação e pelo merge, e vira a
+         *     próxima versão, aplicada em todos os bancos na ordem.
+         *
+         */
+        post: operations["revertVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/target-databases": {
         parameters: {
             query?: never;
@@ -772,6 +796,8 @@ export interface components {
             branch?: string | null;
             /** @description Último erro ao publicar no Git. O hub tenta de novo sozinho; nulo quando a última tentativa deu certo. */
             publish_error?: string | null;
+            /** @description Versão que esta requisição desfaz (criada por `POST /versions/{n}/revert`). Nulo nas comuns. */
+            reverts_version?: number | null;
             created_at: components["schemas"]["Timestamp"];
             updated_at: components["schemas"]["Timestamp"];
         };
@@ -833,7 +859,8 @@ export interface components {
             /** @description Quem disparou o check pelo "testar agora". `null` quando foi o fluxo automático. */
             requested_by: components["schemas"]["UserSummary"] | null;
             /** @description Resultado do runner: `steps` (cada um com `name`, `status` passed|failed|skipped, `seconds` e
-             *     `detail`), `generated_sql` (SQL do dry-run), `lint` e `warnings` (achados com `rule`, `level`,
+             *     `detail`), `generated_sql` (SQL do dry-run), `rollback_sql` (o SQL que desfaz o changeset, do
+             *     `liquibase rollback-count-sql`; base da reversão da versão), `lint` e `warnings` (achados com `rule`, `level`,
              *     `message`, `statement`), `schema_diff` (antes → depois de aplicar) e `error` (quando o status é
              *     `error`).
              *      */
@@ -926,6 +953,13 @@ export interface components {
             version_number: number;
             scope: components["schemas"]["Scope"];
             applied_at: components["schemas"]["Timestamp"];
+            /** Format: int64 */
+            request_id: number;
+            title: string;
+            /** @description Versão que reverte esta (reversão já mergeada). Nulo se não foi revertida. */
+            reverted_by: number | null;
+            /** @description Requisição de reversão desta versão (aberta ou mergeada). Nulo se não há. */
+            revert_request_id: number | null;
         };
         DeploymentCreate: {
             /** Format: int64 */
@@ -1553,6 +1587,40 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    revertVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A requisição de reversão criada. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Já existe uma reversão (aberta ou mergeada), ou a versão é do modo guiado sem o rollback guardado. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listTargetDatabases: {

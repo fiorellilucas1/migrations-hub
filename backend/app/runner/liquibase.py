@@ -62,3 +62,23 @@ def changeset_sql(update_sql_output: str, file_path: str, changeset_id: str) -> 
                 continue
             out.append(line)
     return "\n".join(out).strip()
+
+
+_ROLLBACK_HEADER = re.compile(r"^-- Rolling Back ChangeSet: (\S+)::(\S+)::(\S+)\s*$")
+_ROLLBACK_END = re.compile(r"^(DELETE FROM public\.databasechangelog|-- Rolling Back ChangeSet:|-- Release Database Lock)", re.I)
+
+
+def changeset_rollback_sql(rollback_sql_output: str, file_path: str, changeset_id: str) -> str:
+    """Pega, na saída do rollback-count-sql, só o SQL que desfaz o changeset pedido."""
+    out, capturing = [], False
+    for line in rollback_sql_output.splitlines():
+        m = _ROLLBACK_HEADER.match(line)
+        if m:
+            capturing = m.group(1) == file_path and m.group(2) == changeset_id
+            continue
+        if capturing:
+            if _ROLLBACK_END.match(line):
+                capturing = False
+                continue
+            out.append(line)
+    return "\n".join(out).strip()

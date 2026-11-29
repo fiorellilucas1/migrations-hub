@@ -76,10 +76,9 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 6. **Fila do DBA** (só para DBA) lista o que está pronto para revisar, com os avisos de cada requisição (irreversível, quantidade de avisos, check desatualizado). A decisão é tomada no detalhe.
 7. **Versões** lista as versões mergeadas, da maior para a menor, com filtro por escopo e link para a requisição.
 8. **Bancos** mostra cada banco de destino com a versão atual e quantas versões faltam. No detalhe de um banco:
-   - **esquerda:** as versões aplicadas;
-   - **centro:** a prévia do que vai rodar, em ordem, com o SQL de cada versão até a escolhida em **Aplicar até**, e o **Histórico** de deploys e rollbacks, com o log de cada um ao clicar;
-   - **direita** (DBA): **Fazer deploy** (roxo, até a versão escolhida na prévia) e **Voltar até a versão N** (vermelho), os dois de segurar. Voltar mostra o que vai ser desfeito, da maior para a menor. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem.
-   - A tela se atualiza sozinha enquanto há algo na fila ou rodando.
+   - **esquerda, a linha do tempo:** as versões pendentes em cima, a linha "VERSÃO ATUAL DO BANCO" e as aplicadas embaixo. Clicar numa pendente a escolhe como alvo (padrão: a última); as que vão rodar ficam destacadas e as de cima dela "ficam pendentes". Cada aplicada mostra quando foi aplicada e, para DBA, **Reverter…** (pede confirmação e cria a requisição de reversão; ver 4.11), ou "revertida pela vN" / "reversão #N" quando já existe. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
+   - **direita** (DBA): o cartão do deploy, com de onde para onde ("v4 → v6"), o que roda ("v5 e v6, uma por vez"), o SQL em "Ver o SQL" e **Segure para aplicar v5 e v6**. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem. Embaixo, fechada, a **Emergência: desfazer agora neste banco** (ver 4.11);
+   - a tela se atualiza sozinha enquanto há algo na fila ou rodando.
 9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), rodando (↻), falhou (✗) ou não se aplica (—, versão de outro cliente). Clicar numa célula abre o banco. No topo, cada banco fora de dev é comparado com o dev do mesmo cliente ("clientea/prod está 2 versões atrás de clientea/dev").
 
 O Swagger continua em `http://localhost:8000/docs`.
@@ -348,7 +347,7 @@ Depois do merge, as outras requisições que ainda não foram mergeadas mostram 
 
 ### 4.10 Deploy
 
-Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo front, como DBA: **Bancos** → o banco → escolha a versão em **Aplicar até** → **Fazer deploy** (segurando). Pelo `curl`:
+Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo front, como DBA: **Bancos** → o banco → clique na versão até onde aplicar → **Segure para aplicar…**. Pelo `curl`:
 
 ```bash
 curl -s -b dba.txt "$API/target-databases" | json                       # versão atual e pendentes de cada banco
@@ -380,25 +379,29 @@ docker compose exec target-db psql -U postgres -d clientea_dev -c \
 
 Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as seguintes do mesmo deploy ficam `canceled`. Se a versão já está na `databasechangelog` do banco (aplicada fora do hub), o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz isso.
 
-### 4.11 Rollback
+### 4.11 Reverter uma versão (para a frente)
 
-Com versões aplicadas num banco (4.10), volte o banco para uma versão menor. Pelo front, como DBA: **Bancos** → o banco → **Voltar até a versão N** (segurando). Pelo `curl`:
+O deploy é linear: aplicar até a versão M roda todas as pendentes até M, em ordem. Por isso, desfazer uma versão é criar uma **versão nova** que a desfaz, e não voltar o banco: se a v5 só fosse desfeita num banco, o próximo deploy a aplicaria de novo.
+
+Pelo front, como DBA: **Bancos** → o banco → **Reverter…** na versão → **Criar**. Pelo `curl`:
 
 ```bash
-curl -s -b dba.txt "$API/target-databases/$DEV/applied-migrations" | json     # o que está aplicado
+curl -s -b dba.txt -X POST "$API/versions/5/revert" | campo id      # a requisição "Reverte v5: ..."
+```
+
+A reversão é uma requisição no modo SQL com `sql` = o rollback da versão e `rollback_sql` = o SQL dela. Ela passa pelo check, pela aprovação (por outro DBA, se quem reverteu foi você) e pelo merge, e vira a próxima versão. Daí em diante é deploy normal: um banco que tinha a v5 recebe a reversão e a desfaz; um que não tinha recebe a v5 e a reversão em seguida.
+
+- No modo SQL, o rollback vem da própria requisição. No modo guiado, vem do check (`result.rollback_sql`, que o runner guarda com `liquibase rollback-count-sql` antes do passo desfazer). Versões guiadas checadas antes disso não têm o rollback guardado: o endpoint responde 409, e a reversão é feita à mão, no modo SQL.
+- Uma versão só tem uma reversão: com uma aberta ou mergeada, o endpoint responde 409 com o número dela.
+
+**Emergência.** Quando prod está quebrado e não dá para esperar o check e a aprovação, o rollback direto ainda existe: **Emergência: desfazer agora neste banco** → **Desfazer a vN agora** (segurando) desfaz só a versão mais recente do banco; repita para voltar mais. Pelo `curl`:
+
+```bash
 curl -s -b dba.txt -X POST "$API/target-databases/$DEV/rollback" -H 'Content-Type: application/json' \
-  -d '{"to_version": 0}' | json                                              # 202: um rollback por versão, da maior para a menor
-curl -s -b dba.txt "$API/deployments?target_database_id=$DEV" | json          # depois de alguns segundos: succeeded
-curl -s -b dba.txt "$API/target-databases" | json                             # current_version e pending_count recalculados
+  -d '{"to_version": 4}' | json                                              # 202: um rollback por versão acima de 4
 ```
 
-No banco de destino, as linhas saem da `databasechangelog` e o schema volta:
-
-```bash
-docker compose exec target-db psql -U postgres -d clientea_dev -c 'SELECT id FROM databasechangelog ORDER BY orderexecuted'
-```
-
-As versões desfeitas voltam a ser pendentes: um `POST /deployments` aplica de novo. Enquanto elas não voltarem para dev, prod recusa essas versões (409).
+A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o `log` do rollback avisa isso. Para desfazer de vez, reverta a versão.
 
 ## 5. Onde olhar
 

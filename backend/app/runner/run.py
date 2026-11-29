@@ -32,7 +32,7 @@ from ..generation import scope_label
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
 from . import schema
-from .liquibase import Liquibase, changeset_sql
+from .liquibase import Liquibase, changeset_rollback_sql, changeset_sql
 
 log = logging.getLogger("hub.runner")
 
@@ -77,6 +77,7 @@ class Outcome:
     steps: list[dict[str, Any]] = field(default_factory=list)
     log: list[str] = field(default_factory=list)
     generated_sql: str | None = None
+    rollback_sql: str | None = None   # o SQL que desfaz o changeset (rollback-count-sql), base da reversão
     findings: list[dict] = field(default_factory=list)
     schema_diff: str | None = None
     error: str | None = None
@@ -94,7 +95,7 @@ class Outcome:
         return "failed" if self.failed_steps() else "succeeded"
 
     def result(self) -> dict[str, Any]:
-        return {"steps": self.steps, "generated_sql": self.generated_sql, "lint": self.findings,
+        return {"steps": self.steps, "generated_sql": self.generated_sql, "rollback_sql": self.rollback_sql, "lint": self.findings,
                 "warnings": [f for f in self.findings if f["level"] == lint_mod.WARNING],
                 "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline}
 
@@ -271,6 +272,10 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
             # Desfazer
             reverted = False
             if applied:
+                # Antes de desfazer, guarda o SQL do rollback: é ele que vira a requisição de reversão da versão.
+                rs = lb.run(database, workdir, master_pr, ["rollback-count-sql", "--count=1"], label_filter=labels)
+                if rs.ok:
+                    out.rollback_sql = changeset_rollback_sql(rs.output, job["file_path"], job["changeset_id"]) or None
                 r = lb_step("desfazer", master_pr, ["rollback-count", "--count=1"])
                 if not r.ok:
                     out.step("desfazer", FAILED, r.seconds, _last_error(r.output))

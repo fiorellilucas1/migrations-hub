@@ -47,6 +47,9 @@ HINT_LOCK = ("Se o Liquibase foi interrompido, o banco pode ter ficado com a dat
              "confira que nada está rodando nele e libere com `liquibase release-locks`.")
 
 
+HINT_EMERGENCY = ("Rollback de emergência: a versão {v} voltou a ficar pendente neste banco, e o próximo deploy a "
+                  "aplica de novo. Para desfazer de vez, reverta a versão (Reverter… na tela do banco): a reversão "
+                  "vira uma versão nova, aplicada em todos os bancos na ordem.")
 LOCK_TIMEOUT = re.compile(r"^\d+(ms|s|min)?$")
 HINT_LOCK_TIMEOUT = ("O banco de destino tinha um lock na tabela por mais que o lock_timeout ({value}, "
                      "HUB_DEPLOY_LOCK_TIMEOUT): o comando foi cancelado e a transação do changeset desfeita, nada "
@@ -146,6 +149,7 @@ def rollback(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], ou
         return
     # O rollback não cria DEPLOYMENT_ID: guarda o do deploy que foi desfeito.
     out.ok, out.liquibase_deployment_id = True, row["deployment_id"]
+    out.log.append(HINT_EMERGENCY.format(v=job["version_number"]))
 
 
 def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:

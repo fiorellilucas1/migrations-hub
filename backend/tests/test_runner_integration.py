@@ -68,6 +68,7 @@ def test_migration_boa_vai_para_o_dba(hub, provider, cfg):
     assert steps(run) == {"preparar": "passed", "dry-run": "passed", "lint": "passed", "aplicar": "passed",
                           "desfazer": "passed", "reaplicar": "passed"}
     assert "ALTER TABLE iam.member ADD email VARCHAR(255)" in run["result"]["generated_sql"]
+    assert run["result"]["rollback_sql"] == "ALTER TABLE iam.member DROP COLUMN email;"   # base da reversão
     assert "+    email character varying(255)" in run["result"]["schema_diff"]
     assert req["status"] == "awaiting_dba"
     assert decisions == []

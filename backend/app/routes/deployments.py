@@ -96,9 +96,18 @@ def list_target_databases(client: str | None = None, environment: str | None = N
 def list_applied_migrations(target_database_id: int, user=Depends(current_user),
                             conn: Connection = Depends(get_conn, scope="function")):
     _target_or_404(conn, target_database_id)
-    rows = conn.execute("""SELECT migration_id, version_number, scope, applied_at FROM applied_migrations
-                           WHERE target_database_id = %s ORDER BY version_number DESC""",
-                        (target_database_id,)).fetchall()
+    rows = conn.execute(
+        """SELECT a.migration_id, a.version_number, a.scope, a.applied_at, m.request_id, r.title,
+                  (SELECT m2.version_number FROM requests r2 JOIN migrations m2 ON m2.request_id = r2.id
+                   WHERE r2.reverts_version = a.version_number AND m2.version_number IS NOT NULL
+                   ORDER BY m2.version_number LIMIT 1) AS reverted_by,
+                  (SELECT r2.id FROM requests r2 WHERE r2.reverts_version = a.version_number
+                   AND r2.status <> 'rejected' ORDER BY r2.id DESC LIMIT 1) AS revert_request_id
+           FROM applied_migrations a
+           JOIN migrations m ON m.id = a.migration_id
+           JOIN requests r ON r.id = m.request_id
+           WHERE a.target_database_id = %s ORDER BY a.version_number DESC""",
+        (target_database_id,)).fetchall()
     return {"items": rows}
 
 

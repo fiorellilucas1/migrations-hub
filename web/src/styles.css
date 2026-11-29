@@ -208,3 +208,29 @@ button.outline:hover:not(:disabled) { background: var(--accent-soft); border-col
 .drop-hint { border: 2px dashed #d8cfe6; border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
 pre.preview { max-height: 460px; overflow: auto; font-size: 11.5px; white-space: pre; }
 .actions label input:not([type="checkbox"]):not([type="radio"]) { width: 100%; }
+
+/* Banco de destino como linha do tempo (pages/TargetDetail.tsx). */
+.timeline-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+@media (max-width: 1050px) { .timeline-layout { grid-template-columns: minmax(0, 1fr); } }
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.tl-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 8px; text-align: left; flex-wrap: wrap; }
+button.tl-row { font: inherit; background: var(--panel); border: 1px dashed var(--line); cursor: pointer; }
+button.tl-row:hover { border-color: var(--accent); }
+button.tl-row.in-run { background: #f6f1fc; border: 1px solid #d9c9ef; }
+button.tl-row[aria-pressed="true"] { border: 2px solid var(--accent); }
+li.tl-row.applied { border-bottom: 1px solid var(--line-soft); border-radius: 0; }
+.tl-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #c9bedb; background: var(--panel); flex: none;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+.tl-dot.run { border-color: var(--accent); }
+.tl-dot.target { border-color: var(--accent); background: var(--accent); }
+.tl-dot.done { border: none; background: var(--ok-bg); color: var(--ok); }
+.tl-state { margin-left: auto; font-size: 12px; color: var(--accent); font-weight: 600; }
+li.applied .tl-state { font-weight: 400; color: var(--muted); }
+.tl-action button { padding: 4px 10px; font-size: 12px; }
+.tl-current { display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--ok); font-weight: 600; font-size: 12px; }
+.tl-current::before, .tl-current::after { content: ""; flex: 1; border-top: 2px dashed #8fc9a4; }
+.deploy-card { border: 2px solid var(--accent); }
+.from-to { display: flex; align-items: center; gap: 12px; font-size: 28px; color: var(--muted); }
+.from-to strong { color: var(--accent); }
+.emergency { border-color: var(--bad-line); }
+.emergency summary { color: var(--bad); font-weight: 600; }

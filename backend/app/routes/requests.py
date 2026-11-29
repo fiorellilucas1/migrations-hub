@@ -25,7 +25,7 @@ EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 
 REQUEST_SELECT = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
-           r.created_at, r.updated_at,
+           r.reverts_version, r.created_at, r.updated_at,
            u.id AS requester_id, u.github_login AS requester_login, u.name AS requester_name
     FROM requests r
     JOIN users u ON u.id = r.requester_id
@@ -45,6 +45,7 @@ def _request_out(row: dict[str, Any]) -> dict[str, Any]:
         "generation_error": row["generation_error"],
         "branch": row["branch"],
         "publish_error": row["publish_error"],
+        "reverts_version": row["reverts_version"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }

@@ -73,7 +73,10 @@ export const TARGETS: TargetDatabase[] = [
   { id: 2, client: "clientea", environment: "prod", wave: 2, is_active: true, current_version: null, pending_count: 3 },
 ];
 
-export const applied = (n: number): AppliedMigration => ({ migration_id: 100 + n, version_number: n, scope: "core", applied_at: NOW });
+export const applied = (n: number, over: Partial<AppliedMigration> = {}): AppliedMigration => ({
+  migration_id: 100 + n, version_number: n, scope: "core", applied_at: NOW, request_id: 10 + n, title: `Versão ${n}`,
+  reverted_by: null, revert_request_id: null, ...over,
+});
 
 export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`): PendingVersion => ({
   version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "core",

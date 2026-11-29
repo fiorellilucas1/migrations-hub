@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { SqlBlock } from "../components/Code";
 import { fmtTime } from "../components/CheckRunView";
@@ -11,13 +11,16 @@ import type { AppliedMigration, Deployment, PendingVersion, TargetDatabase } fro
 const POLL_MS = 2000;
 const busy = (h: Deployment[]) => h.some((d) => d.status === "queued" || d.status === "running");
 type Msg = { kind: "ok" | "bad"; text: string } | null;
+const list = (vs: number[]) => vs.map((v) => `v${v}`).join(vs.length === 2 ? " e " : ", ");
 
 /**
- * Um banco de destino em 3 colunas: versões aplicadas à esquerda; prévia do que vai rodar e histórico
- * no centro; aplicar até N e voltar até N (segurando o botão) à direita.
+ * Um banco de destino como linha do tempo: as pendentes em cima (clicar escolhe até onde aplicar), a linha da
+ * versão atual, e as aplicadas embaixo, cada uma com "Reverter…" (cria a requisição que desfaz a versão para a
+ * frente). À direita, o cartão do deploy (de onde para onde, o SQL e o botão) e, fechado, o rollback de emergência.
  */
 export function TargetDetail() {
   const id = Number(useParams().id);
+  const navigate = useNavigate();
   const { me } = useSession();
   const [target, setTarget] = useState<TargetDatabase | null>(null);
   const [applied, setApplied] = useState<AppliedMigration[]>([]);
@@ -25,7 +28,7 @@ export function TargetDetail() {
   const [history, setHistory] = useState<Deployment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [deployTo, setDeployTo] = useState<number | null>(null);
-  const [rollbackTo, setRollbackTo] = useState<number | null>(null);
+  const [confirmRevert, setConfirmRevert] = useState<number | null>(null);
   const [message, setMessage] = useState<Msg>(null);
 
   const load = useCallback(() =>
@@ -49,21 +52,25 @@ export function TargetDetail() {
   const isDba = me?.role === "dba";
   const running = busy(history);
 
-  // Aplicar: até a versão escolhida (padrão: a última pendente). A prévia mostra só até ela.
+  // Alvo do deploy: a pendente escolhida (padrão: a última). Roda tudo da primeira pendente até ele, em ordem.
   const top = deployTo ?? pending.at(-1)?.version_number ?? null;
-  const preview = pending.filter((p) => top !== null && p.version_number <= top);
-  // Voltar: applied vem da maior para a menor; dá para voltar para qualquer versão abaixo da atual, ou 0.
-  const backOptions = [...applied.slice(1).map((a) => a.version_number), 0];
-  const back = rollbackTo ?? backOptions[0];
-  const undo = applied.filter((a) => a.version_number > back);
+  const toRun = pending.filter((p) => top !== null && p.version_number <= top);
+  const current = target.current_version;
+  const latestApplied = applied[0];
 
   async function run(action: () => Promise<{ items: Deployment[] }>, what: string) {
     setMessage(null);
     try {
       const r = await action();
-      setMessage({ kind: "ok", text: `${r.items.length} ${what} na fila: ${r.items.map((d) => d.version_number).join(", ")}.` });
-      setDeployTo(null); setRollbackTo(null); load();
+      setMessage({ kind: "ok", text: `${r.items.length} ${what} na fila: ${list(r.items.map((d) => d.version_number))}.` });
+      setDeployTo(null); load();
     } catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); }
+  }
+
+  async function revert(v: number) {
+    setMessage(null);
+    try { const r = await api.revertVersion(v); navigate(`/requests/${r.id}`); }
+    catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); setConfirmRevert(null); }
   }
 
   return (
@@ -74,94 +81,111 @@ export function TargetDetail() {
           <h1>{target.client}/{target.environment}</h1>
           <span className={`badge ${target.environment === "prod" ? "env-prod" : ""}`}>{target.environment}</span>
         </div>
-        <span className="muted small">
-          Versão atual: <strong>{target.current_version ?? "nenhuma"}</strong> · Pendentes: <strong>{target.pending_count}</strong>
-        </span>
       </div>
 
-      <div className="layout3">
-        <section className="panel">
-          <h2>Versões aplicadas</h2>
-          {!applied.length ? <p className="muted">Nada aplicado pelo hub neste banco.</p> : (
-            <ol className="steplist">
-              {applied.map((a) => (
-                <li key={a.migration_id}>
-                  <span className="mark" aria-hidden="true">✓</span>
-                  <span>v{a.version_number}</span><span className="muted">{a.scope}</span>
-                  <span className="end small">{fmtTime(a.applied_at)}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-
-        <div className="stack" style={{ gap: 14 }}>
+      <div className="timeline-layout">
+        <section className="panel" aria-label="Versões">
+          <div className="row"><h2 style={{ margin: 0 }}>Versões</h2>
+            {pending.length > 0 && <span className="muted small">clique numa pendente para escolher até onde aplicar</span>}</div>
           {running && <p className="muted small">Há deploy na fila ou rodando neste banco; a tela atualiza sozinha.</p>}
           {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
-          <section className="panel">
-            <div className="row spread">
-              <h2 style={{ margin: 0 }}>Prévia: vai rodar, nesta ordem</h2>
-              {pending.length > 0 && (
-                <label className="inline">
-                  Aplicar até
-                  <select aria-label="Aplicar até a versão" value={top ?? ""} onChange={(e) => setDeployTo(Number(e.target.value))}>
-                    {pending.map((p) => <option key={p.version_number} value={p.version_number}>{p.version_number}</option>)}
-                  </select>
-                </label>
-              )}
-            </div>
-            {!pending.length && <p className="muted">Nada pendente neste banco.</p>}
-            {preview.map((p) => (
-              <div key={p.version_number} className="stack" style={{ gap: 6 }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <strong className="mono">v{p.version_number}</strong>
-                  <Link to={`/requests/${p.request_id}`}>#{p.request_id} {p.title}</Link>
-                  <code className="muted small">{p.scope}</code>
-                </div>
-                {p.generated_sql ? <SqlBlock sql={p.generated_sql} /> : <pre>(nenhum check gerou SQL para esta versão)</pre>}
-              </div>
+
+          <ol className="timeline">
+            {[...pending].reverse().map((p) => {
+              const inRun = top !== null && p.version_number <= top;
+              const isTarget = p.version_number === top;
+              return (
+                <li key={p.version_number}>
+                  <button type="button" className={`tl-row pending ${inRun ? "in-run" : ""}`} aria-pressed={isTarget}
+                    aria-label={`Aplicar até a v${p.version_number}`} onClick={() => setDeployTo(p.version_number)}>
+                    <span className={`tl-dot ${isTarget ? "target" : inRun ? "run" : ""}`} aria-hidden="true" />
+                    <strong className="mono">v{p.version_number}</strong>
+                    <span>#{p.request_id} {p.title}</span><code className="muted small">{p.scope}</code>
+                    <span className="tl-state">{isTarget ? "alvo · vai rodar" : inRun ? "vai rodar" : "fica pendente"}</span>
+                  </button>
+                </li>
+              );
+            })}
+            <li className="tl-current" aria-label="Versão atual do banco">
+              <span>VERSÃO ATUAL DO BANCO: {current != null ? `v${current}` : "nenhuma"}</span>
+            </li>
+            {applied.map((a) => (
+              <li key={a.migration_id} className="tl-row applied">
+                <span className="tl-dot done" aria-hidden="true">✓</span>
+                <strong className="mono">v{a.version_number}</strong>
+                <Link to={`/requests/${a.request_id}`}>#{a.request_id} {a.title}</Link><code className="muted small">{a.scope}</code>
+                <span className="tl-state muted small">aplicada {fmtTime(a.applied_at)}</span>
+                <span className="tl-action">
+                  {a.reverted_by != null ? <span className="badge">revertida pela v{a.reverted_by}</span>
+                    : a.revert_request_id != null ? <Link to={`/requests/${a.revert_request_id}`}>reversão #{a.revert_request_id}</Link>
+                    : isDba && (confirmRevert === a.version_number ? (
+                      <span className="row" style={{ gap: 6 }}>
+                        <span className="small">Criar a reversão da v{a.version_number}?</span>
+                        <button type="button" className="outline" onClick={() => revert(a.version_number)}>Criar</button>
+                        <button type="button" onClick={() => setConfirmRevert(null)}>Cancelar</button>
+                      </span>
+                    ) : <button type="button" onClick={() => setConfirmRevert(a.version_number)} aria-label={`Reverter v${a.version_number}`}>Reverter…</button>)}
+                </span>
+              </li>
             ))}
-          </section>
+            {!applied.length && <li className="muted small" style={{ padding: "8px 4px" }}>Nada aplicado pelo hub neste banco.</li>}
+          </ol>
+
+          <details>
+            <summary><strong>Histórico de deploys</strong> <span className="muted">({history.length})</span></summary>
+            <div className="stack" style={{ paddingTop: 8 }}>
+              {!history.length && <p className="muted">Nenhum deploy ainda.</p>}
+              {history.map((d) => <DeploymentView key={d.id} d={d} />)}
+            </div>
+          </details>
+        </section>
+
+        <aside className="actions">
+          {isDba && top !== null && (
+            <section className="panel deploy-card" aria-label="Deploy">
+              <p className="eyebrow">Deploy em {target.client}/{target.environment}</p>
+              <div className="from-to mono"><span>{current != null ? `v${current}` : "—"}</span><span aria-hidden="true">→</span><strong>v{top}</strong></div>
+              <span>Roda <strong>{toRun.length} versão(ões)</strong>, uma por vez: <strong>{list(toRun.map((p) => p.version_number))}</strong>.</span>
+              <details>
+                <summary>Ver o SQL ({toRun.length})</summary>
+                <div className="stack" style={{ paddingTop: 8 }}>
+                  {toRun.map((p) => (
+                    <div key={p.version_number} className="stack" style={{ gap: 4 }}>
+                      <strong className="mono small">v{p.version_number}</strong>
+                      {p.generated_sql ? <SqlBlock sql={p.generated_sql} /> : <pre>(nenhum check gerou SQL para esta versão)</pre>}
+                    </div>
+                  ))}
+                </div>
+              </details>
+              <HoldButton label={`Segure para aplicar ${list(toRun.map((p) => p.version_number))}`} disabled={running}
+                onConfirm={() => run(() => api.deploy(id, top), "versão(ões)")} />
+            </section>
+          )}
+          {top === null && <section className="panel"><p className="eyebrow">Deploy</p><span className="muted">Nada pendente neste banco.</span></section>}
 
           <section className="panel">
-            <h2>Histórico</h2>
-            {!history.length && <p className="muted">Nenhum deploy ainda.</p>}
-            {history.map((d) => <DeploymentView key={d.id} d={d} />)}
+            <p className="eyebrow">Reverter uma versão</p>
+            <span className="muted small">
+              "Reverter…" numa versão aplicada cria uma requisição nova com o SQL que a desfaz. Ela passa pelo check e pela
+              aprovação e vira a próxima versão, aplicada em todos os bancos na ordem.
+            </span>
           </section>
-        </div>
 
-        {isDba && (
-          <aside className="actions" aria-label="Ações">
-            {pending.length > 0 && top !== null && (
-              <div className="stack" style={{ gap: 6 }}>
-                <HoldButton label="Fazer deploy" disabled={running}
-                  onConfirm={() => run(() => api.deploy(id, top), "versão(ões)")} />
-                <span className="muted small">Segure para confirmar. Até a versão {top}: roda {preview.map((p) => `v${p.version_number}`).join(", ")}, uma por vez.</span>
+          {isDba && latestApplied && (
+            <details className="panel emergency">
+              <summary>Emergência: desfazer agora neste banco</summary>
+              <div className="stack" style={{ paddingTop: 8 }}>
+                <span className="small">
+                  Roda o rollback da v{latestApplied.version_number} direto neste banco, sem requisição. Ela volta a ficar
+                  pendente e o próximo deploy a aplica de novo, a menos que uma reversão entre antes.
+                </span>
+                <HoldButton label={`Desfazer a v${latestApplied.version_number} agora`} tone="danger" disabled={running}
+                  onConfirm={() => run(() => api.rollback(id, applied[1]?.version_number ?? 0), "rollback(s)")} />
               </div>
-            )}
-            <section className="panel">
-              <p className="eyebrow">Voltar</p>
-              {!applied.length ? <p className="muted">Nada aplicado para desfazer.</p> : (
-                <>
-                  <label className="inline">
-                    Voltar até
-                    <select aria-label="Voltar até a versão" value={back} onChange={(e) => setRollbackTo(Number(e.target.value))}>
-                      {backOptions.map((v) => <option key={v} value={v}>{v === 0 ? "0 (desfaz tudo)" : v}</option>)}
-                    </select>
-                  </label>
-                  <p className="muted small" style={{ margin: 0 }}>
-                    Vai desfazer, nesta ordem: {undo.map((a) => a.version_number).join(", ")}. O rollback recria a estrutura,
-                    mas não os dados que uma versão apagou.
-                  </p>
-                  <HoldButton label={`Voltar até a versão ${back}`} tone="danger" disabled={running}
-                    onConfirm={() => run(() => api.rollback(id, back), "rollback(s)")} />
-                </>
-              )}
-            </section>
-          </aside>
-        )}
+            </details>
+          )}
+        </aside>
       </div>
-
     </>
   );
 }

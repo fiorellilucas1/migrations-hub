@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 from app.runner import lint as lint_mod
-from app.runner.liquibase import changeset_sql
+from app.runner.liquibase import changeset_rollback_sql, changeset_sql
 from app.runner.lint import ERROR, WARNING, SquawkError, lint, split_statements
 from app.runner.schema import canonical, diff, diff_summary, normalize
 
@@ -193,3 +193,22 @@ def test_resumo_do_diff_do_rollback():
     s = diff_summary(d)
     assert s.startswith("o rollback não voltou o schema ao estado anterior (") and "em iam.extra, ix_extra" in s
     assert "\n" not in s and "log do runner" in s
+
+
+ROLLBACK_SQL = """-- Lock Database
+UPDATE public.databasechangeloglock SET LOCKED = TRUE WHERE ID = 1 AND LOCKED = FALSE;
+-- Rolling Back ChangeSet: changelogs/core/r2_b.sql::r2-b::dev
+ALTER TABLE public.t1 DROP COLUMN x;
+DELETE FROM public.databasechangelog WHERE ID = 'r2-b' AND AUTHOR = 'dev' AND FILENAME = 'changelogs/core/r2_b.sql';
+-- Rolling Back ChangeSet: changelogs/core/r1_a.yaml::r1-a::dev
+DROP TABLE public.t1;
+DELETE FROM public.databasechangelog WHERE ID = 'r1-a' AND AUTHOR = 'dev' AND FILENAME = 'changelogs/core/r1_a.yaml';
+-- Release Database Lock
+UPDATE public.databasechangeloglock SET LOCKED = FALSE WHERE ID = 1;
+"""
+
+
+def test_rollback_sql_so_do_changeset_pedido():
+    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/core/r2_b.sql", "r2-b") == "ALTER TABLE public.t1 DROP COLUMN x;"
+    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/core/r1_a.yaml", "r1-a") == "DROP TABLE public.t1;"
+    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/core/r9.sql", "r9") == ""

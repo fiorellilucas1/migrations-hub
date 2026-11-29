@@ -45,6 +45,7 @@ export type CheckResult = {
   schema_diff?: string | null;
   error?: string | null;
   baseline?: string | null;
+  rollback_sql?: string | null;
 };
 
 export type Page<T> = { items: T[]; next_cursor?: string | null };

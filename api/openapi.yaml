@@ -490,6 +490,36 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /versions/{version_number}/revert:
+    post:
+      tags: [versions]
+      operationId: revertVersion
+      summary: Reverter uma versão para a frente (só DBA)
+      description: |
+        Cria uma requisição no modo SQL que desfaz a versão: `sql` é o rollback da versão e `rollback_sql` é o
+        SQL dela. No modo SQL, os dois vêm da própria requisição; no modo guiado, do último check que guardou
+        o rollback (`result.rollback_sql`). A reversão passa pelo check, pela aprovação e pelo merge, e vira a
+        próxima versão, aplicada em todos os bancos na ordem.
+      parameters:
+        - name: version_number
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "201":
+          description: A requisição de reversão criada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Já existe uma reversão (aberta ou mergeada), ou a versão é do modo guiado sem o rollback guardado.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /target-databases:
     get:
       tags: [versions]
@@ -1177,6 +1207,9 @@ components:
         publish_error:
           type: [string, "null"]
           description: Último erro ao publicar no Git. O hub tenta de novo sozinho; nulo quando a última tentativa deu certo.
+        reverts_version:
+          type: [integer, "null"]
+          description: Versão que esta requisição desfaz (criada por `POST /versions/{n}/revert`). Nulo nas comuns.
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
 
@@ -1288,7 +1321,8 @@ components:
           type: [object, "null"]
           description: |
             Resultado do runner: `steps` (cada um com `name`, `status` passed|failed|skipped, `seconds` e
-            `detail`), `generated_sql` (SQL do dry-run), `lint` e `warnings` (achados com `rule`, `level`,
+            `detail`), `generated_sql` (SQL do dry-run), `rollback_sql` (o SQL que desfaz o changeset, do
+            `liquibase rollback-count-sql`; base da reversão da versão), `lint` e `warnings` (achados com `rule`, `level`,
             `message`, `statement`), `schema_diff` (antes → depois de aplicar) e `error` (quando o status é
             `error`).
         log: { type: [string, "null"] }
@@ -1410,12 +1444,20 @@ components:
 
     AppliedMigration:
       type: object
-      required: [migration_id, version_number, scope, applied_at]
+      required: [migration_id, version_number, scope, applied_at, request_id, title, reverted_by, revert_request_id]
       properties:
         migration_id: { type: integer, format: int64 }
         version_number: { type: integer }
         scope: { $ref: "#/components/schemas/Scope" }
         applied_at: { $ref: "#/components/schemas/Timestamp" }
+        request_id: { type: integer, format: int64 }
+        title: { type: string }
+        reverted_by:
+          type: [integer, "null"]
+          description: Versão que reverte esta (reversão já mergeada). Nulo se não foi revertida.
+        revert_request_id:
+          type: [integer, "null"]
+          description: Requisição de reversão desta versão (aberta ou mergeada). Nulo se não há.
 
     DeploymentCreate:
       type: object

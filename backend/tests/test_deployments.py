@@ -279,3 +279,79 @@ def test_matriz_sem_versoes(hub):
 def test_matriz_exige_login(hub):
     hub.cookies.clear()
     assert hub.get(f"{API}/version-matrix").status_code == 401
+
+
+
+# --- reverter para a frente -----------------------------------------------------
+
+def merged_with(c, mode, inp, result):
+    """Versão mergeada com a entrada e o resultado de check dados. Devolve (version_number, migration_id)."""
+    [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status)
+                    VALUES (%s, 'Coluna x', %s, 'core', %s, 'merged') RETURNING id""",
+              (user_id(c, 1001), mode, Jsonb(inp)))
+    [m] = sql(c, """INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha,
+                                            version_number, merged_at, merge_commit_sha)
+                    VALUES (%s, %s, %s, 'core', 'local://pr', %s, nextval('migration_version_seq'), now(), %s)
+                    RETURNING id, version_number""",
+              (r["id"], f"r{r['id']}-x", f"changelogs/core/r{r['id']}_x.sql", "a" * 40, "b" * 40))
+    sql(c, "INSERT INTO check_runs (migration_id, status, result, started_at, finished_at) "
+           "VALUES (%s, 'succeeded', %s, now(), now())", (m["id"], Jsonb(result)))
+    return m["version_number"], m["id"]
+
+
+@pytest.fixture()
+def no_reverts(hub):
+    yield hub
+    sql(hub, "DELETE FROM decisions WHERE migration_id IN (SELECT m.id FROM migrations m JOIN requests r ON r.id = m.request_id WHERE r.reverts_version IS NOT NULL)")
+    sql(hub, "DELETE FROM check_runs WHERE migration_id IN (SELECT m.id FROM migrations m JOIN requests r ON r.id = m.request_id WHERE r.reverts_version IS NOT NULL)")
+    sql(hub, "DELETE FROM migrations WHERE request_id IN (SELECT id FROM requests WHERE reverts_version IS NOT NULL)")
+    sql(hub, "DELETE FROM requests WHERE reverts_version IS NOT NULL")
+
+
+def test_reverter_versao_do_modo_sql_troca_sql_e_rollback(no_reverts):
+    hub = no_reverts
+    v, _ = merged_with(hub, "sql", {"sql": "ALTER TABLE iam.member ADD x int;", "rollback_sql": "ALTER TABLE iam.member DROP COLUMN x;"},
+                       {"steps": [], "generated_sql": "ALTER TABLE iam.member ADD x int;"})
+    r = client_as(hub, 1002).post(f"{API}/versions/{v}/revert")
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["title"] == f"Reverte v{v}: Coluna x" and body["mode"] == "sql" and body["reverts_version"] == v
+    assert body["input"] == {"sql": "ALTER TABLE iam.member DROP COLUMN x;", "rollback_sql": "ALTER TABLE iam.member ADD x int;"}
+    assert body["requester"]["github_login"] == "dba-bia" and body["status"] == "awaiting_publish"
+    # uma segunda reversão da mesma versão é recusada
+    again = client_as(hub, 1002).post(f"{API}/versions/{v}/revert")
+    assert again.status_code == 409 and f"#{body['id']}" in again.json()["detail"]
+
+
+def test_reverter_versao_do_modo_guiado_usa_o_rollback_do_check(no_reverts):
+    hub = no_reverts
+    v, _ = merged_with(hub, "guided", GUIDED_OK, {"steps": [], "generated_sql": "ALTER TABLE iam.member ADD email VARCHAR(255);",
+                                                  "rollback_sql": "ALTER TABLE iam.member DROP COLUMN email;"})
+    body = client_as(hub, 1002).post(f"{API}/versions/{v}/revert").json()
+    assert body["input"] == {"sql": "ALTER TABLE iam.member DROP COLUMN email;",
+                             "rollback_sql": "ALTER TABLE iam.member ADD email VARCHAR(255);"}
+
+
+def test_reverter_guiada_sem_rollback_guardado_e_409(no_reverts):
+    v, _ = merged(no_reverts)   # check sem rollback_sql (anterior à captura)
+    r = client_as(no_reverts, 1002).post(f"{API}/versions/{v}/revert")
+    assert r.status_code == 409 and "modo SQL" in r.json()["detail"]
+
+
+def test_reverter_regras(no_reverts):
+    hub = no_reverts
+    assert client_as(hub, 1002).post(f"{API}/versions/999999/revert").status_code == 404
+    v, _ = merged(hub)
+    assert client_as(hub, 1001).post(f"{API}/versions/{v}/revert").status_code == 403   # dev não reverte
+
+
+def test_aplicadas_mostram_titulo_e_reversao(no_reverts):
+    hub = no_reverts
+    dev = target(hub, "dev")
+    v, m = merged_with(hub, "sql", {"sql": "ALTER TABLE iam.member ADD x int;", "rollback_sql": "ALTER TABLE iam.member DROP COLUMN x;"},
+                       {"steps": [], "generated_sql": "x"})
+    applied(hub, m, dev)
+    rev = client_as(hub, 1002).post(f"{API}/versions/{v}/revert").json()
+    [row] = [a for a in client_as(hub, 1001).get(f"{API}/target-databases/{dev}/applied-migrations").json()["items"]
+             if a["version_number"] == v]
+    assert (row["title"], row["revert_request_id"], row["reverted_by"]) == ("Coluna x", rev["id"], None)

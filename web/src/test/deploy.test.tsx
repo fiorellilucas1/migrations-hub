@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { ANA, applied, BIA, deployment, DEV_USERS, fakeApi, pending, TARGETS, version } from "./fakeApi";
+import { ANA, applied, BIA, deployment, detail, DEV_USERS, fakeApi, pending, TARGETS, version } from "./fakeApi";
 import { hold } from "./hold";
 import { renderAt } from "./render";
 
@@ -50,27 +50,29 @@ describe("bancos de destino", () => {
     fakeApi([...base(ANA), ...target1()]);
     renderAt("/databases/1");
     await screen.findByRole("heading", { name: "clientea/dev" });
-    expect(screen.getByRole("heading", { name: "Histórico" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Fazer deploy" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Voltar até/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Histórico de deploys")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Deploy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Reverter v/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Emergência: desfazer agora neste banco")).not.toBeInTheDocument();
   });
 });
 
-describe("deploy e rollback", () => {
-  it("a prévia mostra o SQL até a versão escolhida e o deploy manda o banco e a versão", async () => {
+describe("deploy, reverter e emergência (linha do tempo)", () => {
+  it("clicar numa pendente escolhe o alvo; o cartão diz de onde para onde e o deploy manda o banco e a versão", async () => {
     const calls = fakeApi([...base(BIA), ...target1(),
       { method: "POST", path: "/deployments", status: 202,
         body: { items: [deployment({ id: 60, version_number: 3, status: "queued", log: null })] } }]);
     renderAt("/databases/1");
-    expect(await screen.findByRole("button", { name: "Fazer deploy" })).toBeInTheDocument();
-    expect(screen.getByText(/Até a versão 4: roda v3, v4/)).toBeInTheDocument();
-    expect(screen.getByText(code("CREATE TABLE iam.v4 (id int);"))).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Aplicar até a versão" }), "3");
-    expect(screen.queryByText(code("CREATE TABLE iam.v4 (id int);"))).not.toBeInTheDocument();
-    expect(screen.getByText(code("CREATE TABLE iam.v3 (id int);"))).toBeInTheDocument();
-    expect(screen.getByText(/Até a versão 3: roda v3,? uma por vez/)).toBeInTheDocument();
-    await hold(screen.getByRole("button", { name: "Fazer deploy" }));
-    expect(await screen.findByText("1 versão(ões) na fila: 3.")).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "Deploy" });
+    expect(card.querySelector(".from-to")).toHaveTextContent("v2→v4");
+    expect(within(card).getByRole("button", { name: "Segure para aplicar v3 e v4" })).toBeInTheDocument();
+    expect(within(card).getByText(code("CREATE TABLE iam.v4 (id int);"))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar até a v3" }));
+    expect(screen.getByRole("button", { name: "Aplicar até a v3" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(card).queryByText(code("CREATE TABLE iam.v4 (id int);"))).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Aplicar até a v4" })).toHaveTextContent("fica pendente");
+    await hold(within(card).getByRole("button", { name: "Segure para aplicar v3" }));
+    expect(await screen.findByText("1 versão(ões) na fila: v3.")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ target_database_id: 1, to_version: 3 });
   });
 
@@ -79,36 +81,52 @@ describe("deploy e rollback", () => {
       { method: "POST", path: "/deployments", status: 409,
         body: { type: "about:blank", title: "Conflito", status: 409, detail: "Versões ainda não aplicadas no dev de clientea: 4. Aplique em dev primeiro." } }]);
     renderAt("/databases/1");
-    await hold(await screen.findByRole("button", { name: "Fazer deploy" }));
+    await hold(await screen.findByRole("button", { name: "Segure para aplicar v3 e v4" }));
     expect(await screen.findByText(/Aplique em dev primeiro/)).toBeInTheDocument();
   });
 
-  it("o rollback mostra o que vai desfazer e manda a versão escolhida", async () => {
+  it("reverter pede confirmação, cria a requisição de reversão e abre ela", async () => {
+    const calls = fakeApi([...base(BIA), ...target1(),
+      { method: "POST", path: "/versions/2/revert", status: 201, body: detail({ id: 31, title: "Reverte v2: Versão 2" }) },
+      { path: "/requests/31", body: detail({ id: 31, title: "Reverte v2: Versão 2" }) }]);
+    renderAt("/databases/1");
+    await userEvent.click(await screen.findByRole("button", { name: "Reverter v2" }));
+    expect(calls.some((c) => c.path === "/versions/2/revert")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Criar" }));
+    expect(await screen.findByRole("heading", { name: /#31 Reverte v2/ })).toBeInTheDocument();
+  });
+
+  it("versão já revertida ou com reversão aberta não oferece reverter de novo", async () => {
+    fakeApi([...base(BIA), ...target1({ applied: [applied(2, { reverted_by: 5 }), applied(1, { revert_request_id: 40 })] })]);
+    renderAt("/databases/1");
+    expect(await screen.findByText("revertida pela v5")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "reversão #40" })).toHaveAttribute("href", "/requests/40");
+    expect(screen.queryByRole("button", { name: /Reverter v/ })).not.toBeInTheDocument();
+  });
+
+  it("emergência desfaz só a versão mais recente, segurando o botão vermelho", async () => {
     const calls = fakeApi([...base(BIA), ...target1({ applied: [applied(3), applied(2), applied(1)] }),
       { method: "POST", path: "/target-databases/1/rollback", status: 202,
         body: { items: [deployment({ id: 61, kind: "rollback", version_number: 3, status: "queued", log: null })] } }]);
     renderAt("/databases/1");
-    expect(await screen.findByText(/Vai desfazer, nesta ordem: 3\./)).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Voltar até a versão" }), "0");
-    expect(screen.getByText(/Vai desfazer, nesta ordem: 3, 2, 1\./)).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Voltar até a versão" }), "2");
-    const back = screen.getByRole("button", { name: "Voltar até a versão 2" });
-    expect(back).toHaveClass("danger");
-    await hold(back);
-    expect(await screen.findByText("1 rollback(s) na fila: 3.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByText("Emergência: desfazer agora neste banco"));
+    const btn = screen.getByRole("button", { name: "Desfazer a v3 agora" });
+    expect(btn).toHaveClass("danger");
+    await hold(btn);
+    expect(await screen.findByText("1 rollback(s) na fila: v3.")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ to_version: 2 });
   });
 
-  it("o histórico mostra tipo e status, e o log abre ao clicar", async () => {
+  it("o histórico fica fechado e mostra tipo, status e o log ao clicar", async () => {
     fakeApi([...base(BIA), ...target1({ history: [
       deployment({ id: 71, kind: "rollback", version_number: 2, status: "canceled", log: "Não rodou: o rollback da versão 3 falhou antes (deploy #70)." }),
       deployment({ id: 70, kind: "rollback", version_number: 3, status: "failed", log: "ERROR: relation iam.nao_existe does not exist" }),
     ] })]);
     renderAt("/databases/1");
-    const failed = (await screen.findByText("#70")).closest("details")!;
+    await userEvent.click(await screen.findByText("Histórico de deploys"));
+    const failed = screen.getByText("#70").closest("details")!;
     expect(within(failed).getByText("falhou")).toBeInTheDocument();
     expect(within(failed).getByText("rollback")).toBeInTheDocument();
-    expect(failed).not.toHaveAttribute("open");
     await userEvent.click(within(failed).getByText("#70"));
     expect(failed).toHaveAttribute("open");
     expect(within(failed).getByText(/nao_existe/)).toBeInTheDocument();
