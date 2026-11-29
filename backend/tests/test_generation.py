@@ -4,8 +4,10 @@ import yaml
 from app.generation import GenerationError, generate, slugify
 
 
-def gen(mode, input, scope="core", title="Adicionar email em member", request_id=42):
-    return generate(request_id=request_id, title=title, mode=mode, scope=scope, input=input, author="dev-ana")
+def gen(mode, input, scope="core", title="Adicionar email em member", request_id=42, facts=None):
+    # facts={} por padrão: estado do escopo lido, sem as colunas citadas (vale o rollback automático).
+    return generate(request_id=request_id, title=title, mode=mode, scope=scope, input=input, author="dev-ana",
+                    facts={} if facts is None else facts)
 
 
 def test_slugify():
@@ -259,3 +261,92 @@ def test_operacoes_invalidas(op, message):
     with pytest.raises(GenerationError) as e:
         gen("guided", {"operations": [op]})
     assert message in " | ".join(e.value.errors)
+
+
+# --- estado anterior da coluna (facts) -----------------------------------------------
+
+def changeset_of(ops, facts):
+    return yaml.safe_load(gen("guided", {"operations": ops}, facts=facts).content)["databaseChangeLog"][0]["changeSet"]
+
+
+DEFAULT_OP = {"type": "set_default", "table": "public.plan", "column": "active", "default": "false"}
+
+
+def test_set_default_com_default_anterior_gera_rollback_explicito():
+    # Req. 17: a coluna tinha DEFAULT true; o automático do Liquibase (dropDefaultValue) deixava sem default.
+    cs = changeset_of([DEFAULT_OP], {"public.plan.active": {"default": "true", "nullable": True}})
+    assert cs["rollback"] == [{"addDefaultValue": {"schemaName": "public", "tableName": "plan",
+                                                   "columnName": "active", "defaultValueComputed": "true"}}]
+
+
+def test_set_default_sem_default_anterior_fica_no_automatico():
+    cs = changeset_of([DEFAULT_OP], {"public.plan.active": {"default": None, "nullable": True}})
+    assert "rollback" not in cs
+
+
+def test_coluna_fora_do_estado_fica_no_automatico():
+    assert "rollback" not in changeset_of([DEFAULT_OP], {})
+
+
+def test_rollback_explicito_desfaz_todas_as_operacoes_na_ordem_reversa():
+    ops = [
+        {"type": "create_table", "table": "iam.tag", "columns": [{"name": "id", "data_type": "bigint"}]},
+        {"type": "add_column", "table": "iam.tag", "column": {"name": "code", "data_type": "text"}},
+        {"type": "create_index", "table": "iam.tag", "columns": ["code"], "name": "ix_tag_code"},
+        {"type": "add_foreign_key", "table": "iam.tag", "columns": ["id"], "references_table": "iam.member",
+         "references_columns": ["id"], "name": "fk_tag_member"},
+        {"type": "add_unique", "table": "iam.tag", "columns": ["code"], "name": "uq_tag_code"},
+        {"type": "add_primary_key", "table": "iam.tag", "columns": ["id"], "name": "pk_tag"},
+        {"type": "set_not_null", "table": "iam.tag", "column": "code"},
+        {"type": "drop_not_null", "table": "iam.tag", "column": "code"},
+        DEFAULT_OP,
+        {"type": "rename_column", "table": "iam.tag", "column": "code", "new_name": "codigo"},
+        {"type": "rename_table", "table": "iam.tag", "new_name": "etiqueta"},
+        {"type": "create_sequence", "sequence": "iam.s"},
+        {"type": "rename_sequence", "sequence": "iam.s", "new_name": "s2"},
+    ]
+    cs = changeset_of(ops, {"public.plan.active": {"default": "true", "nullable": True}})
+    t = {"schemaName": "iam", "tableName": "tag"}
+    assert cs["rollback"] == [
+        {"renameSequence": {"schemaName": "iam", "oldSequenceName": "s2", "newSequenceName": "s"}},
+        {"dropSequence": {"schemaName": "iam", "sequenceName": "s"}},
+        {"renameTable": {"schemaName": "iam", "oldTableName": "etiqueta", "newTableName": "tag"}},
+        {"renameColumn": {**t, "oldColumnName": "codigo", "newColumnName": "code"}},
+        {"addDefaultValue": {"schemaName": "public", "tableName": "plan", "columnName": "active",
+                             "defaultValueComputed": "true"}},
+        {"addNotNullConstraint": {**t, "columnName": "code"}},
+        {"dropNotNullConstraint": {**t, "columnName": "code"}},
+        {"dropPrimaryKey": {**t, "constraintName": "pk_tag"}},
+        {"dropUniqueConstraint": {**t, "constraintName": "uq_tag_code"}},
+        {"dropForeignKeyConstraint": {"baseTableSchemaName": "iam", "baseTableName": "tag",
+                                      "constraintName": "fk_tag_member"}},
+        {"dropIndex": {**t, "indexName": "ix_tag_code"}},
+        {"dropColumn": {**t, "columnName": "code"}},
+        {"dropTable": t},
+    ]
+
+
+@pytest.mark.parametrize("op, nullable, message", [
+    ({"type": "set_not_null", "table": "public.plan", "column": "active"}, False, "já é NOT NULL"),
+    ({"type": "drop_not_null", "table": "public.plan", "column": "active"}, True, "já aceita nulo"),
+])
+def test_not_null_que_nao_muda_nada_e_recusado(op, nullable, message):
+    with pytest.raises(GenerationError) as e:
+        gen("guided", {"operations": [op]}, facts={"public.plan.active": {"default": None, "nullable": nullable}})
+    assert message in " | ".join(e.value.errors)
+
+
+def test_not_null_que_muda_passa():
+    op = {"type": "set_not_null", "table": "public.plan", "column": "active"}
+    assert "rollback" not in changeset_of([op], {"public.plan.active": {"default": None, "nullable": True}})
+
+
+def test_sem_estado_lido_recusa_so_quem_precisa():
+    with pytest.raises(GenerationError) as e:
+        generate(request_id=1, title="x", mode="guided", scope="core", input={"operations": [DEFAULT_OP]},
+                 author="dev-ana", facts=None)
+    assert "estado do schema" in e.value.errors[0]
+    # add_column não precisa do estado
+    generate(request_id=1, title="x", mode="guided", scope="core", author="dev-ana", facts=None,
+             input={"operations": [{"type": "add_column", "table": "iam.member",
+                                    "column": {"name": "email", "data_type": "text"}}]})

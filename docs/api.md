@@ -85,7 +85,7 @@ Cria uma requisição e gera o arquivo do changelog na hora.
 }
 ```
 
-As operações vão num changeset só, na ordem da lista. Todas usam um change do Liquibase com rollback automático, então o modo guiado não pede o SQL de desfazer. `table` é sempre `schema.tabela` em minúsculas; nomes de coluna, índice e restrição seguem a mesma regra (até 63 caracteres).
+As operações vão num changeset só, na ordem da lista. Todas usam um change do Liquibase com rollback automático, então o modo guiado não pede o SQL de desfazer. A exceção é `set_default` sobre coluna que já tinha default: aí o changeset ganha um `rollback` explícito, com o inverso de todas as operações e o default anterior (ver "Estado do schema por escopo" em `arquitetura.md`). `table` é sempre `schema.tabela` em minúsculas; nomes de coluna, índice e restrição seguem a mesma regra (até 63 caracteres).
 
 | `type` | Campos | Change do Liquibase |
 | --- | --- | --- |
@@ -105,6 +105,8 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 - Cada coluna de `create_table` e `add_column` tem `name`, `data_type`, `nullable` (padrão `true`), `default` (opcional) e `primary_key` (só em `create_table`).
 - O nome é obrigatório em índice, FK, unique e PK, porque o rollback automático (o `DROP`) usa ele.
 - `default` (na coluna e em `set_default`) aceita só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp`, `gen_random_uuid()`.
+- `set_not_null` em coluna que já é NOT NULL, ou `drop_not_null` em coluna que já aceita nulo, é erro de geração.
+- `set_default`, `set_not_null` e `drop_not_null` precisam do estado do escopo lido pelo runner (`hub.scope_schema`). Sem ele, a geração falha com "estado do schema do escopo ainda não foi lido"; tente de novo em instantes.
 - Fica fora do modo guiado o que não tem rollback automático (drops, mudar tipo) e o que pede SQL livre (view). Use o modo SQL.
 
 **Modo SQL** (`rollback_sql` é obrigatório):
@@ -130,7 +132,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 
 ## `POST /requests/preview`
 
-Mesmo corpo de `POST /requests`, mas não grava nada: devolve `{ "file": { "file_path", "content" }, "errors": [] }` com o arquivo que a criação geraria, ou `{ "file": null, "errors": [...] }` com todos os motivos quando a geração falha. Na prévia, o id da requisição é `0` (o arquivo e o changeset ganham o id de verdade na criação). JSON mal formado é recusado com 400, como na criação. É o que o front usa na prévia do changeset enquanto a requisição é montada.
+Mesmo corpo de `POST /requests`, mas não grava nada: devolve `{ "file": { "file_path", "content" }, "errors": [] }` com o arquivo que a criação geraria, ou `{ "file": null, "errors": [...] }` com todos os motivos quando a geração falha. Na prévia, o id da requisição é `0` (o arquivo e o changeset ganham o id de verdade na criação). JSON mal formado é recusado com 400, como na criação. O front usa só os `errors`, para mostrar os problemas antes de enviar; o arquivo aparece no detalhe da requisição. Usa o estado do escopo da hora, sem gravar.
 
 ## `GET /requests`
 

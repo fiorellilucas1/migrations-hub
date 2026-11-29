@@ -152,9 +152,9 @@ def _baseline_template(cfg: RunnerConfig, path: Path | None = None) -> str:
 
 
 def cleanup_leftovers(cfg: RunnerConfig) -> None:
-    """Apaga bancos run_* que tenham sobrado de execuções interrompidas."""
+    """Apaga bancos run_* e state_* que tenham sobrado de execuções interrompidas."""
     with cfg.admin_conn() as admin:
-        for (db,) in admin.execute("SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%'").fetchall():
+        for (db,) in admin.execute("SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%' OR datname LIKE 'state\\_%'").fetchall():
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
             log.info("banco de teste esquecido apagado: %s", db)
 
@@ -165,8 +165,9 @@ def _labels(scope: str) -> str:
     return "core" if scope == "core" else f"core or {scope_label(scope)}"
 
 
-def _write_changelogs(hub: Connection, provider: GitProvider, job: dict, workdir: Path) -> tuple[str, str]:
-    """Escreve os arquivos da `main` (na ordem do version_number) e o do PR. Devolve (master_main, master_pr)."""
+def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path) -> tuple[str, str]:
+    """Escreve os arquivos da `main` (na ordem do version_number) e o do PR. Devolve (master_main, master_pr).
+    Sem `job`, só a `main` (master_pr fica igual ao master_main)."""
     main = hub.execute(
         """SELECT file_path, merge_commit_sha FROM migrations
            WHERE version_number IS NOT NULL ORDER BY version_number""").fetchall()
@@ -175,14 +176,15 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict, workdir
         (workdir / m["file_path"]).parent.mkdir(parents=True, exist_ok=True)
         (workdir / m["file_path"]).write_text(provider.read_file(m["merge_commit_sha"], m["file_path"]) + "\n")
         includes.append(m["file_path"])
-    pr_file = workdir / job["file_path"]
-    pr_file.parent.mkdir(parents=True, exist_ok=True)
-    pr_file.write_text(provider.read_file(job["commit_sha"], job["file_path"]) + "\n")
-
     def master(files: list[str]) -> str:
         return json.dumps({"databaseChangeLog": [{"include": {"file": f}} for f in files]})
 
     (workdir / "master_main.json").write_text(master(includes))
+    if job is None:
+        return "master_main.json", "master_main.json"
+    pr_file = workdir / job["file_path"]
+    pr_file.parent.mkdir(parents=True, exist_ok=True)
+    pr_file.write_text(provider.read_file(job["commit_sha"], job["file_path"]) + "\n")
     (workdir / "master_pr.json").write_text(master(includes + [job["file_path"]]))
     return "master_main.json", "master_pr.json"
 
@@ -304,6 +306,84 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
                     admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
             except psycopg.Error as e:
                 log.warning("não consegui apagar %s: %s", database, e)
+
+
+# --- estado do schema por escopo -------------------------------------------
+
+COLUMNS_QUERY = """
+    SELECT table_schema || '.' || table_name || '.' || column_name AS key, column_default, is_nullable = 'YES'
+    FROM information_schema.columns
+    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+      AND table_name NOT IN ('databasechangelog', 'databasechangeloglock')
+"""
+
+
+def read_columns(cfg: RunnerConfig, database: str) -> dict[str, dict[str, Any]]:
+    with psycopg.connect(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user,
+                         password=cfg.check_password, dbname=database) as conn:
+        return {key: {"default": default, "nullable": nullable}
+                for key, default, nullable in conn.execute(COLUMNS_QUERY).fetchall()}
+
+
+def stale_scopes(hub: Connection) -> tuple[list[str], int]:
+    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`."""
+    current = hub.execute("SELECT coalesce(max(version_number), 0) AS v FROM migrations").fetchone()["v"]
+    rows = hub.execute(
+        """SELECT s.scope FROM (SELECT 'core' AS scope UNION SELECT DISTINCT scope FROM requests) s
+           LEFT JOIN scope_schema ss ON ss.scope = s.scope
+           WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
+    return [r["scope"] for r in rows], current
+
+
+REFRESH_RETRY_SECONDS = 60.0
+_REFRESH_FAILED: dict[str, float] = {}  # escopo → quando falhou; tenta de novo depois de REFRESH_RETRY_SECONDS
+
+
+def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvider) -> bool:
+    """Refaz o estado das colunas de um escopo desatualizado: baseline + `main` num banco temporário.
+    Devolve False se não havia nada para refazer. Erros ficam no log; a próxima volta tenta de novo."""
+    scopes, current = stale_scopes(hub)
+    now = time.monotonic()
+    scopes = [s for s in scopes if now - _REFRESH_FAILED.get(s, -REFRESH_RETRY_SECONDS) >= REFRESH_RETRY_SECONDS]
+    if not scopes:
+        return False
+    scope = scopes[0]
+    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+                   timeout=cfg.step_timeout)
+    database = f"state_{hashlib.sha1(scope.encode()).hexdigest()[:12]}"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            workdir = Path(tmp)
+            os.chmod(workdir, 0o755)
+            baseline_path, baseline_name = choose_baseline(cfg, scope)
+            template = _baseline_template(cfg, baseline_path)
+            master_main, _ = _write_changelogs(hub, provider, None, workdir)
+            with cfg.admin_conn() as admin:
+                admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
+                admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                    sql.Identifier(database), sql.Identifier(template)))
+            r = lb.run(database, workdir, master_main, ["update"], label_filter=_labels(scope))
+            if not r.ok:
+                raise InfraError(f"a main não aplicou: {_last_error(r.output)}")
+            columns = read_columns(cfg, database)
+        hub.execute(
+            """INSERT INTO scope_schema (scope, main_version, baseline, columns, taken_at)
+               VALUES (%s, %s, %s, %s, now())
+               ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version,
+                 baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, taken_at = now()""",
+            (scope, current, baseline_name, Jsonb(columns)))
+        log.info("estado do escopo %s lido (main v%s, %s colunas)", scope, current, len(columns))
+    except (InfraError, GitError, psycopg.Error, RuntimeError, OSError) as e:
+        log.warning("não consegui ler o estado do escopo %s: %s: %s", scope, type(e).__name__, e)
+        _REFRESH_FAILED[scope] = time.monotonic()
+        return False
+    finally:
+        try:
+            with cfg.admin_conn() as admin:
+                admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
+        except psycopg.Error as e:
+            log.warning("não consegui apagar %s: %s", database, e)
+    return True
 
 
 def _last_error(output: str) -> str:

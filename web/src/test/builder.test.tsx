@@ -55,14 +55,15 @@ describe("construtor da requisição (modo guiado)", () => {
     });
   });
 
-  it("a prévia mostra o arquivo gerado, ou os erros da geração", async () => {
+  it("os erros da geração aparecem antes de enviar (sem mostrar o arquivo)", async () => {
     const calls = fakeApi([...base, { method: "POST", path: "/requests/preview",
       body: { file: null, errors: ["operação 1 (rename_table): tabela 'X' inválida"] } }]);
     renderAt("/requests/new");
     await userEvent.click(await screen.findByRole("button", { name: "+ Renomear tabela" }));
     await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "X");
-    const box = screen.getByRole("region", { name: "Prévia do changeset" });
-    expect(await within(box).findByText("operação 1 (rename_table): tabela 'X' inválida")).toBeInTheDocument();
+    const box = await screen.findByLabelText("Problemas na requisição");
+    expect(within(box).getByText("operação 1 (rename_table): tabela 'X' inválida")).toBeInTheDocument();
+    expect(screen.queryByText(/YAML · Liquibase/)).not.toBeInTheDocument();
     expect(calls.filter((c) => c.path === "/requests/preview").at(-1)!.body).toMatchObject({
       title: "prévia", mode: "guided", input: { operations: [{ type: "rename_table", table: "X", new_name: "" }] },
     });
@@ -111,14 +112,13 @@ describe("modo SQL", () => {
       .toMatchObject({ mode: "sql", input: { rollback_sql: "DROP TABLE a;" } }));
   });
 
-  it("a coluna da direita tem o formulário, o botão e a prévia, nessa ordem", async () => {
+  it("a coluna da direita tem o formulário e o botão, sem a prévia do arquivo", async () => {
     fakeApi([...base, PREVIEW]);
     renderAt("/requests/new");
     const button = await screen.findByRole("button", { name: "Criar requisição" });
-    const preview = screen.getByRole("region", { name: "Prévia do changeset" });
     const title = screen.getByLabelText("Título");
     expect(title.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(button.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Prévia do changeset" })).not.toBeInTheDocument();
   });
 });
 

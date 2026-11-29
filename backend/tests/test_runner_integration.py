@@ -14,7 +14,9 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.git.local import LocalGitProvider
-from app.runner.run import RunnerConfig, run_check_one
+from app.generation import fact_keys
+from app.runner.run import RunnerConfig, refresh_scope_schema, run_check_one
+from app.schema_state import facts_for
 from app.worker import publish_one
 
 pytestmark = pytest.mark.skipif(shutil.which("liquibase") is None or not os.environ.get("HUB_CHECK_DB_PASSWORD"),
@@ -41,9 +43,15 @@ def cfg():
 def checked(hub, provider, cfg, *, mode, inp, scope="core", title="Migration de teste"):
     """Cria a requisição, publica no Git (worker) e roda o check. Devolve (requisição, check_run, decisões)."""
     dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
-    rid = hub.execute("""INSERT INTO requests (requester_id, title, mode, scope, input)
-                         VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-                      (dev, title, mode, scope, Jsonb(inp))).fetchone()["id"]
+    facts, version = {}, None
+    if mode == "guided" and fact_keys(inp["operations"]):  # como a API: lê o estado do escopo e guarda
+        while refresh_scope_schema(cfg, hub, provider):
+            pass
+        facts, version = facts_for(hub, scope, mode, inp)
+    rid = hub.execute("""INSERT INTO requests (requester_id, title, mode, scope, input, schema_facts, schema_version)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                      (dev, title, mode, scope, Jsonb(inp), Jsonb(facts) if version is not None else None,
+                       version)).fetchone()["id"]
     assert publish_one(hub, provider, only_request_id=rid)
     cr = hub.execute("""SELECT cr.id FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
                         WHERE m.request_id = %s""", (rid,)).fetchone()["id"]
@@ -275,7 +283,10 @@ def test_sem_pasta_de_baselines_usa_a_baseline_unica(hub, provider, cfg, tmp_pat
     assert run["status"] == "succeeded" and run["result"]["baseline"] == DEFAULT_BASELINE
 
 
-def test_operacoes_com_rollback_automatico_aplicam_desfazem_e_reaplicam(hub, provider, cfg):
+# name: sem default anterior, todas no rollback automático do Liquibase.
+# created_at: tem default (now()), o changeset ganha o rollback explícito com o inverso de todas.
+@pytest.mark.parametrize("default_column", ["name", "created_at"])
+def test_operacoes_com_rollback_automatico_aplicam_desfazem_e_reaplicam(hub, provider, cfg, default_column):
     ops = {"operations": [
         {"type": "create_table", "table": "iam.address", "columns": [
             {"name": "id", "data_type": "bigint", "primary_key": True}, {"name": "member_id", "data_type": "bigint"},
@@ -286,7 +297,7 @@ def test_operacoes_com_rollback_automatico_aplicam_desfazem_e_reaplicam(hub, pro
         {"type": "add_unique", "table": "iam.address", "columns": ["zip"], "name": "uq_address_zip"},
         {"type": "set_not_null", "table": "iam.address", "column": "zip"},
         {"type": "drop_not_null", "table": "iam.member", "column": "name"},
-        {"type": "set_default", "table": "iam.member", "column": "name", "default": "'sem nome'"},
+        {"type": "set_default", "table": "iam.member", "column": default_column, "default": "'2020-01-01'"},
         {"type": "rename_column", "table": "iam.member_login", "column": "logged_at", "new_name": "logado_em"},
         {"type": "create_table", "table": "iam.tag", "columns": [{"name": "id", "data_type": "bigint", "nullable": False}]},
         {"type": "add_primary_key", "table": "iam.tag", "columns": ["id"], "name": "pk_tag"},
@@ -314,3 +325,26 @@ def test_rollback_com_funcao_dollar_quote_desfaz(hub, provider, cfg):
     assert run["status"] == "succeeded", run["result"]
     assert steps(run)["desfazer"] == "passed"
     assert "Unterminated dollar quote" not in (run["log"] or "")
+
+
+def test_estado_do_escopo_e_lido_e_refeito_quando_a_main_muda(hub, provider, cfg):
+    hub.execute("DELETE FROM scope_schema")
+    while refresh_scope_schema(cfg, hub, provider):
+        pass
+    row = hub.execute("SELECT * FROM scope_schema WHERE scope = 'core'").fetchone()
+    assert row["columns"]["iam.member.created_at"] == {"default": "now()", "nullable": False}
+    assert not refresh_scope_schema(cfg, hub, provider)  # em dia: nada a refazer
+    hub.execute("UPDATE scope_schema SET main_version = main_version - 1 WHERE scope = 'core'")
+    assert refresh_scope_schema(cfg, hub, provider)
+
+
+def test_set_default_sobre_default_existente_desfaz(hub, provider, cfg):
+    # Req. 17: a coluna já tinha default; o rollback automático (DROP DEFAULT) não voltava ao S0.
+    ops = {"operations": [{"type": "set_default", "table": "iam.member", "column": "created_at",
+                           "default": "'2020-01-01'"},
+                          {"type": "add_column", "table": "iam.member", "column": {"name": "apelido", "data_type": "text"}}]}
+    req, run, _ = checked(hub, provider, cfg, mode="guided", inp=ops, title="Default sobre default")
+    assert req["schema_facts"]["iam.member.created_at"]["default"] == "now()"
+    assert run["status"] == "succeeded", run["result"]
+    assert steps(run)["desfazer"] == "passed" and steps(run)["reaplicar"] == "passed"
+    assert "set default now()" in run["result"]["rollback_sql"].lower()

@@ -26,7 +26,7 @@ from .git import GitError, GitProvider, make_provider
 log = logging.getLogger("hub.worker")
 
 PICK = """
-    SELECT r.id, r.title, r.mode, r.scope, r.input, r.branch,
+    SELECT r.id, r.title, r.mode, r.scope, r.input, r.branch, r.schema_facts,
            u.github_id, u.github_login, u.name
     FROM requests r JOIN users u ON u.id = r.requester_id
     WHERE r.status = 'awaiting_publish' {only}
@@ -43,7 +43,7 @@ def author_email(github_id: int, login: str) -> str:
 
 def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
     f = generate(request_id=row["id"], title=row["title"], mode=row["mode"], scope=row["scope"],
-                 input=row["input"], author=row["github_login"])
+                 input=row["input"], author=row["github_login"], facts=row["schema_facts"])
     branch = row["branch"] or f"migration/{row['id']}-{slugify(row['title'])}"
     previous = conn.execute(
         "SELECT file_path FROM migrations WHERE request_id = %s ORDER BY id DESC LIMIT 1", (row["id"],)

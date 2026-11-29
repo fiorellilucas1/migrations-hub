@@ -158,7 +158,7 @@ td.cell.warn { background: var(--warn-bg); }
 button.outline { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 button.outline:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 
-/* Construtor da requisição (components/guided/RequestBuilder.tsx): paleta | operações | título, prévia e envio. */
+/* Construtor da requisição (components/guided/RequestBuilder.tsx): paleta | operações | título, erros e envio. */
 .builder { display: grid; grid-template-columns: 260px minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 .builder.sql { grid-template-columns: minmax(0, 1fr) 380px; }
 @media (max-width: 1100px) { .builder, .builder.sql { grid-template-columns: minmax(0, 1fr); } }
@@ -183,7 +183,6 @@ button.outline:hover:not(:disabled) { background: var(--accent-soft); border-col
 .op-row .op-summary:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
 .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
 .drop-hint { border: 2px dashed #d8cfe6; border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
-pre.preview { max-height: 460px; overflow: auto; font-size: 11.5px; white-space: pre; }
 .actions label input:not([type="checkbox"]):not([type="radio"]) { width: 100%; }
 
 /* Banco de destino como linha do tempo (pages/TargetDetail.tsx). */

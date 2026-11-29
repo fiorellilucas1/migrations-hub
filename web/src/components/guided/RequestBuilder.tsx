@@ -16,7 +16,7 @@ function toBody(v: FormValue): RequestCreate {
 
 /**
  * Construtor da requisição em 3 colunas: paleta de operações (esquerda), operações em linhas que abrem para
- * editar (centro), título, escopo, prévia do changeset e envio (direita). No modo SQL, o centro tem o SQL e o
+ * editar (centro), título, escopo, problemas da geração e envio (direita). No modo SQL, o centro tem o SQL e o
  * rollback. O mesmo para criar e para corrigir (no corrigir, o modo não muda).
  */
 export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit }: {
@@ -37,7 +37,8 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   const sql = v.mode === "sql" ? (v.input as SqlInput) : null;
   const setOps = (operations: GuidedOp[]) => setV({ ...v, input: { operations } });
 
-  // Prévia: pede ao backend o arquivo que a criação geraria, um pouco depois da última mudança.
+  // Validação: pede ao backend a geração (POST /requests/preview) um pouco depois da última mudança e mostra
+  // os erros antes de enviar. O arquivo gerado fica só no detalhe da requisição.
   const bodyKey = useMemo(() => JSON.stringify(toBody({ ...v, title: v.title.trim() || "prévia" })), [v]);
   useEffect(() => {
     if (guided && !guided.length) { setPreview(null); setPreviewError(null); return; }
@@ -155,17 +156,12 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="core ou client:nome"
             onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
         </section>
+        {preview && !preview.file && (
+          <div className="alert warn small" aria-label="Problemas na requisição">{preview.errors.map((e, i) => <div key={i}>{e}</div>)}</div>
+        )}
+        {previewError && <div className="alert warn small">{previewError}</div>}
         {error && <div className="alert bad" role="alert">{error}</div>}
         <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length)}>{busy ? "Enviando…" : submitLabel}</button>
-        <section className="panel" aria-label="Prévia do changeset">
-          <div className="row spread"><p className="eyebrow">Prévia do changeset</p><span className="muted small">YAML · Liquibase</span></div>
-          {preview?.file && <><code className="muted small">{preview.file.file_path}</code><pre className="preview">{preview.file.content}</pre></>}
-          {preview && !preview.file && (
-            <div className="alert warn small">{preview.errors.map((e, i) => <div key={i}>{e}</div>)}</div>
-          )}
-          {previewError && <div className="alert warn small">{previewError}</div>}
-          {!preview && !previewError && <p className="muted small">{guided && !guided.length ? "Adicione uma operação para ver a prévia." : "Gerando…"}</p>}
-        </section>
       </aside>
     </form>
   );

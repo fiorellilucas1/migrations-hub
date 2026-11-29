@@ -42,6 +42,24 @@ Gerado por [`scripts/diagrams/sequencia.py`](../scripts/diagrams/sequencia.py) (
 
 ![Fluxo do runner: fila, sete passos e resultado](img/runner.svg)
 
+### Estado do schema por escopo
+
+Algumas operações do modo guiado precisam saber como a coluna está antes da migration, porque o rollback automático do Liquibase não sabe:
+
+- `set_default`: o rollback automático do `addDefaultValue` é sempre `dropDefaultValue`. Se a coluna já tinha default, o desfazer a deixaria sem default.
+- `set_not_null` / `drop_not_null`: se a coluna já está no estado pedido, a operação não muda nada e o rollback inverteria um estado que a migration não criou.
+
+Com a fila de checks vazia, o runner monta, para cada escopo (`core` e os de requisições), um banco `state_*` com a baseline + a `main`, lê `information_schema.columns` e grava em `hub.scope_schema` (`{"schema.tabela.coluna": {"default", "nullable"}}`, com a versão da `main`). Refaz quando a `main` muda; se falhar, tenta de novo em 60 s.
+
+Na criação e na correção, a API pega desse estado só as colunas que as operações citam e guarda em `requests.schema_facts` (com `schema_version`). A geração continua pura: recebe os fatos. O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo da criação.
+
+- `set_default` sobre coluna com default: o changeset ganha um bloco `rollback` explícito. Como esse bloco substitui o automático do changeset inteiro, ele traz o inverso de todas as operações, na ordem reversa; o do `set_default` volta ao default anterior.
+- `set_not_null` / `drop_not_null` que não mudariam nada: erro de geração.
+- Escopo ainda sem estado lido e operação que precisa dele: erro de geração ("tente de novo em instantes").
+- Coluna fora do estado (criada na própria requisição): vale o rollback automático.
+
+O estado é o da criação. Se outra versão mudar a coluna antes do deploy, o rollback guardado fica desatualizado; comparar com o estado atual é o card de comparação de schema.
+
 ## Onde está cada parte no código
 
 | Etapa | Código |
@@ -50,7 +68,7 @@ Gerado por [`scripts/diagrams/sequencia.py`](../scripts/diagrams/sequencia.py) (
 | Criar e corrigir a requisição, prévia, merge | [`backend/app/routes/requests.py`](../backend/app/routes/requests.py) |
 | Geração do arquivo (função pura) | [`backend/app/generation.py`](../backend/app/generation.py) |
 | Publicação no Git | [`backend/app/worker.py`](../backend/app/worker.py), [`backend/app/git/`](../backend/app/git/) |
-| Checks | [`backend/app/runner/`](../backend/app/runner/) |
+| Checks e estado do schema por escopo | [`backend/app/runner/`](../backend/app/runner/), [`backend/app/schema_state.py`](../backend/app/schema_state.py) |
 | Revisão do DBA e "testar agora" | [`backend/app/routes/review.py`](../backend/app/routes/review.py) |
 | Versões, reversão e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
 | Bancos de destino, deploy, rollback de emergência e matriz de versões | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |

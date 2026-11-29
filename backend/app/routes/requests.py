@@ -13,6 +13,7 @@ from ..auth import current_user
 from ..db import get_conn
 from ..generation import GenerationError, generate
 from ..git import GitError
+from ..schema_state import facts_for
 from ..schemas import RequestCreate, RequestUpdate, check_mode
 from ..versions import CHANGELOG_PATH, changelog_yaml
 
@@ -25,7 +26,7 @@ EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 
 REQUEST_SELECT = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
-           r.reverts_version, r.created_at, r.updated_at,
+           r.reverts_version, r.schema_facts, r.schema_version, r.created_at, r.updated_at,
            u.id AS requester_id, u.github_login AS requester_login, u.name AS requester_name
     FROM requests r
     JOIN users u ON u.id = r.requester_id
@@ -55,7 +56,7 @@ def _run_generation(row: dict[str, Any]):
     """Devolve (arquivo, None) ou (None, motivo)."""
     try:
         f = generate(request_id=row["id"], title=row["title"], mode=row["mode"], scope=row["scope"],
-                     input=row["input"], author=row["requester_login"])
+                     input=row["input"], author=row["requester_login"], facts=row["schema_facts"])
         return f, None
     except GenerationError as e:
         return None, str(e)
@@ -69,6 +70,12 @@ def _load(conn: Connection, request_id: int) -> dict[str, Any]:
 
 
 def _apply_generation(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
+    """Lê o estado das colunas que a geração precisa, guarda na requisição e gera (criar e corrigir).
+    O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo daqui."""
+    facts, version = facts_for(conn, row["scope"], row["mode"], row["input"])
+    conn.execute("UPDATE requests SET schema_facts = %s, schema_version = %s WHERE id = %s",
+                 (Jsonb(facts) if version is not None else None, version, row["id"]))
+    row = {**row, "schema_facts": facts if version is not None else None, "schema_version": version}
     _, error = _run_generation(row)
     conn.execute(
         "UPDATE requests SET status = %s, generation_error = %s, updated_at = now() WHERE id = %s",
@@ -107,11 +114,14 @@ def _decode_cursor(cursor: str) -> int:
 
 
 @router.post("/preview")
-def preview_request(body: RequestCreate, user=Depends(current_user)):
+def preview_request(body: RequestCreate, user=Depends(current_user),
+                    conn: Connection = Depends(get_conn, scope="function")):
     """O arquivo que a criação geraria (id 0), ou os erros da geração. Não grava nada."""
     try:
+        inp = body.input.model_dump(exclude_none=True)
+        facts, _ = facts_for(conn, body.scope, body.mode, inp)
         f = generate(request_id=0, title=body.title, mode=body.mode, scope=body.scope,
-                     input=body.input.model_dump(exclude_none=True), author=user["github_login"])
+                     input=inp, author=user["github_login"], facts=facts)
     except GenerationError as e:
         return {"file": None, "errors": e.errors}
     return {"file": {"file_path": f.file_path, "content": f.content}, "errors": []}

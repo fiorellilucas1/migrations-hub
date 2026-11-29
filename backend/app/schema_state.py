@@ -1,0 +1,24 @@
+"""Estado das colunas de um escopo (tabela `scope_schema`, escrita pelo runner) para a geração do modo guiado."""
+from __future__ import annotations
+
+from typing import Any
+
+from psycopg import Connection
+
+from .generation import fact_keys
+
+
+def facts_for(conn: Connection, scope: str, mode: str, input: dict[str, Any]) -> tuple[dict | None, int | None]:
+    """(fatos, versão da main) das colunas que as operações precisam.
+
+    Sem operação que precise: ({}, None). Escopo ainda sem estado lido: (None, None), e a geração recusa.
+    Coluna que não está no estado (criada na própria requisição ou inexistente) fica fora dos fatos.
+    """
+    keys = fact_keys(input.get("operations") or []) if mode == "guided" else []
+    if not keys:
+        return {}, None
+    row = conn.execute("SELECT main_version, columns FROM scope_schema WHERE scope = %s", (scope,)).fetchone()
+    if row is None:
+        return None, None
+    columns = row["columns"]
+    return {k: columns[k] for k in keys if k in columns}, row["main_version"]

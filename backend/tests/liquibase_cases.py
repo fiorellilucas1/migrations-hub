@@ -48,6 +48,13 @@ CASES = [
         {"type": "rename_sequence", "sequence": "iam.tag_seq", "new_name": "etiqueta_seq"}]}),
 ]
 
+CASES.append(
+    # Default sobre default (req. 17): com o estado anterior, o changeset tem rollback explícito com o inverso.
+    dict(request_id=6, title="Default sobre default", mode="guided", scope="core", input={"operations": [
+        {"type": "set_default", "table": "iam.member_email", "column": "status", "default": "'novo'"},
+        {"type": "add_column", "table": "iam.member_email", "column": {"name": "obs", "data_type": "text"}}]},
+        facts={"iam.member_email.status": {"default": "'ativo'::text", "nullable": True}}))
+
 if __name__ == "__main__":
-    files = [generate(author="dev-ana", **c) for c in CASES]
+    files = [generate(author="dev-ana", **{"facts": {}, **c}) for c in CASES]
     print(json.dumps([[f.file_path, f.content] for f in files]))
