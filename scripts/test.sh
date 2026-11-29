@@ -24,6 +24,7 @@ HUB_API_PORT=$(free_port)
 HUB_SESSION_SECRET=$(openssl rand -hex 32)
 HUB_AUTH_MODE=dev
 HUB_DEV_USER_GITHUB_ID=1001
+HUB_SEED_FILE=./db/seed/test_seed.sql
 HUB_COOKIE_SECURE=false
 HUB_CHECK_DB_PASSWORD=$(openssl rand -hex 16)
 HUB_TARGET_DB_PASSWORD=$(openssl rand -hex 16)
@@ -47,7 +48,6 @@ if ! "${C[@]}" build hub-runner hub-deployer > "$work/build-runner.log" 2>&1; th
 if [ "$(docker inspect -f '{{.State.ExitCode}}' "$("${C[@]}" ps -aq hub-migrate)")" != "0" ]; then
   "${C[@]}" logs hub-migrate; echo "FALHOU: migrations do hub"; exit 1
 fi
-"${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' < db/seed/dev_seed.sql || exit 1
 
 run "pytest (unitários, schema, API e contrato) com cobertura" \
   "${C[@]}" run --rm -T --no-deps -v "$PWD/api:/spec:ro" -e HUB_OPENAPI=/spec/openapi.yaml \

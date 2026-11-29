@@ -35,10 +35,28 @@ services:
       - ./db/changelog:/liquibase/changelog:ro
     command: ["update"]
 
+  # Seed de desenvolvimento: usuários do time e bancos de destino fictícios. Roda a cada `up`, depois das
+  # migrations; o arquivo é idempotente e atualiza os usuários (ON CONFLICT DO UPDATE). Os testes trocam
+  # o arquivo por HUB_SEED_FILE=./db/seed/test_seed.sql.
+  hub-seed:
+    image: postgres:16
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: hub-db
+      PGDATABASE: ${HUB_DB_NAME}
+      PGUSER: ${HUB_DB_USER}
+      PGPASSWORD: ${HUB_DB_PASSWORD}
+    volumes:
+      - ${HUB_SEED_FILE:-./db/seed/dev_seed.sql}:/seed.sql:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/seed.sql"]
+    restart: "no"
+
   hub-api:
     build: backend
     depends_on:
-      hub-migrate:
+      hub-seed:
         condition: service_completed_successfully
     environment:
       HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
@@ -156,6 +174,7 @@ services:
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
       HUB_DEPLOY_TIMEOUT: ${HUB_DEPLOY_TIMEOUT:-300}
+      HUB_DEPLOY_LOCK_TIMEOUT: ${HUB_DEPLOY_LOCK_TIMEOUT:-10s}
       HUB_TARGET_CLIENTEA_DEV_HOST: target-db
       HUB_TARGET_CLIENTEA_DEV_DATABASE: clientea_dev
       HUB_TARGET_CLIENTEA_DEV_USER: postgres

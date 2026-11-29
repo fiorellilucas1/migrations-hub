@@ -49,7 +49,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_WEB_PORT` | Porta do front (`hub-web`) em `127.0.0.1` | `8080` |
 | `HUB_SESSION_SECRET` | Segredo que assina o cookie (pelo menos 32 caracteres) | — |
 | `HUB_AUTH_MODE` | `dev` (login sem GitHub). O modo GitHub ainda não existe. | `dev` |
-| `HUB_DEV_USER_GITHUB_ID` | Usuário do login no modo dev | `1001` |
+| `HUB_DEV_USER_GITHUB_ID` | Usuário do login no modo dev | `1008` |
 | `HUB_COOKIE_SECURE` | Flag `Secure` do cookie (`false` só em teste por http) | `true` |
 | `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
 | `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
@@ -60,6 +60,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
 | `HUB_TARGET_DB_PASSWORD` | Senha do Postgres dos bancos de destino fictícios (`target-db`) | — |
 | `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
+| `HUB_DEPLOY_LOCK_TIMEOUT` | `lock_timeout` das conexões do deployer (deploy e rollback): quanto um comando espera por lock numa tabela do banco de destino antes de ser cancelado | `10s` |
+| `HUB_SEED_FILE` | Seed que o `hub-seed` aplica a cada `up`. O `scripts/test.sh` troca por `db/seed/test_seed.sql`, com os usuários fixos dos testes | `./db/seed/dev_seed.sql` |
 | `HUB_TARGET_ALLOWED` | No `targets.env`: os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432) | `target-db:5432` |
 | `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | No `targets.env` (ou no compose, para os bancos fictícios): a conexão do banco de destino de `connection_ref` `secret/<ref>` | — |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |

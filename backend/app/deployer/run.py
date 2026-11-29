@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,13 +47,25 @@ HINT_LOCK = ("Se o Liquibase foi interrompido, o banco pode ter ficado com a dat
              "confira que nada está rodando nele e libere com `liquibase release-locks`.")
 
 
+LOCK_TIMEOUT = re.compile(r"^\d+(ms|s|min)?$")
+HINT_LOCK_TIMEOUT = ("O banco de destino tinha um lock na tabela por mais que o lock_timeout ({value}, "
+                     "HUB_DEPLOY_LOCK_TIMEOUT): o comando foi cancelado e a transação do changeset desfeita, nada "
+                     "ficou aplicado. Tente de novo quando a tabela estiver livre.")
+
+
 @dataclass(frozen=True)
 class DeployerConfig:
     timeout: int = 300
+    # Quanto o ALTER espera por um lock no banco de destino antes de desistir. Sem isso, um deploy numa tabela
+    # ocupada fica parado até o HUB_DEPLOY_TIMEOUT, segurando a fila das outras queries da tabela atrás dele.
+    lock_timeout: str = "10s"
 
     @classmethod
     def from_env(cls) -> "DeployerConfig":
-        return cls(timeout=int(os.environ.get("HUB_DEPLOY_TIMEOUT", "300")))
+        lock_timeout = os.environ.get("HUB_DEPLOY_LOCK_TIMEOUT", "10s").strip()
+        if not LOCK_TIMEOUT.match(lock_timeout):
+            raise ValueError(f"HUB_DEPLOY_LOCK_TIMEOUT inválido: {lock_timeout!r} (use por exemplo 10s, 500ms, 1min)")
+        return cls(timeout=int(os.environ.get("HUB_DEPLOY_TIMEOUT", "300")), lock_timeout=lock_timeout)
 
 
 @dataclass
@@ -96,11 +109,13 @@ def _liquibase(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], 
         (workdir / job["file_path"]).write_text(content + "\n")
         (workdir / "master.json").write_text(json.dumps({"databaseChangeLog": [{"include": {"file": job["file_path"]}}]}))
         lb = Liquibase(host=target.host, port=target.port, user=target.user, password=target.password,
-                       timeout=cfg.timeout)
+                       timeout=cfg.timeout, url_params=f"options=-c%20lock_timeout%3D{cfg.lock_timeout}")
         r = lb.run(target.database, workdir, "master.json", command, label_filter=labels)
     out.log.append(f"### liquibase {' '.join(command)} --label-filter=\"{labels}\" (exit {r.exit_code}, {r.seconds}s)\n{r.output}")
     if not r.ok and r.exit_code == -1:
         out.log.append(f"O Liquibase passou de {cfg.timeout}s (HUB_DEPLOY_TIMEOUT) e foi interrompido. {HINT_LOCK}")
+    elif not r.ok and "lock timeout" in r.output:
+        out.log.append(HINT_LOCK_TIMEOUT.format(value=cfg.lock_timeout))
     return r.ok
 
 

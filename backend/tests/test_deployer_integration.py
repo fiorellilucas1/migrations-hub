@@ -209,6 +209,30 @@ def test_timeout(hub, provider, cfg, tdb):
     assert "TIMEOUT depois de 1s" in r["log"] and "HUB_DEPLOY_TIMEOUT" in r["log"] and "release-locks" in r["log"]
 
 
+def test_lock_timeout_cancela_rapido_e_nada_fica_aplicado(hub, provider, cfg, tdb):
+    v1 = version(hub, provider, tdb, "CREATE TABLE iam.deploy_lock (id int);", "DROP TABLE iam.deploy_lock;")
+    v2 = version(hub, provider, tdb, "ALTER TABLE iam.deploy_lock ADD COLUMN nome text;",
+                 "ALTER TABLE iam.deploy_lock DROP COLUMN nome;")
+    d1, d2 = queue(hub, tdb, v1, v2)
+    assert deploy_one(hub, provider, cfg, only_deployment_id=d1) and dep(hub, d1)["status"] == "succeeded"
+
+    # Outra sessão segura a tabela (como uma transação longa do app em produção).
+    with target_conn(tdb["target"]) as holder:
+        holder.autocommit = False
+        holder.execute("LOCK TABLE iam.deploy_lock IN ACCESS SHARE MODE")
+        assert deploy_one(hub, provider, replace(cfg, lock_timeout="1s"), only_deployment_id=d2)
+        holder.rollback()
+    r = dep(hub, d2)
+    assert r["status"] == "failed", r["log"]
+    assert "lock timeout" in r["log"] and "HUB_DEPLOY_LOCK_TIMEOUT" in r["log"]
+    assert (r["finished_at"] - r["started_at"]).total_seconds() < 60   # não esperou o HUB_DEPLOY_TIMEOUT (180 s)
+    assert applied_versions(hub, tdb) == [v1["version_number"]]
+    with target_conn(tdb["target"]) as c:
+        cols = [x["column_name"] for x in c.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'iam' AND table_name = 'deploy_lock'")]
+    assert cols == ["id"]
+
+
 def test_label_de_outro_cliente_nao_e_aplicado(hub, provider, cfg, tdb):
     # A API não deixa chegar aqui (a versão não vale para o banco); o deployer confere de novo.
     v1 = version(hub, provider, tdb, "CREATE TABLE iam.deploy_outro (id int);", scope="client:outro")

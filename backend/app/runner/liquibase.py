@@ -19,15 +19,17 @@ class CommandResult:
 
 class Liquibase:
     def __init__(self, *, host: str, port: int, user: str, password: str, timeout: int = 120,
-                 binary: str = "liquibase"):
+                 binary: str = "liquibase", url_params: str = ""):
         self.host, self.port, self.user, self.password = host, port, user, password
         self.timeout, self.binary = timeout, binary
+        self.url_params = url_params  # parâmetros da URL JDBC, sem o "?" (ex.: options=-c%20lock_timeout%3D10s)
 
     def run(self, database: str, changelog_dir: Path, changelog_file: str, command: list[str],
             label_filter: str | None = None) -> CommandResult:
         args = [self.binary, "--show-banner=false", f"--search-path={changelog_dir}",
                 f"--changelog-file={changelog_file}",
-                f"--url=jdbc:postgresql://{self.host}:{self.port}/{database}", *command]
+                f"--url=jdbc:postgresql://{self.host}:{self.port}/{database}"
+                + (f"?{self.url_params}" if self.url_params else ""), *command]
         if label_filter:
             args.append(f"--label-filter={label_filter}")
         env = {**os.environ, "LIQUIBASE_COMMAND_USERNAME": self.user,

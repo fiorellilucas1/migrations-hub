@@ -70,3 +70,14 @@ def test_trava_com_lista_vazia_bloqueia_tudo(monkeypatch):
     _target_env(monkeypatch)
     with pytest.raises(targets.HostNotAllowed):
         targets.resolve("secret/local-dev")
+
+
+def test_lock_timeout_da_config(monkeypatch):
+    from app.deployer.run import DeployerConfig
+    monkeypatch.delenv("HUB_DEPLOY_LOCK_TIMEOUT", raising=False)
+    assert DeployerConfig.from_env().lock_timeout == "10s"
+    monkeypatch.setenv("HUB_DEPLOY_LOCK_TIMEOUT", "500ms")
+    assert DeployerConfig.from_env().lock_timeout == "500ms"
+    monkeypatch.setenv("HUB_DEPLOY_LOCK_TIMEOUT", "10s; DROP TABLE x")
+    with pytest.raises(ValueError, match="HUB_DEPLOY_LOCK_TIMEOUT"):
+        DeployerConfig.from_env()

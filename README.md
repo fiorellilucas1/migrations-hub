@@ -23,11 +23,7 @@ No `.env`, preencha `HUB_DB_PASSWORD`, `HUB_SESSION_SECRET` e `HUB_CHECK_DB_PASS
 docker compose up -d --build
 ```
 
-```bash
-docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < db/seed/dev_seed.sql
-```
-
-Abra o front em `http://127.0.0.1:8080` e escolha o usuário no topo (`dev-ana` ou `dba-bia`). A API e o Swagger ficam em `http://localhost:8000/docs`. O passo a passo está no [guia de uso](docs/uso.md).
+O `hub-seed` carrega os usuários e os bancos de destino de [`db/seed/dev_seed.sql`](db/seed/dev_seed.sql) a cada subida. Abra o front em `http://127.0.0.1:8080` e escolha o usuário no topo. A API e o Swagger ficam em `http://localhost:8000/docs`. O passo a passo está no [guia de uso](docs/uso.md).
 
 Para rodar todos os testes numa stack descartável:
 
