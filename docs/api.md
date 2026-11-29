@@ -281,6 +281,16 @@ Todas as versões (da maior para a menor) e todos os bancos ativos (com os campo
 
 Sem paginação no protótipo.
 
+## `GET /git-tree`
+
+A árvore do Git (é o que a tela Versões mostra), lida do banco do hub (cada commit e cada merge que o hub faz fica em `hub.migrations`), não do `git log`. Funciona igual com o Git local e com o GitHub.
+
+- `main_version`: a maior versão mergeada (ou `null`).
+- `targets`: os bancos ativos, com os campos de `GET /target-databases`.
+- `branches`: uma por requisição com ao menos um commit. Primeiro as abertas (o último commit mais recente primeiro), depois as mergeadas (da maior versão para a menor). Cada uma com `request_id`, `title`, `status`, `scope`, `branch`, `requester_login`, `approved_by` (último DBA que aprovou), `version_number`, `merge_commit_sha`, `merged_at`, `file_path`, `reverts_version`, `reverted_by_version`, `applied_on` (ids dos bancos com a versão aplicada) e `commits`: do mais recente para o mais antigo, com `commit_sha`, `created_at`, `check_status` (do último check do commit, ou `null`) e `lint_findings`.
+
+As branches são desenhadas uma depois da outra, sem cruzar: uma branch que saiu antes de um merge e foi mergeada depois aparece inteira acima dele. Sem paginação no protótipo.
+
 ## `GET /target-databases/{id}/applied-migrations`
 
 As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`). Cada uma traz `request_id` e `title`, `reverted_by` (a versão que a reverteu, já mergeada) e `revert_request_id` (a requisição de reversão aberta ou mergeada).

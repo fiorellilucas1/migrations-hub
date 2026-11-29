@@ -32,6 +32,9 @@ export type Deployment = S["Deployment"];
 export type VersionMatrix = S["VersionMatrix"];
 export type MatrixTarget = VersionMatrix["targets"][number];
 export type MatrixState = MatrixTarget["cells"][number]["state"];
+export type GitTree = S["GitTree"];
+export type GitBranch = GitTree["branches"][number];
+export type GitCommit = GitBranch["commits"][number];
 
 export type DevUser = { github_id: number; github_login: string; name?: string | null; role: "dev" | "dba"; can_approve: boolean };
 

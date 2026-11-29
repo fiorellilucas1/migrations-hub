@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  AppliedMigration, CheckRun, Deployment, PendingVersion, Request, RequestDetail, TargetDatabase, User, Version,
+  AppliedMigration, CheckRun, Deployment, PendingVersion, Request, RequestDetail, TargetDatabase, User,
 } from "../types";
 
 /** Simula a API trocando o `fetch`: cada rota responde o que o teste mandar. Guarda as chamadas. */
@@ -62,11 +62,6 @@ export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
 });
 
 // --- versões, bancos e deploys (Front 2) ---
-
-export const version = (n: number, over: Partial<Version> = {}): Version => ({
-  version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "core",
-  merged_at: NOW, merge_commit_sha: "b".repeat(40), ...over,
-});
 
 export const TARGETS: TargetDatabase[] = [
   { id: 1, client: "clientea", environment: "dev", wave: 1, is_active: true, current_version: 2, pending_count: 1 },

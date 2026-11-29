@@ -71,6 +71,7 @@ O estado é o da criação. Se outra versão mudar a coluna antes do deploy, o r
 | Checks e estado do schema por escopo | [`backend/app/runner/`](../backend/app/runner/), [`backend/app/schema_state.py`](../backend/app/schema_state.py) |
 | Revisão do DBA e "testar agora" | [`backend/app/routes/review.py`](../backend/app/routes/review.py) |
 | Versões, reversão e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
+| Tela Versões: árvore do Git (lida do banco do hub) | [`backend/app/routes/tree.py`](../backend/app/routes/tree.py), [`web/src/pages/GitTree.tsx`](../web/src/pages/GitTree.tsx) |
 | Bancos de destino, deploy, rollback de emergência e matriz de versões | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
 | Banco do hub | [`db/changelog/changes/`](../db/changelog/changes/) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |

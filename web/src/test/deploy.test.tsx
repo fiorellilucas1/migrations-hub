@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { ANA, applied, BIA, deployment, detail, DEV_USERS, fakeApi, pending, TARGETS, version } from "./fakeApi";
+import { ANA, applied, BIA, deployment, detail, DEV_USERS, fakeApi, pending, TARGETS } from "./fakeApi";
 import { hold } from "./hold";
 import { renderAt } from "./render";
 
@@ -20,21 +20,6 @@ const target1 = (over: { history?: unknown[]; applied?: unknown[]; pending?: unk
   { path: "/target-databases/1/pending", body: { items: over.pending ?? [pending(3), pending(4)] } },
   { path: /^\/deployments\?target_database_id=1/, body: { items: over.history ?? [deployment()], next_cursor: null } },
 ];
-
-describe("versões", () => {
-  it("lista da maior para a menor, filtra por escopo e pagina", async () => {
-    const calls = fakeApi([...base(ANA),
-      { path: /^\/versions\?.*cursor=2/, body: { items: [version(1)], next_cursor: null } },
-      { path: /^\/versions/, body: { items: [version(3), version(2, { scope: "client:clientea" })], next_cursor: "2" } }]);
-    renderAt("/versions");
-    expect(await screen.findByRole("link", { name: "#13 Versão 3" })).toHaveAttribute("href", "/requests/13");
-    expect(screen.getByText("client:clientea")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Carregar mais" }));
-    expect(await screen.findByRole("link", { name: "#11 Versão 1" })).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("textbox", { name: "Filtrar por escopo" }), "core");
-    await waitFor(() => expect(calls.at(-1)?.path).toBe("/versions?scope=core&limit=25"));
-  });
-});
 
 describe("bancos de destino", () => {
   it("mostra versão atual e pendentes, com link para o detalhe", async () => {

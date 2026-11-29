@@ -2,13 +2,13 @@ import { NavLink, Route, Routes } from "react-router-dom";
 import { api } from "./api";
 import { UserSwitcher } from "./components/UserSwitcher";
 import { EditRequest } from "./pages/EditRequest";
+import { GitTree } from "./pages/GitTree";
 import { NewRequest } from "./pages/NewRequest";
 import { RequestDetail } from "./pages/RequestDetail";
 import { RequestList } from "./pages/RequestList";
 import { ReviewQueue } from "./pages/ReviewQueue";
 import { TargetDetail } from "./pages/TargetDetail";
 import { TargetList } from "./pages/TargetList";
-import { VersionList } from "./pages/VersionList";
 import { VersionMatrix } from "./pages/VersionMatrix";
 import { useSession } from "./session";
 
@@ -46,7 +46,7 @@ export function App() {
             <Route path="/requests/:id" element={<RequestDetail />} />
             <Route path="/requests/:id/edit" element={<EditRequest />} />
             <Route path="/review" element={<ReviewQueue />} />
-            <Route path="/versions" element={<VersionList />} />
+            <Route path="/versions" element={<GitTree />} />
             <Route path="/databases" element={<TargetList />} />
             <Route path="/matrix" element={<VersionMatrix />} />
             <Route path="/databases/:id" element={<TargetDetail />} />

@@ -1,5 +1,5 @@
 import type {
-  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, TargetDatabase, User, Version, VersionMatrix,
+  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, TargetDatabase, User, VersionMatrix,
 } from "./types";
 
 export const API = "/api/v1";
@@ -54,9 +54,8 @@ export const api = {
   testNow: (migrationId: number) => call<CheckRun>(`/migrations/${migrationId}/check-runs`, { method: "POST" }),
   merge: (requestId: number) => call<RequestDetail>(`/requests/${requestId}/merge`, { method: "POST" }),
 
-  listVersions: (f: { scope?: string; cursor?: string | null }) =>
-    call<Page<Version>>(`/versions${qs({ ...f, limit: 25 })}`),
   versionMatrix: () => call<VersionMatrix>("/version-matrix"),
+  gitTree: () => call<GitTree>("/git-tree"),
   listTargets: () => call<{ items: TargetDatabase[] }>("/target-databases"),
   appliedMigrations: (id: number) => call<{ items: AppliedMigration[] }>(`/target-databases/${id}/applied-migrations`),
   pendingVersions: (id: number, toVersion?: number | null) =>

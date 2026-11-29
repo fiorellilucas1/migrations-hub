@@ -490,6 +490,24 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /git-tree:
+    get:
+      tags: [versions]
+      operationId: getGitTree
+      summary: Árvore do Git (branches, commits, checks, merges e bancos)
+      description: |
+        Cada requisição com ao menos um commit é uma branch. Primeiro as abertas (o último commit mais recente
+        primeiro), depois as mergeadas (da maior versão para a menor). Lido do banco do hub, não do `git log`.
+        Sem paginação no protótipo.
+      responses:
+        "200":
+          description: A main, as branches e os bancos ativos.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitTree" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /versions/{version_number}/revert:
     post:
       tags: [versions]
@@ -1402,6 +1420,62 @@ components:
         pending_count:
           type: integer
           description: Versões mergeadas que se aplicam ao banco (core + as do cliente) e ainda não foram aplicadas.
+
+    GitTree:
+      type: object
+      required: [main_version, branches, targets]
+      properties:
+        main_version:
+          type: [integer, "null"]
+          description: Maior versão mergeada. Nulo se nada foi mergeado.
+        targets:
+          type: array
+          items: { $ref: "#/components/schemas/TargetDatabase" }
+        branches:
+          type: array
+          items:
+            type: object
+            required: [request_id, title, status, scope, branch, requester_login, reverts_version, reverted_by_version,
+                       approved_by, version_number, merge_commit_sha, merged_at, file_path, commits, applied_on]
+            properties:
+              request_id: { $ref: "#/components/schemas/Id" }
+              title: { type: string }
+              status: { $ref: "#/components/schemas/RequestStatus" }
+              scope: { $ref: "#/components/schemas/Scope" }
+              branch: { type: [string, "null"] }
+              requester_login: { type: string }
+              reverts_version:
+                type: [integer, "null"]
+                description: Versão que esta requisição desfaz.
+              reverted_by_version:
+                type: [integer, "null"]
+                description: Versão (mergeada) que desfaz esta.
+              approved_by:
+                type: [string, "null"]
+                description: Login do DBA da última aprovação.
+              version_number: { type: [integer, "null"] }
+              merge_commit_sha: { type: [string, "null"] }
+              merged_at: { type: [string, "null"], format: date-time }
+              file_path: { type: string }
+              applied_on:
+                type: array
+                description: Ids dos bancos onde a versão está aplicada.
+                items: { $ref: "#/components/schemas/Id" }
+              commits:
+                type: array
+                description: Do mais recente para o mais antigo.
+                items:
+                  type: object
+                  required: [migration_id, commit_sha, created_at, check_status, lint_findings]
+                  properties:
+                    migration_id: { $ref: "#/components/schemas/Id" }
+                    commit_sha: { type: string }
+                    created_at: { type: string, format: date-time }
+                    check_status:
+                      type: [string, "null"]
+                      enum: [queued, running, succeeded, failed, error, null]
+                      description: Status do último check do commit. Nulo se não houve check.
+                    lint_findings: { type: integer, description: Achados do lint no último check. }
 
     VersionMatrix:
       type: object

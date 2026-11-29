@@ -338,6 +338,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/git-tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Árvore do Git (branches, commits, checks, merges e bancos)
+         * @description Cada requisição com ao menos um commit é uma branch. Primeiro as abertas (o último commit mais recente
+         *     primeiro), depois as mergeadas (da maior versão para a menor). Lido do banco do hub, não do `git log`.
+         *     Sem paginação no protótipo.
+         *
+         */
+        get: operations["getGitTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/versions/{version_number}/revert": {
         parameters: {
             query?: never;
@@ -921,6 +944,46 @@ export interface components {
             current_version: number | null;
             /** @description Versões mergeadas que se aplicam ao banco (core + as do cliente) e ainda não foram aplicadas. */
             pending_count: number;
+        };
+        GitTree: {
+            /** @description Maior versão mergeada. Nulo se nada foi mergeado. */
+            main_version: number | null;
+            targets: components["schemas"]["TargetDatabase"][];
+            branches: {
+                request_id: components["schemas"]["Id"];
+                title: string;
+                status: components["schemas"]["RequestStatus"];
+                scope: components["schemas"]["Scope"];
+                branch: string | null;
+                requester_login: string;
+                /** @description Versão que esta requisição desfaz. */
+                reverts_version: number | null;
+                /** @description Versão (mergeada) que desfaz esta. */
+                reverted_by_version: number | null;
+                /** @description Login do DBA da última aprovação. */
+                approved_by: string | null;
+                version_number: number | null;
+                merge_commit_sha: string | null;
+                /** Format: date-time */
+                merged_at: string | null;
+                file_path: string;
+                /** @description Ids dos bancos onde a versão está aplicada. */
+                applied_on: components["schemas"]["Id"][];
+                /** @description Do mais recente para o mais antigo. */
+                commits: {
+                    migration_id: components["schemas"]["Id"];
+                    commit_sha: string;
+                    /** Format: date-time */
+                    created_at: string;
+                    /**
+                     * @description Status do último check do commit. Nulo se não houve check.
+                     * @enum {string|null}
+                     */
+                    check_status: "queued" | "running" | "succeeded" | "failed" | "error" | null;
+                    /** @description Achados do lint no último check. */
+                    lint_findings: number;
+                }[];
+            }[];
         };
         VersionMatrix: {
             versions: {
@@ -1583,6 +1646,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionMatrix"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getGitTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A main, as branches e os bancos ativos. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitTree"];
                 };
             };
             401: components["responses"]["Unauthorized"];
