@@ -178,3 +178,31 @@ td.cell.warn { background: var(--warn-bg); }
 /* Botão de contorno roxo (ação secundária). */
 button.outline { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 button.outline:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+
+/* Construtor da requisição (components/guided/RequestBuilder.tsx): paleta | operações | título, prévia e envio. */
+.builder { display: grid; grid-template-columns: 260px minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+.builder.sql { grid-template-columns: minmax(0, 1fr) 380px; }
+@media (max-width: 1100px) { .builder, .builder.sql { grid-template-columns: minmax(0, 1fr); } }
+.palette { gap: 6px; }
+.palette input { width: 100%; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--fg); }
+.palette details { border-bottom: 1px solid var(--line-soft); padding-bottom: 4px; }
+.palette details:last-of-type { border-bottom: none; }
+.palette summary { padding: 8px 4px; font-size: 12px; }
+.palette .cat { font-weight: 700; letter-spacing: .06em; color: var(--fg); }
+.palette-items { display: grid; gap: 1px; padding: 2px 0 4px 10px; }
+.palette-items button { border: none; background: transparent; text-align: left; font-size: 12.5px; color: var(--muted); padding: 6px 8px; border-radius: 6px; }
+.palette-items button:hover { background: var(--accent-soft); color: var(--accent); }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); width: max-content; }
+.segmented label { display: flex; align-items: center; gap: 0; padding: 6px 14px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.segmented label.on { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.op-card { padding: 10px 14px; gap: 10px; }
+.op-card.open { border: 2px solid var(--accent); }
+.op-row { display: flex; align-items: center; gap: 10px; }
+.op-row button:not(.op-summary) { padding: 3px 8px; }
+.op-row .op-summary { all: unset; flex: 1; min-width: 0; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.op-row .op-summary:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+.drop-hint { border: 2px dashed #d8cfe6; border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
+pre.preview { max-height: 460px; overflow: auto; font-size: 11.5px; white-space: pre; }
+.actions label input { width: 100%; }

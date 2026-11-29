@@ -46,12 +46,13 @@ describe("nova requisição", () => {
       { path: "/requests/7", body: detail({ status: "awaiting_publish" }) }]);
     renderAt("/requests/new");
     await userEvent.type(await screen.findByLabelText("Título"), "Adicionar email");
+    await userEvent.click(screen.getByRole("button", { name: "+ Adicionar coluna" }));
     await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "iam.member");
     await userEvent.type(screen.getByLabelText("Nome da coluna"), "email");
     await userEvent.type(screen.getByLabelText("Tipo da coluna"), "varchar(255)");
     await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
     await screen.findByRole("heading", { name: /#7/ });
-    const post = calls.find((c) => c.method === "POST")!;
+    const post = calls.find((c) => c.method === "POST" && c.path === "/requests")!;
     expect(post.body).toEqual({
       title: "Adicionar email", scope: "core", mode: "guided",
       input: { operations: [{ type: "add_column", table: "iam.member",
@@ -90,8 +91,8 @@ describe("detalhe da requisição", () => {
     const calls = fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "rejected" }) },
       { method: "PATCH", path: "/requests/7", body: detail({ status: "awaiting_publish" }) }]);
     renderAt("/requests/7");
-    await userEvent.click(await screen.findByRole("button", { name: "Corrigir" }));
-    const title = screen.getByLabelText("Título");
+    await userEvent.click(await screen.findByRole("link", { name: "Corrigir" }));
+    const title = await screen.findByLabelText("Título");
     await userEvent.clear(title);
     await userEvent.type(title, "Adicionar email (corrigido)");
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));

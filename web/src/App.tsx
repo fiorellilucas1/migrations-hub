@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from "react-router-dom";
 import { api } from "./api";
 import { UserSwitcher } from "./components/UserSwitcher";
+import { EditRequest } from "./pages/EditRequest";
 import { NewRequest } from "./pages/NewRequest";
 import { RequestDetail } from "./pages/RequestDetail";
 import { RequestList } from "./pages/RequestList";
@@ -43,6 +44,7 @@ export function App() {
             <Route path="/" element={<RequestList />} />
             <Route path="/requests/new" element={<NewRequest />} />
             <Route path="/requests/:id" element={<RequestDetail />} />
+            <Route path="/requests/:id/edit" element={<EditRequest />} />
             <Route path="/review" element={<ReviewQueue />} />
             <Route path="/versions" element={<VersionList />} />
             <Route path="/databases" element={<TargetList />} />

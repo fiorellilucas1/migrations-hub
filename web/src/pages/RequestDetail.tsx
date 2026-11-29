@@ -6,7 +6,6 @@ import { DiffBlock, SqlBlock } from "../components/Code";
 import { DecisionForm } from "../components/DecisionForm";
 import { HoldButton } from "../components/HoldButton";
 import { RunnerLog } from "../components/RunnerLog";
-import { RequestForm, type FormValue } from "../components/RequestForm";
 import { StatusBadge } from "../components/StatusBadge";
 import { Tabs, type Tab } from "../components/Tabs";
 import { useSession } from "../session";
@@ -29,7 +28,6 @@ export function RequestDetail() {
   const { me } = useSession();
   const [req, setReq] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
 
@@ -117,18 +115,6 @@ export function RequestDetail() {
           {inProgress(req) && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
           <Findings items={findingsOf(run)} />
 
-          {editing && (
-            <section className="panel">
-              <div className="row spread"><h2>Corrigir</h2><button onClick={() => setEditing(false)}>Cancelar</button></div>
-              <p className="muted small">A correção gera um commit novo e invalida a aprovação anterior.</p>
-              <RequestForm editing initial={{ title: req.title, scope: req.scope, mode: req.mode, input: req.input } as FormValue}
-                submitLabel="Salvar correção"
-                onSubmit={async (b) => {
-                  const r = await api.updateRequest(req.id, { title: b.title, scope: b.scope, input: b.input });
-                  setReq(r); setEditing(false);
-                }} />
-            </section>
-          )}
 
           <div className="center-split">
             <section className="panel"><Tabs label="Conteúdo da requisição" tabs={tabs} /></section>
@@ -144,7 +130,7 @@ export function RequestDetail() {
 
         <aside className="actions" aria-label="Ações">
           {isDba && req.status === "approved" && <HoldButton label="Segure para fazer merge" onConfirm={merge} />}
-          {canEdit && !editing && <button className="block" onClick={() => setEditing(true)}>Corrigir</button>}
+          {canEdit && <Link className="button block" to={`/requests/${req.id}/edit`}>Corrigir</Link>}
 
           {canDecide && latest && (
             <section className="panel">

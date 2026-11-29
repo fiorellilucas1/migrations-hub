@@ -1,5 +1,5 @@
 import type {
-  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestUpdate, ReviewQueueItem, TargetDatabase, User, Version, VersionMatrix,
+  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, TargetDatabase, User, Version, VersionMatrix,
 } from "./types";
 
 export const API = "/api/v1";
@@ -42,6 +42,8 @@ export const api = {
   listRequests: (f: { status?: string; mine?: boolean; cursor?: string | null; limit?: number }) =>
     call<Page<Request>>(`/requests${qs({ ...f, limit: f.limit ?? 20 })}`),
   getRequest: (id: number) => call<RequestDetail>(`/requests/${id}`),
+  previewRequest: (body: RequestCreate) =>
+    call<RequestPreview>("/requests/preview", { method: "POST", body: JSON.stringify(body) }),
   createRequest: (body: RequestCreate) => call<RequestDetail>("/requests", { method: "POST", body: JSON.stringify(body) }),
   updateRequest: (id: number, body: RequestUpdate) =>
     call<RequestDetail>(`/requests/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

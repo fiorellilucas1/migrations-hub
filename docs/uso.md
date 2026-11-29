@@ -62,11 +62,16 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 
 1. Abra `http://127.0.0.1:8080` (serviço `hub-web`).
 2. No topo, escolha o usuário: por exemplo `dev-igor-matos` (dev) ou `dba-matheus-alves` (DBA que aprova). A troca é na hora, sem mexer no `.env`.
-3. **Requisições** lista tudo, com filtro por status e "só as minhas". **Nova** cria uma requisição no modo guiado ou SQL.
+3. **Requisições** lista tudo, com filtro por status e "só as minhas". **Nova** cria uma requisição, em 3 colunas:
+   - **esquerda** (modo guiado): a paleta de operações, por categoria (Tabelas, Colunas, Índices e restrições, Sequências), cada uma abrindo com um clique, e uma busca ("índice", "renomear"...). Clicar numa operação a adiciona no fim da lista;
+   - **centro:** a escolha Guiado/SQL e as operações, cada uma numa linha com a frase do que faz ("Renomear a coluna `name` para `nome` em `iam.member`"). Clicar na linha abre os campos; ↑ ↓ mudam a ordem e ✕ remove. No modo SQL, o centro tem o SQL e o rollback;
+   - **direita:** título, escopo, a **prévia do changeset** (o arquivo que a criação vai gerar, pedido ao `POST /requests/preview` enquanto você preenche, ou os erros da geração) e **Criar requisição**.
+
+   As 13 operações do modo guiado têm rollback automático: criar e renomear tabela; adicionar e renomear coluna, tornar obrigatória ou opcional, definir default; índice (único ou não), chave estrangeira (sempre `NOT VALID`), unique e chave primária; criar e renomear sequência. Índice, FK, unique e PK precisam de nome (o rollback usa); em branco, vai o nome sugerido, que aparece no campo. O resto (drops, mudar tipo, views) é pelo modo SQL.
 4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks. São 3 colunas:
    - **esquerda:** **Rodar checks** no topo (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API), os passos do check com status e tempo, a baseline usada e os outros checks do commit (clique para ver um deles);
    - **centro:** os avisos (lint, check desatualizado, erros) e, lado a lado, as abas **SQL do dry-run**, **Diff do schema**, **Arquivo gerado** e **Commits** (os commits anteriores e os checks de cada um) e o **Log do runner** do check escolhido, uma seção por etapa (baseline, preparar, dry-run, lint com o comando e os achados do Squawk, aplicar, desfazer, reaplicar). As etapas que falharam e o lint com achado já abrem expandidos. Em telas mais estreitas, o log vai para baixo das abas;
-   - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**. O DBA vê o formulário de decisão quando a requisição está aguardando, e **Segure para fazer merge** quando está aprovada.
+   - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando, e **Segure para fazer merge** quando está aprovada.
 5. **Confirmar segurando.** Aprovar, fazer merge, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
 6. **Fila do DBA** (só para DBA) lista o que está pronto para revisar, com os avisos de cada requisição (irreversível, quantidade de avisos, check desatualizado). A decisão é tomada no detalhe.
 7. **Versões** lista as versões mergeadas, da maior para a menor, com filtro por escopo e link para a requisição.
