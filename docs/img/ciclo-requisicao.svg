@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 800" width="1500" height="800" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Ciclo de vida de uma requisição</title>
-<desc>Cada coluna é uma etapa do fluxo, com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking; ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a awaiting_checks. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para awaiting_publish e gera commit novo. Depois do merge, a requisição fica em merged; o deploy tem um status próprio por versão e banco: POST /deployments cria deployments em queued, o hub-deployer leva a running e, ao terminar, a succeeded ou failed; depois de uma falha, os seguintes do mesmo banco ficam canceled.</desc>
+<desc>Cada coluna é uma etapa do fluxo, com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking; ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a awaiting_checks. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para awaiting_publish e gera commit novo. Depois do merge, a requisição fica em merged; o deploy tem um status próprio por versão e banco: POST /deployments cria deployments em queued, o hub-deployer leva a running e, ao terminar, a succeeded ou failed; depois de uma falha, os seguintes do mesmo banco ficam canceled. Desfazer uma versão é revertê-la para a frente (POST /versions/N/revert cria uma requisição que vira uma versão nova); o rollback direto é só de emergência.</desc>
 <style>
  .bg{fill:#ffffff}
  .band{fill:#f6f8fa;stroke:#d0d7de}
@@ -99,7 +99,7 @@
 <rect class="chip" x="1259" y="76" width="76" height="20" rx="10"/>
 <text class="ct" x="1297.0" y="90" text-anchor="middle">target-db</text>
 <text class="ln" x="1259" y="120">POST /deployments (até a versão N)</text>
-<text class="ln" x="1259" y="137">POST .../rollback (volta até N)</text>
+<text class="ln" x="1259" y="137">reverter = versão nova</text>
 <text class="ln" x="1259" y="154">grava: deployments, databasechangelog</text>
 <line x1="1255" y1="176" x2="1470" y2="176" stroke="#d0d7de" stroke-width="1"/>
 <rect class="start node" x="57.0" y="246" width="160" height="48" rx="24"/>
@@ -176,8 +176,8 @@
 <text class="lbl" x="1407" y="617" text-anchor="end">seguintes</text>
 <text class="ln" x="1258" y="693">já aplicada fora do hub:</text>
 <text class="ln" x="1258" y="709">succeeded sem rodar o Liquibase</text>
-<text class="ln" x="1258" y="733">rollback: os mesmos status,</text>
-<text class="ln" x="1258" y="749">um por versão, da maior à menor</text>
+<text class="ln" x="1258" y="733">rollback de emergência: mesmos</text>
+<text class="ln" x="1258" y="749">status, um por versão, do topo</text>
 <text class="ln" x="34" y="740">Cada coluna é uma etapa.</text>
 <text class="ln" x="34" y="756">O status dentro dela é o que</text>
 <text class="ln" x="34" y="772">o serviço da etapa pega.</text>

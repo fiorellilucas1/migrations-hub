@@ -1,15 +1,16 @@
 # migrations-hub
 
 Protótipo do hub de migrations. O hub cuida do processo de uma migration:
-1. alguém pede a mudança no banco;
-2. o hub gera o arquivo do changelog;
-3. abre o PR;
-4. roda os checks num banco descartável;
-5. o DBA aprova ou reprova.
+1. alguém pede a mudança no banco, no modo guiado (13 operações com rollback automático) ou em SQL;
+2. o hub gera o arquivo do changelog e abre o PR;
+3. roda os checks num banco descartável: dry-run, lint (Squawk), aplicar, desfazer e reaplicar;
+4. o DBA aprova ou reprova (quem pediu não aprova a própria);
+5. o merge dá o número da versão;
+6. o DBA aplica as versões nos bancos de destino, em ordem, e desfaz uma versão revertendo para a frente (uma versão nova).
 
 O motor que gera, aplica e registra as migrations é o **Liquibase**.
 
-Estado atual: **requisição → geração → PR → checks → aprovação do DBA**. Merge, versões, deploy em ondas e avisos no Discord ainda não existem.
+Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino locais e fictícios. Ainda não existem: o provider do GitHub App (PRs de verdade), o login pelo GitHub, o cofre de segredos, o deploy em ondas e os avisos no Discord.
 
 ## Começar
 

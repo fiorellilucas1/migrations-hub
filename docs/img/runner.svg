@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1470 600" width="1470" height="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Fluxo do runner de checks</title>
-<desc>O hub-runner pega um check_run em queued da fila (a requisição vai de awaiting_checks para checking) e roda sete passos num banco run_id do check-db: preparar (copia a baseline, aplica a main, foto S0), dry-run, lint, aplicar (foto S1 e diff), desfazer (foto S2, que tem que ser igual a S0), reaplicar e fechar (apaga o banco e grava o resultado). Todos rodam, menos os que dependem de um passo que falhou, que ficam skipped. No fim: succeeded leva a requisição a awaiting_dba; failed grava uma decisão automática e leva a rejected; error volta a requisição para awaiting_checks, sem decisão.</desc>
+<desc>O hub-runner pega um check_run em queued da fila (a requisição vai de awaiting_checks para checking) e roda sete passos num banco run_id do check-db: preparar (copia a baseline, aplica a main, foto S0), dry-run, lint (Squawk e a regra irreversible), aplicar (foto S1 e diff), desfazer (guarda o SQL do rollback com rollback-count-sql; foto S2, que tem que ser igual a S0), reaplicar e fechar (apaga o banco e grava o resultado). Todos rodam, menos os que dependem de um passo que falhou, que ficam skipped. No fim: succeeded leva a requisição a awaiting_dba; failed grava uma decisão automática e leva a rejected; error volta a requisição para awaiting_checks, sem decisão.</desc>
 <style>
  .bg{fill:#ffffff}
  .box{fill:#f6f8fa;stroke:#d0d7de}
@@ -70,8 +70,8 @@
 <text class="num" x="442" y="142">3</text>
 <text class="ht" x="458" y="142">Lint</text>
 <rect class="chip" x="440" y="164" width="110" height="19" rx="9.5"/>
-<text class="ct" x="495.0" y="177" text-anchor="middle">regras próprias</text>
-<text class="ln mono" x="442" y="204" xml:space="preserve" font-size="11">regras sobre o SQL</text>
+<text class="ct" x="495.0" y="177" text-anchor="middle">Squawk</text>
+<text class="ln mono" x="442" y="204" xml:space="preserve" font-size="11">Squawk + irreversible</text>
 <text class="ln mono" x="442" y="222" xml:space="preserve" font-size="11">→ lint, warnings</text>
 <line x1="440" y1="312" x2="610" y2="312" stroke="#d0d7de"/>
 <text class="muted" x="442" y="330">se falhar:</text>
@@ -99,8 +99,8 @@
 <text class="ht" x="868" y="142">Desfazer</text>
 <rect class="chip" x="850" y="164" width="65" height="19" rx="9.5"/>
 <text class="ct" x="882.5" y="177" text-anchor="middle">check-db</text>
-<text class="ln mono" x="852" y="204" xml:space="preserve" font-size="11">liquibase rollback-count</text>
-<text class="ln mono" x="852" y="222" xml:space="preserve" font-size="11">  --count=1</text>
+<text class="ln mono" x="852" y="204" xml:space="preserve" font-size="11">guarda rollback-count-sql</text>
+<text class="ln mono" x="852" y="222" xml:space="preserve" font-size="11">rollback-count --count=1</text>
 <text class="ln mono" x="852" y="240" xml:space="preserve" font-size="11">foto S2</text>
 <text class="ln mono" x="852" y="258" xml:space="preserve" font-size="11">S2 = S0 ? (sem ordem</text>
 <text class="ln mono" x="852" y="276" xml:space="preserve" font-size="11">  das colunas)</text>

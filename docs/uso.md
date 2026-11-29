@@ -255,7 +255,7 @@ curl -s -b dba.txt -H 'content-type: application/json' "$API/migrations/$MIG/dec
 
 ### 4.5 Rollback que não desfaz
 
-O check reprova no passo **Desfazer**: depois do rollback, o schema não volta igual. O passo **Reaplicar** também falha, porque a tabela continua existindo.
+O check reprova no passo **Desfazer**: depois do rollback, o schema não volta igual. O passo **Reaplicar** é pulado. O detalhe do passo e o motivo da reprovação trazem um resumo (quantas linhas e quais objetos mudaram); o diff completo fica no log do runner, na seção "desfazer (diff)".
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
@@ -343,7 +343,7 @@ docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git log --grap
 docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git show main:changelogs/changelog.yaml
 ```
 
-Depois do merge, as outras requisições que ainda não foram mergeadas mostram "check desatualizado" até rodar o "testar agora", porque o check delas foi feito contra a `main` antiga.
+Depois do merge, as outras requisições que ainda não foram mergeadas mostram "check desatualizado" até rodar os checks de novo ("Rodar checks" no front, o "testar agora" da API), porque o check delas foi feito contra a `main` antiga.
 
 ### 4.10 Deploy
 
@@ -407,7 +407,7 @@ A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o
 
 | O quê | Como |
 | --- | --- |
-| Logs | `docker compose logs -f hub-api hub-worker hub-runner` |
+| Logs | `docker compose logs -f hub-api hub-worker hub-runner hub-deployer` |
 | Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
 | Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
 | Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |
@@ -497,7 +497,7 @@ Cuidados:
 | 401 em tudo | Faltou o cookie (`-b arquivo.txt`) ou a sessão expirou (8 h). Faça login de novo. |
 | 403 em `/me` | O usuário de `HUB_DEV_USER_GITHUB_ID` não está em `hub.users`. Confira o `dev_seed.sql` e suba de novo (`docker compose up -d`), que o `hub-seed` aplica. |
 | Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-worker`. |
-| Requisição parada em `awaiting_checks` | O runner não está pegando a fila: veja se o `hub-runner` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use o "testar agora". |
+| Requisição parada em `awaiting_checks` | O runner não está pegando a fila: veja se o `hub-runner` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use "Rodar checks" (o "testar agora" da API). |
 | Requisição parada em `checking` | O runner está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-runner`. |
 | Deploy parado em `queued` | O `hub-deployer` não está de pé, ou há outro deploy `running` no mesmo banco. Olhe o log do `hub-deployer`. |
 | Deploy `failed` com "lock timeout" | Outra sessão segurava a tabela no banco de destino por mais que `HUB_DEPLOY_LOCK_TIMEOUT` (padrão `10s`). O comando foi cancelado e nada ficou aplicado; faça o deploy de novo quando a tabela estiver livre. |

@@ -25,7 +25,9 @@ O usuário precisa existir e estar ativo em `hub.users`. Senão, a resposta é 4
 | --- | --- | --- | --- |
 | Criar, listar e ver requisições e migrations | ✓ | ✓ | ✓ |
 | Corrigir a própria requisição (`PATCH`) | ✓ | ✓ | ✓ |
+| Ver versões, bancos de destino, deploys e a matriz | ✓ | ✓ | ✓ |
 | Fila do DBA, "testar agora" e merge | | ✓ | ✓ |
+| Deploy, reverter uma versão e rollback de emergência | | ✓ | ✓ |
 | Aprovar ou reprovar | | | ✓ (não aprova a própria requisição) |
 
 ## Erros
@@ -152,7 +154,7 @@ Detalhe da requisição, com o pipeline inteiro:
 {
   "id": 1, "title": "Adicionar email em member", "mode": "guided", "scope": "core",
   "status": "awaiting_dba", "generation_error": null,
-  "branch": "migration/1-adicionar-email-em-member", "publish_error": null,
+  "branch": "migration/1-adicionar-email-em-member", "publish_error": null, "reverts_version": null,
   "requester": { "id": 1, "github_login": "dev-ana", "name": "Ana (dev)" },
   "input": { "operations": [ ... ] },
   "generated_file": { "file_path": "changelogs/core/r1_adicionar-email-em-member.yaml", "content": "..." },
@@ -177,8 +179,10 @@ Detalhe da requisição, com o pipeline inteiro:
 | --- | --- |
 | `steps` | Lista de passos, cada um com `name`, `status` (`passed`, `failed` ou `skipped`), `seconds` e `detail` |
 | `generated_sql` | SQL do changeset, tirado do dry-run |
-| `lint` e `warnings` | Achados do lint, com `rule`, `level`, `message` e `statement`. `rule` é o nome da regra do Squawk (por exemplo `adding-required-field`, `require-concurrent-index-creation`) ou `irreversible`, a regra própria |
+| `rollback_sql` | SQL que desfaz o changeset (`liquibase rollback-count-sql`, antes do passo desfazer). É a base da reversão da versão |
+| `lint` e `warnings` | Achados do lint, com `rule`, `level`, `message` e `statement` (`lint` tem todos; `warnings` é só o recorte dos avisos). `rule` é o nome da regra do Squawk (por exemplo `adding-required-field`, `require-concurrent-index-creation`) ou `irreversible`, a regra própria |
 | `schema_diff` | Diferença do schema antes e depois de aplicar |
+| `baseline` | A baseline usada no check (ver a baseline por escopo em `uso.md`) |
 | `error` | Preenchido só quando o status é `error` |
 
 ## `PATCH /requests/{id}`

@@ -13,10 +13,11 @@ backend/
     schemas.py              formato das entradas (Pydantic)
     generation.py           requisição -> arquivo do changelog (função pura)
     views.py                montagem das respostas de migration, check e decisão
-    routes/                 me, requests, review (fila, decisões, "testar agora"), versions, deployments
+    routes/                 me, requests (com a prévia), review (fila, decisões, "testar agora"), versions (com a reversão),
+                            deployments (bancos, deploy, rollback de emergência, matriz)
     git/                    GitProvider e o provider local
     worker.py               fila de publicação (hub-worker)
-    runner/                 fluxo do checker (hub-runner): lint, liquibase, schema, run
+    runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (secret por variável de ambiente), run
   tests/                    pytest
   Dockerfile                imagem da API e do worker
@@ -24,12 +25,15 @@ backend/
 db/
   changelog/                migrations do próprio hub (Liquibase)
   liquibase/Dockerfile      imagem do hub-migrate
-  seed/                     dados fictícios de dev e a baseline fictícia dos checks; baselines/ é a pasta padrão de baselines por escopo
+  seed/                     dev_seed.sql (usuários do time e bancos fictícios, aplicado pelo hub-seed), test_seed.sql (usuários fixos
+                            dos testes), a baseline fictícia dos checks e baselines/, a pasta padrão de baselines por escopo
   targets/init.sh           cria os bancos de destino fictícios (clientea_dev e clientea_prod) no target-db
 web/                        front (React + Vite + TypeScript)
   src/api-types.ts          tipos gerados do contrato (npm run types); o test.sh confere se estão em dia
   src/api.ts                chamadas à API, erros problem+json viram mensagem
-  src/pages/                Requisições, Nova, Detalhe, Fila do DBA, Versões, Bancos, Detalhe do banco
+  src/pages/                Requisições, Nova, Corrigir, Detalhe, Fila do DBA, Versões, Bancos, Detalhe do banco (linha do tempo), Matriz
+  src/components/guided/    construtor da requisição: catálogo das operações do modo guiado e a tela em 3 colunas
+  src/components/           HoldButton (segurar para confirmar), Tabs, Code (SQL e diff com cores), RunnerLog, CheckRunView, DecisionForm
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
 scripts/                    test.sh, as provas com o Liquibase e add-target.sh (cadastra banco de destino)
@@ -73,16 +77,17 @@ scripts/test.sh              # tudo
 SKIP_LINT=1 scripts/test.sh  # sem o lint do contrato (npx @redocly/cli)
 ```
 
-O script sobe uma stack descartável, com `.env` e portas gerados na hora, então não mexe no seu ambiente. Ele aplica as migrations e o seed, roda as etapas abaixo e derruba tudo no fim. Todas as etapas rodam, e o resumo mostra quais passaram.
+O script sobe uma stack descartável, com `.env` e portas gerados na hora, então não mexe no seu ambiente. Ele aplica as migrations e o `test_seed.sql` (pelo `hub-seed`, com `HUB_SEED_FILE`), roda as etapas abaixo e derruba tudo no fim. Todas as etapas rodam, e o resumo mostra quais passaram.
 
 | Etapa | O que testa |
 | --- | --- |
-| pytest | Geração, sessão, schema do banco (cada constraint pelo nome), API e revisão. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
-| runner | Integração do runner dentro do container dele, com Liquibase e `check-db` de verdade |
-| deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível no log, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado |
+| pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, merge, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
+| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo, o SQL de rollback guardado e um check com todas as operações do modo guiado |
+| deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado |
 | ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
-| arquivos gerados | Os arquivos que o hub gera rodam no Liquibase (update, filtro por label e rollback) |
+| arquivos gerados | Os arquivos que o hub gera (inclusive um com todas as operações do modo guiado) rodam no Liquibase: update, filtro por label e rollback |
+| front | Tipos do contrato em dia, `tsc` e Vitest |
 | lint | `@redocly/cli lint` no contrato |
 
 Para rodar só o pytest numa stack que já está de pé:
