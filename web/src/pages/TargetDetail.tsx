@@ -162,7 +162,6 @@ export function TargetDetail() {
         )}
       </div>
 
-      <p><Link to="/databases">← Voltar para os bancos</Link></p>
     </>
   );
 }

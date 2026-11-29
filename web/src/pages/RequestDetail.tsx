@@ -182,7 +182,6 @@ export function RequestDetail() {
         </aside>
       </div>
 
-      <p><Link to="/">← Voltar para a lista</Link></p>
     </>
   );
 }
