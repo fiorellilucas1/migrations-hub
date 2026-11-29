@@ -88,7 +88,7 @@ export function RequestDetail() {
         <div className="row">
           <h1>#{req.id} {req.title}</h1>
           <StatusBadge status={req.status} />
-          {irreversible && <span className="badge bad">irreversível</span>}
+          {irreversible && <span className="badge warn">irreversível</span>}
           <span className="badge">{req.scope}</span>
         </div>
         <span className="muted small">

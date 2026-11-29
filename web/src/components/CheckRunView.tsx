@@ -12,8 +12,8 @@ export function Findings({ items }: { items: LintFinding[] }) {
   return (
     <div className="stack">
       {items.map((f, i) => (
-        <div key={i} className={`alert ${f.level === "error" || f.rule === "irreversible" ? "bad" : "warn"}`}>
-          <span className={`badge ${f.level === "error" || f.rule === "irreversible" ? "bad" : "warn"}`}>{f.rule}</span>{" "}
+        <div key={i} className={`alert ${f.level === "error" ? "bad" : "warn"}`}>
+          <span className={`badge ${f.level === "error" ? "bad" : "warn"}`}>{f.rule}</span>{" "}
           {f.message} <code>{f.statement}</code>
         </div>
       ))}

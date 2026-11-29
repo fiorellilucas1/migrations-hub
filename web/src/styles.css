@@ -109,7 +109,9 @@ textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; min-height:
 label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 label.inline { display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: 13px; }
 label.ack { display: flex; gap: 10px; align-items: flex-start; color: var(--fg); font-size: 13px; line-height: 1.45; border: 1px solid var(--bad-line); background: var(--panel); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
-label.ack input { margin-top: 2px; accent-color: var(--bad-strong); }
+label.ack input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--bad-strong); }
+label.ack { font-family: var(--sans); }
+label.ack code { display: block; margin-top: 6px; font-size: 12px; overflow-wrap: anywhere; }
 
 /* Segurar para confirmar: o preenchimento cresce enquanto o botão está pressionado. */
 .hold { position: relative; overflow: hidden; width: 100%; min-height: 46px; text-align: left; padding: 12px 16px; font-size: 14px; font-weight: 600; user-select: none; touch-action: none; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
@@ -205,4 +207,4 @@ button.outline:hover:not(:disabled) { background: var(--accent-soft); border-col
 .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
 .drop-hint { border: 2px dashed #d8cfe6; border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
 pre.preview { max-height: 460px; overflow: auto; font-size: 11.5px; white-space: pre; }
-.actions label input { width: 100%; }
+.actions label input:not([type="checkbox"]):not([type="radio"]) { width: 100%; }

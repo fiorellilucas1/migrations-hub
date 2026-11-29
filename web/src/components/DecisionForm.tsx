@@ -47,8 +47,8 @@ export function DecisionForm({ migrationId, warnings, onDone, ownRequest = false
         <label className="ack">
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
           <span>
-            Entendo que esta migration tem operação irreversível ({irreversible.map((w) => w.statement).join("; ")})
-            e os dados apagados não voltam no rollback.
+            Entendo que esta migration tem operação irreversível e os dados apagados não voltam no rollback.
+            {irreversible.map((w, i) => <code key={i}>{w.statement}</code>)}
           </span>
         </label>
       )}

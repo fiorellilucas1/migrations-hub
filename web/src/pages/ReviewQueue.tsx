@@ -34,7 +34,7 @@ export function ReviewQueue() {
                   <td><code>{r.scope}</code></td>
                   <td>
                     <div className="row" style={{ gap: 6 }}>
-                      {irreversible && <span className="badge bad">irreversível</span>}
+                      {irreversible && <span className="badge warn">irreversível</span>}
                       {warnings.length > 0 && <span className="badge warn">{warnings.length} aviso(s)</span>}
                       {m.check_outdated && <span className="badge warn">check desatualizado</span>}
                       {!warnings.length && !m.check_outdated && <span className="muted">—</span>}
