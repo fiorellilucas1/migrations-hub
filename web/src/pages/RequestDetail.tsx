@@ -100,7 +100,8 @@ export function RequestDetail() {
 
       <div className="layout3">
         <CheckPanel runs={latest?.check_runs ?? []} selected={run} onSelect={(c) => setRunId(c.id)}
-          action={isDba && latest && <button className="block outline" onClick={() => testNow(latest)}>Rodar checks</button>} />
+          action={isDba && latest && latest.version_number == null &&
+            <button className="block outline" onClick={() => testNow(latest)}>Rodar checks</button>} />
 
         <div className="stack" style={{ gap: 14 }}>
           {notice && <div className="alert warn">{notice}</div>}

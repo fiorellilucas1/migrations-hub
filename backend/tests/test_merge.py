@@ -137,3 +137,12 @@ def test_check_desatualizado_depois_de_um_merge(client, provider):
     sql(client, "INSERT INTO check_runs (migration_id, status, result, started_at, finished_at) "
                 "VALUES (%s, 'succeeded', %s, now(), now())", (other_mig, Jsonb({"steps": [], "warnings": []})))
     assert client.get(f"{API}/migrations/{other_mig}").json()["check_outdated"] is False
+
+
+def test_rodar_checks_depois_do_merge_e_recusado(client, provider):
+    # O arquivo já está na main: o runner incluiria o changeset duas vezes ("duplicate identifiers").
+    rid, mig = approved(client, provider, "C")
+    v = merge(client_as(client, 1002), rid).json()["migrations"][0]["version_number"]
+    r = client_as(client, 1002).post(f"{API}/migrations/{mig}/check-runs")
+    assert r.status_code == 409 and f"versão {v}" in r.json()["detail"]
+    assert sql(client, "SELECT count(*) AS n FROM check_runs WHERE migration_id = %s AND status = 'queued'", (mig,))[0]["n"] == 0

@@ -113,6 +113,11 @@ def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection 
     """'Testar agora': o mesmo fluxo de sempre, do zero. Se o commit é o mais recente e não tem decisão de
     DBA, a requisição volta para `awaiting_checks` e o resultado do novo check vale para ela."""
     m = _migration_or_404(conn, migration_id, lock=True)
+    if m["version_number"] is not None:
+        # Depois do merge, o arquivo já está na main: o runner o incluiria duas vezes (changeset duplicado), e o
+        # check (pode entrar na main?) não tem mais o que responder.
+        raise HTTPException(409, f"Esta migration já foi mergeada (versão {m['version_number']}); os checks valem até "
+                                 "o merge. Para mudar algo, reverta a versão ou crie uma requisição nova.")
     if conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s AND status IN ('queued', 'running')",
                     (migration_id,)).fetchone():
         raise HTTPException(409, "Já existe um check na fila ou rodando para este commit.")

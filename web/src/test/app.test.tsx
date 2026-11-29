@@ -248,3 +248,13 @@ describe("quatro olhos na tela", () => {
     expect(screen.getByRole("button", { name: "Reprovar" })).toBeEnabled();
   });
 });
+
+describe("rodar checks depois do merge", () => {
+  it("não aparece numa requisição já mergeada", async () => {
+    const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40) }] });
+    fakeApi([...base(BIA), { path: "/requests/7", body: merged }]);
+    renderAt("/requests/7");
+    await screen.findByText(/Mergeada como/);
+    expect(screen.queryByRole("button", { name: "Rodar checks" })).not.toBeInTheDocument();
+  });
+});

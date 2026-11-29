@@ -374,7 +374,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Já existe uma execução `queued` ou `running` para essa migration.
+          description: Já existe uma execução `queued` ou `running` para essa migration, ou a migration já foi mergeada (os checks valem até o merge).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
