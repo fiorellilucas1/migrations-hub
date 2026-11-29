@@ -187,56 +187,6 @@ describe("merge", () => {
   });
 });
 
-describe("baseline do check", () => {
-  it("o check mostra qual baseline foi usada", async () => {
-    const run = checkRun({ result: { ...(checkRun().result as object), baseline: "client-teste.dump" } as never });
-    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run] }] }) }]);
-    renderAt("/requests/7");
-    expect(await screen.findByText("client-teste.dump")).toBeInTheDocument();
-  });
-});
-
-describe("log do runner", () => {
-  it("separa o log por etapa, com o status de cada uma, e abre o lint quando há achado", async () => {
-    const log = "### baseline: core.dump\n### preparar: update --label-filter=core (exit 0, 1.0s)\nUPDATE SUMMARY\n"
-      + "### lint: squawk --reporter json + regra irreversible (1 achado(s), 0.02s)\n[warning] renaming-column: renomear quebra o app\n    ALTER TABLE iam.member RENAME COLUMN a TO b\n";
-    const run = checkRun({ log, result: { steps: [{ name: "preparar", status: "passed", seconds: 1, detail: null },
-      { name: "lint", status: "passed", seconds: 0, detail: null }], generated_sql: "x;",
-      lint: [{ rule: "renaming-column", level: "warning", message: "renomear quebra o app", statement: "ALTER TABLE x" }] } as never });
-    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run] }] }) }]);
-    renderAt("/requests/7");
-    const box = await screen.findByRole("region", { name: "Log do runner" });
-    const sections = box.querySelectorAll("details");
-    expect([...sections].map((d) => d.querySelector("strong")!.textContent)).toEqual(["baseline", "preparar", "lint"]);
-    expect(sections[1]).not.toHaveAttribute("open");
-    expect(sections[2]).toHaveAttribute("open");
-    expect(within(sections[2] as HTMLElement).getByText(/renaming-column: renomear quebra o app/)).toBeInTheDocument();
-    expect(sections[1].querySelector(".cell-mark")).toHaveTextContent("✓");
-    expect(sections[2].querySelector(".cell-mark")).toHaveTextContent("!");   // lint com achado: aviso, igual à coluna do check
-  });
-
-  it("sem log avisa", async () => {
-    fakeApi([...base(ANA), { path: "/requests/7", body: detail() }]);
-    renderAt("/requests/7");
-    expect(await screen.findByText(/Sem log ainda/)).toBeInTheDocument();
-  });
-});
-
-describe("achados e decisões sem repetição", () => {
-  it("cada achado aparece uma vez (lint já inclui os avisos) e o motivo longo fica recolhido", async () => {
-    const w = { rule: "irreversible", level: "warning" as const, message: "apaga dados", statement: "DROP TABLE iam.x" };
-    const run = checkRun({ result: { steps: [], generated_sql: "DROP TABLE iam.x;", lint: [w], warnings: [w] } as never });
-    const decision = { id: 1, migration_id: 5, decision: "rejected" as const, origin: "automatic" as const, user: null,
-      check_run_id: 3, reason: "Checks reprovaram. desfazer: o rollback não voltou o schema:\n--- antes\n+++ depois\n+CREATE TABLE x", created_at: "2026-11-28T12:00:00Z" };
-    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run], decisions: [decision] }] }) }]);
-    renderAt("/requests/7");
-    expect(await screen.findAllByText("apaga dados")).toHaveLength(1);
-    const summary = screen.getByText("Checks reprovaram. desfazer: o rollback não voltou o schema:");
-    expect(summary.tagName).toBe("SUMMARY");
-    expect(summary.closest("details")).not.toHaveAttribute("open");
-  });
-});
-
 describe("quatro olhos na tela", () => {
   it("DBA na própria requisição: aprovar travado com o motivo, reprovar liberado", async () => {
     fakeApi([...base(BIA), { path: "/requests/7", body: detail({ requester: { id: 2, github_login: "dba-bia", name: "Bia" } }) }]);
@@ -258,3 +208,80 @@ describe("rodar checks depois do merge", () => {
     expect(screen.queryByRole("button", { name: "Rodar checks" })).not.toBeInTheDocument();
   });
 });
+
+describe("linha do tempo e passos e log", () => {
+  const steps = (lintStatus: "passed" | "failed", extra = {}) => ({
+    steps: [{ name: "preparar", status: "passed", seconds: 1, detail: null },
+      { name: "lint", status: lintStatus, seconds: 0, detail: lintStatus === "failed" ? "NOT NULL sem default" : null },
+      { name: "aplicar", status: lintStatus === "failed" ? "passed" : "passed", seconds: 1, detail: null }],
+    generated_sql: "ALTER TABLE iam.member ADD x int;", ...extra,
+  }) as never;
+  const LOG = "### baseline: client-teste.dump\n### preparar: update --label-filter=core (exit 0, 1.0s)\nUPDATE SUMMARY\n"
+    + "### lint: squawk --reporter json + regra irreversible (1 achado(s), 0.02s)\n[warning] renaming-column: renomear quebra o app\n";
+  const w = { rule: "renaming-column", level: "warning" as const, message: "renomear quebra o app", statement: "ALTER TABLE x" };
+
+  const twoCommits = () => {
+    const base = detail().migrations[0];
+    const old = { ...base, id: 4, is_latest_commit: false, commit_sha: "c".repeat(40), created_at: "2026-11-28T10:00:00Z",
+      check_runs: [checkRun({ id: 2, migration_id: 4, status: "failed", created_at: "2026-11-28T10:01:00Z", result: steps("failed") })],
+      decisions: [{ id: 1, migration_id: 4, decision: "rejected" as const, origin: "automatic" as const, user: null, check_run_id: 2,
+        reason: "Checks reprovaram. lint: NOT NULL sem default\nlinha 2 do motivo", created_at: "2026-11-28T10:02:00Z" }] };
+    const cur = { ...base, created_at: "2026-11-28T11:00:00Z",
+      check_runs: [checkRun({ id: 3, created_at: "2026-11-28T11:01:00Z", log: LOG, result: steps("passed", { lint: [w], warnings: [w], baseline: "client-teste.dump" }) })],
+      decisions: [{ id: 2, migration_id: 5, decision: "approved" as const, origin: "dba" as const, user: { id: 2, github_login: "dba-bia" },
+        check_run_id: null, reason: "ok", created_at: "2026-11-28T11:05:00Z" }] };
+    return detail({ created_at: "2026-11-28T09:59:00Z", status: "approved", migrations: [cur, old] });
+  };
+
+  it("conta a história do mais recente para o mais antigo", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: twoCommits() }]);
+    renderAt("/requests/7");
+    const tl = await screen.findByRole("region", { name: "Linha do tempo" });
+    const items = within(tl).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(items.map((t) => t.match(/^(Aprovada|Check #3|Commit|Reprovada|Check #2|Criada)/)?.[0])).toEqual(
+      ["Aprovada", "Check #3", "Commit", "Reprovada", "Check #2", "Commit", "Criada"]);
+    expect(within(tl).getAllByText(/automático/)).toHaveLength(2);
+  });
+
+  it("o check escolhido vale para passos e log: baseline, lint aberto com o Squawk, passos fechados", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: twoCommits() }]);
+    renderAt("/requests/7");
+    const box = await screen.findByRole("region", { name: "Passos e log" });
+    expect(within(box).getByText(/client-teste\.dump/)).toBeInTheDocument();
+    const [prep, lint] = box.querySelectorAll("details");
+    expect(prep).not.toHaveAttribute("open");
+    expect(lint).toHaveAttribute("open");
+    expect(lint.querySelector(".cell-mark")).toHaveTextContent("!");
+    expect(within(lint as HTMLElement).getByText(/renaming-column: renomear quebra o app/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check #3" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("clicar noutro check troca os passos; o passo que falhou abre com o detalhe", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: twoCommits() }]);
+    renderAt("/requests/7");
+    await userEvent.click(await screen.findByRole("button", { name: "Check #2" }));
+    const box = screen.getByRole("region", { name: "Passos e log" });
+    expect(within(box).getByText(/check #2/)).toBeInTheDocument();
+    const lint = box.querySelectorAll("details")[1];
+    expect(lint).toHaveAttribute("open");
+    expect(lint.querySelector(".cell-mark")).toHaveTextContent("✗");
+    expect(within(lint as HTMLElement).getByText("NOT NULL sem default")).toBeInTheDocument();
+  });
+
+  it("a barrinha do check tem uma cor por passo", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: twoCommits() }]);
+    renderAt("/requests/7");
+    const card = await screen.findByRole("button", { name: "Check #2" });
+    expect([...card.querySelectorAll(".seg")].map((s) => s.className)).toEqual(["seg ok", "seg bad", "seg ok"]);
+    expect([...screen.getByRole("button", { name: "Check #3" }).querySelectorAll(".seg")].map((s) => s.className))
+      .toEqual(["seg ok", "seg warn", "seg ok"]);
+  });
+
+  it("check na fila avisa nos passos", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "awaiting_checks", migrations: [{ ...detail().migrations[0],
+      check_runs: [checkRun({ status: "queued", result: null, log: null, finished_at: null })] }] }) }]);
+    renderAt("/requests/7");
+    expect(await screen.findByText(/Na fila: o runner ainda não pegou este check/)).toBeInTheDocument();
+  });
+});
+

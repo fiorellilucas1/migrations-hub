@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import { CheckPanel, Findings, findingsOf, fmtTime, resultOf } from "../components/CheckRunView";
+import { fmtTime, resultOf } from "../components/CheckRunView";
 import { DiffBlock, SqlBlock } from "../components/Code";
 import { DecisionForm } from "../components/DecisionForm";
 import { HoldButton } from "../components/HoldButton";
-import { RunnerLog } from "../components/RunnerLog";
+import { RequestTimeline } from "../components/RequestTimeline";
 import { StatusBadge } from "../components/StatusBadge";
+import { StepsLog } from "../components/StepsLog";
 import { Tabs, type Tab } from "../components/Tabs";
 import { useSession } from "../session";
 import type { CheckRun, MigrationWithRuns, RequestDetail as Detail } from "../types";
@@ -20,8 +21,8 @@ const inProgress = (r: Detail) =>
   r.migrations.some((m) => m.check_runs.some((c) => c.status === "queued" || c.status === "running"));
 
 /**
- * Detalhe da requisição em 3 colunas: o check à esquerda; avisos e abas (SQL, diff, arquivo, commits)
- * no centro; ações, decisão e o que acontece depois do merge à direita.
+ * Detalhe da requisição: a linha do tempo à esquerda (commits, checks, decisões, merge; clicar num check o
+ * escolhe); no centro, o SQL/diff/arquivo e os passos e o log do check escolhido; ações e decisão à direita.
  */
 export function RequestDetail() {
   const id = Number(useParams().id);
@@ -78,7 +79,6 @@ export function RequestDetail() {
     { id: "file", label: "Arquivo gerado", content: req.generated_file
       ? <><code className="muted small">{req.generated_file.file_path}</code><pre>{req.generated_file.content}</pre></>
       : <p className="muted">Nenhum arquivo gerado ainda.</p> },
-    { id: "commits", label: `Commits · ${req.migrations.length}`, content: <Commits migrations={req.migrations} onSelect={(c) => setRunId(c.id)} /> },
   ];
 
   return (
@@ -98,8 +98,8 @@ export function RequestDetail() {
         </span>
       </div>
 
-      <div className="layout3">
-        <CheckPanel runs={latest?.check_runs ?? []} selected={run} onSelect={(c) => setRunId(c.id)}
+      <div className="req-layout">
+        <RequestTimeline req={req} selected={run} onSelect={(c) => setRunId(c.id)}
           action={isDba && latest && latest.version_number == null &&
             <button className="block outline" onClick={() => testNow(latest)}>Rodar checks</button>} />
 
@@ -114,18 +114,9 @@ export function RequestDetail() {
             <div className="alert warn">Check desatualizado: houve merge depois do último check. Use "Rodar checks" antes de decidir.</div>
           )}
           {inProgress(req) && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
-          <Findings items={findingsOf(run)} />
-
-
-          <div className="center-split">
+          <div className="req-center">
             <section className="panel"><Tabs label="Conteúdo da requisição" tabs={tabs} /></section>
-            <section className="panel" aria-label="Log do runner">
-              <div className="row spread">
-                <h2 style={{ margin: 0 }}>Log do runner</h2>
-                {run && <span className="muted small">check #{run.id}</span>}
-              </div>
-              <RunnerLog run={run} />
-            </section>
+            <StepsLog run={run} />
           </div>
         </div>
 
@@ -170,36 +161,6 @@ export function RequestDetail() {
       </div>
 
     </>
-  );
-}
-
-/** Aba Commits: cada commit da requisição, as decisões e os checks dele. */
-function Commits({ migrations, onSelect }: { migrations: MigrationWithRuns[]; onSelect: (c: CheckRun) => void }) {
-  return (
-    <div className="stack" style={{ gap: 14 }}>
-      {migrations.map((m) => (
-        <div key={m.id} className="stack" style={{ gap: 6, borderBottom: "1px solid var(--line-soft)", paddingBottom: 12 }}>
-          <div className="row">
-            <code>{m.commit_sha.slice(0, 10)}</code>
-            {m.is_latest_commit ? <span className="badge run">mais recente</span> : <span className="badge">antigo</span>}
-            <span className="muted small">migration #{m.id} · <code>{m.changeset_id}</code>{m.version_number != null && <> · versão {m.version_number}</>}</span>
-          </div>
-          {m.decisions.map((d) => (
-            <span key={d.id} className="small">
-              {d.decision === "approved" ? "Aprovada" : "Reprovada"} {d.origin === "dba" ? `por ${d.user?.github_login}` : "automaticamente"}: {d.reason}
-            </span>
-          ))}
-          <div className="row small">
-            {m.check_runs.length === 0 && <span className="muted">Nenhum check.</span>}
-            {m.check_runs.map((c) => (
-              <button key={c.id} type="button" onClick={() => onSelect(c)} aria-label={`Ver check #${c.id}`}>
-                #{c.id} <StatusBadge status={c.status} />
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }
 
