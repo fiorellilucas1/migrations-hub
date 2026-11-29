@@ -66,3 +66,24 @@ def canonical(snapshot_text: str) -> str:
         else:
             block.append(line)
     return "\n".join(out)
+
+
+_OBJECT = re.compile(r"^[+-]\s*(?:CREATE|ALTER)\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|MATERIALIZED VIEW|SEQUENCE|FUNCTION|TYPE)"
+                     r"\s+(?:ONLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\w.\"]+)", re.I)
+
+
+def diff_summary(text: str, max_objects: int = 5) -> str:
+    """Uma linha para o detalhe do passo e o motivo da reprovação: quantas linhas mudaram e em quais objetos.
+    O diff completo vai para o log do check."""
+    changed = [x for x in text.splitlines() if x[:1] in "+-" and not x.startswith(("+++", "---"))]
+    objects: list[str] = []
+    for line in changed:
+        m = _OBJECT.match(line)
+        if m and m.group(1) not in objects:
+            objects.append(m.group(1))
+    where = ""
+    if objects:
+        more = f" e mais {len(objects) - max_objects}" if len(objects) > max_objects else ""
+        where = f", em {', '.join(objects[:max_objects])}{more}"
+    return (f"o rollback não voltou o schema ao estado anterior ({len(changed)} linha(s) diferentes{where}). "
+            "O diff completo está no log do runner, na seção desfazer (diff).")

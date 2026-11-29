@@ -22,10 +22,12 @@ SQUAWK_TIMEOUT = 30
 # Regras do Squawk que reprovam o check. As outras viram aviso.
 SQUAWK_ERRORS = {"adding-required-field", "syntax-error"}
 # Desligadas: timeouts (o lugar é o deployer, não cada migration), robust-stmts (só faz sentido fora de
-# transação) e as de estilo de tipo (convenção do time, decidido em 28/11).
+# transação), as de estilo de tipo (convenção do time, decidido em 28/11) e os DROP que a regra própria
+# `irreversible` já acusa (senão o mesmo comando aparece duas vezes).
 SQUAWK_EXCLUDED = ("require-lock-timeout", "require-statement-timeout", "require-timeout-settings",
                    "prefer-robust-stmts", "prefer-text-field", "prefer-bigint-over-int",
-                   "prefer-bigint-over-smallint", "prefer-timestamp-tz", "ban-char-field")
+                   "prefer-bigint-over-smallint", "prefer-timestamp-tz", "ban-char-field",
+                   "ban-drop-table", "ban-drop-column", "ban-drop-schema")
 
 
 class SquawkError(Exception):

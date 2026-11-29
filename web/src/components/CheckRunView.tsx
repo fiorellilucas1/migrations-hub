@@ -4,7 +4,8 @@ import { StatusBadge, statusLabel } from "./StatusBadge";
 
 const fmtTime = (s?: string | null) => (s ? new Date(s).toLocaleString("pt-BR") : "—");
 const resultOf = (run: CheckRun) => (run.result ?? {}) as CheckResult;
-export const findingsOf = (run?: CheckRun | null) => (run ? [...(resultOf(run).lint ?? []), ...(resultOf(run).warnings ?? [])] : []);
+// `lint` já traz todos os achados (erros e avisos); `warnings` é só o recorte dos avisos. Somar os dois repetia cada aviso.
+export const findingsOf = (run?: CheckRun | null) => (run ? resultOf(run).lint ?? resultOf(run).warnings ?? [] : []);
 
 export function Findings({ items }: { items: LintFinding[] }) {
   if (!items.length) return null;
@@ -33,7 +34,7 @@ export function CheckPanel({ runs, selected, onSelect, action }: {
   onSelect: (run: CheckRun) => void;
   action?: ReactNode;
 }) {
-  if (!selected) return <section className="panel"><h2>Checks</h2><p className="muted">Nenhum check ainda.</p>{action}</section>;
+  if (!selected) return <section className="panel">{action}<h2>Checks</h2><p className="muted">Nenhum check ainda.</p></section>;
   const r = resultOf(selected);
   const findings = findingsOf(selected);
   const total = (r.steps ?? []).reduce((acc, s) => acc + (s.seconds ?? 0), 0);
@@ -41,6 +42,7 @@ export function CheckPanel({ runs, selected, onSelect, action }: {
 
   return (
     <section className="panel" aria-label="Check">
+      {action}
       <div className="row">
         <h2 style={{ margin: 0 }}>Check #{selected.id}</h2>
         <StatusBadge status={selected.status} />
@@ -69,7 +71,6 @@ export function CheckPanel({ runs, selected, onSelect, action }: {
           })}
         </ol>
       )}
-      {action}
       {others.length > 0 && (
         <div className="stack" style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 10 }}>
           <p className="eyebrow">Outros checks</p>

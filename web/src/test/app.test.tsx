@@ -115,7 +115,8 @@ describe("detalhe da requisição", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/migrations/5/decisions")?.body)
       .toEqual({ decision: "approved", reason: "Revisado, ok", acknowledge_irreversible: false }));
     await userEvent.click(screen.getByRole("button", { name: "Rodar checks" }));
-    expect(await screen.findByText("Check colocado na fila.")).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/migrations/5/check-runs")).toBe(true));
+    expect(screen.queryByText(/colocado na fila/)).not.toBeInTheDocument();
   });
 
   it("consulta de novo enquanto está em checks", async () => {
@@ -199,7 +200,8 @@ describe("log do runner", () => {
     const log = "### baseline: core.dump\n### preparar: update --label-filter=core (exit 0, 1.0s)\nUPDATE SUMMARY\n"
       + "### lint: squawk --reporter json + regra irreversible (1 achado(s), 0.02s)\n[warning] renaming-column: renomear quebra o app\n    ALTER TABLE iam.member RENAME COLUMN a TO b\n";
     const run = checkRun({ log, result: { steps: [{ name: "preparar", status: "passed", seconds: 1, detail: null },
-      { name: "lint", status: "passed", seconds: 0, detail: null }], generated_sql: "x;", lint: [], warnings: [] } as never });
+      { name: "lint", status: "passed", seconds: 0, detail: null }], generated_sql: "x;",
+      lint: [{ rule: "renaming-column", level: "warning", message: "renomear quebra o app", statement: "ALTER TABLE x" }] } as never });
     fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run] }] }) }]);
     renderAt("/requests/7");
     const box = await screen.findByRole("region", { name: "Log do runner" });
@@ -208,11 +210,40 @@ describe("log do runner", () => {
     expect(sections[1]).not.toHaveAttribute("open");
     expect(sections[2]).toHaveAttribute("open");
     expect(within(sections[2] as HTMLElement).getByText(/renaming-column: renomear quebra o app/)).toBeInTheDocument();
+    expect(sections[1].querySelector(".cell-mark")).toHaveTextContent("✓");
+    expect(sections[2].querySelector(".cell-mark")).toHaveTextContent("!");   // lint com achado: aviso, igual à coluna do check
   });
 
   it("sem log avisa", async () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: detail() }]);
     renderAt("/requests/7");
     expect(await screen.findByText(/Sem log ainda/)).toBeInTheDocument();
+  });
+});
+
+describe("achados e decisões sem repetição", () => {
+  it("cada achado aparece uma vez (lint já inclui os avisos) e o motivo longo fica recolhido", async () => {
+    const w = { rule: "irreversible", level: "warning" as const, message: "apaga dados", statement: "DROP TABLE iam.x" };
+    const run = checkRun({ result: { steps: [], generated_sql: "DROP TABLE iam.x;", lint: [w], warnings: [w] } as never });
+    const decision = { id: 1, migration_id: 5, decision: "rejected" as const, origin: "automatic" as const, user: null,
+      check_run_id: 3, reason: "Checks reprovaram. desfazer: o rollback não voltou o schema:\n--- antes\n+++ depois\n+CREATE TABLE x", created_at: "2026-11-28T12:00:00Z" };
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run], decisions: [decision] }] }) }]);
+    renderAt("/requests/7");
+    expect(await screen.findAllByText("apaga dados")).toHaveLength(1);
+    const summary = screen.getByText("Checks reprovaram. desfazer: o rollback não voltou o schema:");
+    expect(summary.tagName).toBe("SUMMARY");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+  });
+});
+
+describe("quatro olhos na tela", () => {
+  it("DBA na própria requisição: aprovar travado com o motivo, reprovar liberado", async () => {
+    fakeApi([...base(BIA), { path: "/requests/7", body: detail({ requester: { id: 2, github_login: "dba-bia", name: "Bia" } }) }]);
+    renderAt("/requests/7");
+    const approve = await screen.findByRole("button", { name: "Segure para aprovar" });
+    await userEvent.type(screen.getByLabelText("Motivo da decisão"), "desisto");
+    expect(approve).toBeDisabled();
+    expect(screen.getByText(/Você não pode aprovar sua própria requisição/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reprovar" })).toBeEnabled();
   });
 });

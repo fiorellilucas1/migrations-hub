@@ -1,5 +1,5 @@
 import type { CheckRun } from "../types";
-import { resultOf } from "./CheckRunView";
+import { findingsOf, resultOf } from "./CheckRunView";
 
 export type LogSection = { name: string; header: string; body: string };
 
@@ -23,11 +23,13 @@ export function RunnerLog({ run }: { run: CheckRun | null }) {
   if (!run) return <p className="muted">Nenhum check ainda.</p>;
   if (!run.log) return <p className="muted">Sem log ainda: o check está na fila ou rodando.</p>;
   const steps = new Map((resultOf(run).steps ?? []).map((s) => [s.name, s.status]));
+  const findings = findingsOf(run).length;
   return (
     <div className="stack runner-log">
       {splitLog(run.log).map((s, i) => {
         const status = steps.get(s.name);
-        const m = status ? MARK[status] : undefined;
+        // Mesmo critério da coluna do check: lint que passou mas tem achado aparece como aviso.
+        const m = s.name === "lint" && status === "passed" && findings > 0 ? { mark: "!", cls: "warn" } : status ? MARK[status] : undefined;
         const open = status === "failed" || (s.name === "lint" && !/nenhum achado/.test(s.body));
         return (
           <details key={i} open={open}>

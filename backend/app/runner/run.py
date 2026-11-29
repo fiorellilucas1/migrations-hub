@@ -280,8 +280,9 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
                         reverted = True
                         out.step("desfazer", PASSED, r.seconds)
                     else:
-                        out.step("desfazer", FAILED, r.seconds,
-                                 "o rollback não voltou o schema ao estado anterior:\n" + schema.diff(s0, s2, 80))
+                        rb_diff = schema.diff(s0, s2)
+                        out.log.append("### desfazer (diff): schema antes de aplicar × depois do rollback\n" + rb_diff)
+                        out.step("desfazer", FAILED, r.seconds, schema.diff_summary(rb_diff))
             else:
                 out.step("desfazer", SKIPPED, 0.0, "aplicar falhou")
 

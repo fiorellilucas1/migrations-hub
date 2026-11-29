@@ -68,7 +68,7 @@ export function RequestDetail() {
 
   async function testNow(m: MigrationWithRuns) {
     setNotice(null);
-    try { await api.testNow(m.id); setNotice("Check colocado na fila."); load(); }
+    try { await api.testNow(m.id); load(); }   // o check novo aparece na coluna e a tela passa a se atualizar sozinha
     catch (e) { setNotice((e as Error).message); }
   }
 
@@ -102,7 +102,7 @@ export function RequestDetail() {
 
       <div className="layout3">
         <CheckPanel runs={latest?.check_runs ?? []} selected={run} onSelect={(c) => setRunId(c.id)}
-          action={isDba && latest && <button className="block" onClick={() => testNow(latest)}>Rodar checks</button>} />
+          action={isDba && latest && <button className="block outline" onClick={() => testNow(latest)}>Rodar checks</button>} />
 
         <div className="stack" style={{ gap: 14 }}>
           {notice && <div className="alert warn">{notice}</div>}
@@ -149,7 +149,7 @@ export function RequestDetail() {
           {canDecide && latest && (
             <section className="panel">
               <p className="eyebrow">Decisão do DBA</p>
-              <DecisionForm migrationId={latest.id} warnings={latest.warnings ?? []} onDone={load} />
+              <DecisionForm migrationId={latest.id} warnings={latest.warnings ?? []} onDone={load} ownRequest={isRequester} />
             </section>
           )}
 
@@ -162,7 +162,8 @@ export function RequestDetail() {
                     <strong style={{ color: d.decision === "approved" ? "var(--ok)" : "var(--bad)" }}>{d.decision === "approved" ? "Aprovada" : "Reprovada"}</strong>{" "}
                     {d.origin === "dba" ? `por ${d.user?.github_login}` : `automaticamente (check #${d.check_run_id})`}
                   </span>
-                  <span className="muted small">{d.reason} · {fmtTime(d.created_at)}</span>
+                  <Reason text={d.reason} />
+                  <span className="muted small">{fmtTime(d.created_at)}</span>
                 </div>
               ))}
             </section>
@@ -213,5 +214,18 @@ function Commits({ migrations, onSelect }: { migrations: MigrationWithRuns[]; on
         </div>
       ))}
     </div>
+  );
+}
+
+/** Motivo da decisão: só a primeira linha; o resto (motivos antigos traziam o diff inteiro) fica recolhido. */
+function Reason({ text }: { text: string }) {
+  const [first, ...rest] = text.split("\n");
+  const short = first.length > 220 ? first.slice(0, 217) + "…" : first;
+  if (!rest.length && short === first) return <span className="muted small">{first}</span>;
+  return (
+    <details className="small">
+      <summary className="muted">{short}</summary>
+      <pre style={{ marginTop: 6, whiteSpace: "pre-wrap", maxHeight: 260, overflow: "auto" }}>{text}</pre>
+    </details>
   );
 }

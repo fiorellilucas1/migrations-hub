@@ -9,7 +9,7 @@ import pytest
 from app.runner import lint as lint_mod
 from app.runner.liquibase import changeset_sql
 from app.runner.lint import ERROR, WARNING, SquawkError, lint, split_statements
-from app.runner.schema import canonical, diff, normalize
+from app.runner.schema import canonical, diff, diff_summary, normalize
 
 needs_squawk = pytest.mark.skipif(shutil.which("squawk") is None, reason="squawk só existe na imagem do runner")
 
@@ -106,8 +106,10 @@ def test_achado_traz_o_comando_inteiro():
 
 
 @needs_squawk
-def test_irreversivel_tambem_vem_no_lint():
-    assert ("irreversible", WARNING) in rules("ALTER TABLE iam.member DROP COLUMN name;")
+@pytest.mark.parametrize("sql", ["ALTER TABLE iam.member DROP COLUMN name;", "DROP TABLE iam.member CASCADE;",
+                                 "DROP SCHEMA iam CASCADE;"])
+def test_drop_aparece_uma_vez_so_como_irreversivel(sql):
+    assert rules(sql) == [("irreversible", WARNING)]
 
 
 def test_sem_squawk_e_erro_do_hub(monkeypatch):
@@ -184,3 +186,10 @@ def test_canonical_ignora_ordem_das_colunas():
     b = "CREATE TABLE iam.a (\n    id bigint NOT NULL,\n    c int,\n    b text\n);"
     assert canonical(a) == canonical(b)
     assert canonical(a) != canonical(a.replace("b text", "b varchar"))
+
+
+def test_resumo_do_diff_do_rollback():
+    d = diff("CREATE TABLE iam.a (\n    id int\n);\n", "CREATE TABLE iam.a (\n    id int\n);\nCREATE TABLE iam.extra (\n    id int\n);\nCREATE INDEX ix_extra ON iam.extra USING btree (id);\n")
+    s = diff_summary(d)
+    assert s.startswith("o rollback não voltou o schema ao estado anterior (") and "em iam.extra, ix_extra" in s
+    assert "\n" not in s and "log do runner" in s

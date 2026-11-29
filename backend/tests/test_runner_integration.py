@@ -106,6 +106,8 @@ def test_rollback_que_nao_desfaz_e_reprovado(hub, provider, cfg):
     assert (s["aplicar"], s["desfazer"], s["reaplicar"]) == ("passed", "failed", "skipped")
     detail = next(x["detail"] for x in run["result"]["steps"] if x["name"] == "desfazer")
     assert "não voltou o schema" in detail and "iam.extra" in detail
+    assert "\n" not in detail                                    # só o resumo; o diff vai para o log
+    assert "### desfazer (diff)" in run["log"] and "CREATE TABLE iam.extra" in run["log"]
     assert req["status"] == "rejected"
 
 
@@ -116,7 +118,7 @@ def test_drop_column_passa_com_aviso(hub, provider, cfg):
         "rollback_sql": "ALTER TABLE iam.member_login ADD COLUMN member_id bigint NOT NULL "
                         "REFERENCES iam.member (id);"})
     assert run["status"] == "succeeded", run["result"]
-    assert sorted(w["rule"] for w in run["result"]["warnings"]) == ["ban-drop-column", "irreversible"]
+    assert [w["rule"] for w in run["result"]["warnings"]] == ["irreversible"]   # sem o ban-drop-column repetido
     assert req["status"] == "awaiting_dba"
 
 

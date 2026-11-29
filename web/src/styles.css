@@ -99,6 +99,7 @@ button:hover:not(:disabled) { border-color: #cfc7dd; }
 .primary:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); }
 a.button { display: inline-block; }
 a.button:hover { text-decoration: none; }
+a.button.primary, a.button.primary:hover { color: var(--accent-fg); }   /* o a:hover geral pintava o texto de roxo escuro */
 button.danger { color: var(--bad); border-color: var(--bad-line); }
 button.block { width: 100%; text-align: left; padding: 11px 16px; font-size: 14px; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -173,3 +174,7 @@ td.cell.warn { background: var(--warn-bg); }
 .runner-log details:last-child { border-bottom: none; }
 .runner-log summary { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .runner-log pre { margin-top: 6px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+
+/* Botão de contorno roxo (ação secundária). */
+button.outline { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+button.outline:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }

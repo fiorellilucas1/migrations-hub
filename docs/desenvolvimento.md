@@ -122,7 +122,7 @@ npx @redocly/cli@1.25.0 lint api/openapi.yaml
 O lint fica em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py) e tem duas partes:
 
 - **[Squawk](https://squawkhq.com)**, um linter de migrations do Postgres. O binário entra na imagem do runner ([`runner.Dockerfile`](../backend/runner.Dockerfile)) com versão fixa (`SQUAWK_VERSION`) e o sha256 do release conferido no build. Roda pela entrada padrão, com saída JSON, `--pg-version` do `check-db` e `--assume-in-transaction` (o Liquibase aplica cada changeset numa transação, então o Squawk entende a tabela criada na mesma migration). Sem essa flag quando o SQL tem `CONCURRENTLY`, que roda fora de transação.
-  - `SQUAWK_EXCLUDED`: regras desligadas (timeouts, `prefer-robust-stmts` e as de estilo de tipo).
+  - `SQUAWK_EXCLUDED`: regras desligadas (timeouts, `prefer-robust-stmts`, as de estilo de tipo e `ban-drop-table`, `ban-drop-column` e `ban-drop-schema`, que a regra `irreversible` já acusa).
   - `SQUAWK_ERRORS`: regras que reprovam (`adding-required-field`, `syntax-error`). O resto é aviso.
   - Se o Squawk não rodar, o check termina em `error` (problema do hub), no passo lint.
 - **`irreversible`**, regra própria por regex. Fica porque é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).

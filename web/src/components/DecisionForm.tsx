@@ -9,10 +9,12 @@ import { HoldButton } from "./HoldButton";
  * (can_approve, quatro olhos, irreversível). Com operação irreversível, o botão fica vermelho,
  * pede mais tempo e só libera depois da confirmação.
  */
-export function DecisionForm({ migrationId, warnings, onDone }: {
+export function DecisionForm({ migrationId, warnings, onDone, ownRequest = false }: {
   migrationId: number;
   warnings: LintFinding[];
   onDone: () => void;
+  /** Quem decide é quem pediu: aprovar fica travado (quatro olhos); reprovar continua, para desistir. */
+  ownRequest?: boolean;
 }) {
   const { me } = useSession();
   const [reason, setReason] = useState("");
@@ -57,9 +59,11 @@ export function DecisionForm({ migrationId, warnings, onDone }: {
       </label>
       {error && <div className="alert bad" role="alert">{error}</div>}
       <HoldButton label="Segure para aprovar" tone={irreversible.length ? "danger" : "primary"}
-        seconds={irreversible.length ? 3 : 2} disabled={busy || noReason || (irreversible.length > 0 && !ack)}
+        seconds={irreversible.length ? 3 : 2} disabled={ownRequest || busy || noReason || (irreversible.length > 0 && !ack)}
         onConfirm={() => decide("approved")} />
-      {irreversible.length > 0 && !ack && <span className="muted small">Marque a confirmação acima para liberar.</span>}
+      {ownRequest
+        ? <span className="muted small">Você não pode aprovar sua própria requisição. Peça a outro DBA. Reprovar continua liberado, para desistir e corrigir.</span>
+        : irreversible.length > 0 && !ack && <span className="muted small">Marque a confirmação acima para liberar.</span>}
       <button className="danger block" type="button" disabled={busy || noReason} onClick={() => decide("rejected")}>Reprovar</button>
     </div>
   );
