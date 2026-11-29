@@ -181,3 +181,72 @@ def test_concurrently_so_no_rollback():
 def test_slug_vazio_e_longo():
     f = add_col({"name": "x", "data_type": "text"}, title="???")
     assert f.file_path.endswith("r42_migration.yaml")
+
+
+# --- operações do modo guiado com rollback automático ---------------------------------
+
+def change_of(op):
+    cs = yaml.safe_load(gen("guided", {"operations": [op]}).content)["databaseChangeLog"][0]["changeSet"]
+    assert "rollback" not in cs   # todas têm rollback automático
+    [change] = cs["changes"]
+    return change
+
+
+@pytest.mark.parametrize("op, expected", [
+    ({"type": "create_index", "table": "iam.member", "columns": ["name", "created_at"], "name": "ix_member_name"},
+     {"createIndex": {"schemaName": "iam", "tableName": "member", "indexName": "ix_member_name", "unique": False,
+                      "columns": [{"column": {"name": "name"}}, {"column": {"name": "created_at"}}]}}),
+    ({"type": "create_index", "table": "iam.member", "columns": ["name"], "name": "ux_member_name", "unique": True},
+     {"createIndex": {"schemaName": "iam", "tableName": "member", "indexName": "ux_member_name", "unique": True,
+                      "columns": [{"column": {"name": "name"}}]}}),
+    ({"type": "add_foreign_key", "table": "iam.member_login", "columns": ["member_id"],
+      "references_table": "iam.member", "references_columns": ["id"], "name": "fk_login_member"},
+     {"addForeignKeyConstraint": {"baseTableSchemaName": "iam", "baseTableName": "member_login",
+                                  "baseColumnNames": "member_id", "referencedTableSchemaName": "iam",
+                                  "referencedTableName": "member", "referencedColumnNames": "id",
+                                  "constraintName": "fk_login_member", "validate": False}}),
+    ({"type": "add_unique", "table": "iam.member", "columns": ["name", "id"], "name": "uq_member_name"},
+     {"addUniqueConstraint": {"schemaName": "iam", "tableName": "member", "columnNames": "name, id",
+                              "constraintName": "uq_member_name"}}),
+    ({"type": "add_primary_key", "table": "iam.tag", "columns": ["id"], "name": "pk_tag"},
+     {"addPrimaryKey": {"schemaName": "iam", "tableName": "tag", "columnNames": "id", "constraintName": "pk_tag"}}),
+    ({"type": "set_not_null", "table": "iam.member", "column": "name"},
+     {"addNotNullConstraint": {"schemaName": "iam", "tableName": "member", "columnName": "name"}}),
+    ({"type": "drop_not_null", "table": "iam.member", "column": "name"},
+     {"dropNotNullConstraint": {"schemaName": "iam", "tableName": "member", "columnName": "name"}}),
+    ({"type": "set_default", "table": "iam.member", "column": "name", "default": "'sem nome'"},
+     {"addDefaultValue": {"schemaName": "iam", "tableName": "member", "columnName": "name",
+                          "defaultValueComputed": "'sem nome'"}}),
+    ({"type": "rename_column", "table": "iam.member", "column": "name", "new_name": "nome"},
+     {"renameColumn": {"schemaName": "iam", "tableName": "member", "oldColumnName": "name", "newColumnName": "nome"}}),
+    ({"type": "rename_table", "table": "iam.member", "new_name": "membro"},
+     {"renameTable": {"schemaName": "iam", "oldTableName": "member", "newTableName": "membro"}}),
+    ({"type": "create_sequence", "sequence": "iam.code_seq", "start": 1000, "increment": 5},
+     {"createSequence": {"schemaName": "iam", "sequenceName": "code_seq", "startValue": 1000, "incrementBy": 5}}),
+    ({"type": "create_sequence", "sequence": "iam.code_seq"},
+     {"createSequence": {"schemaName": "iam", "sequenceName": "code_seq"}}),
+    ({"type": "rename_sequence", "sequence": "iam.code_seq", "new_name": "codigo_seq"},
+     {"renameSequence": {"schemaName": "iam", "oldSequenceName": "code_seq", "newSequenceName": "codigo_seq"}}),
+])
+def test_operacoes_com_rollback_automatico(op, expected):
+    assert change_of(op) == expected
+
+
+@pytest.mark.parametrize("op, message", [
+    ({"type": "create_index", "table": "iam.member", "columns": [], "name": "ix"}, "ao menos uma coluna"),
+    ({"type": "create_index", "table": "iam.member", "columns": ["name", "name"], "name": "ix"}, "coluna 'name' repetida"),
+    ({"type": "create_index", "table": "iam.member", "columns": ["name"], "name": "Ix-Name"}, "nome do índice 'Ix-Name' inválido"),
+    ({"type": "add_foreign_key", "table": "iam.a", "columns": ["x", "y"], "references_table": "iam.b",
+      "references_columns": ["id"], "name": "fk"}, "mesma quantidade"),
+    ({"type": "add_foreign_key", "table": "iam.a", "columns": ["x"], "references_table": "b",
+      "references_columns": ["id"], "name": "fk"}, "tabela 'b' inválida"),
+    ({"type": "set_default", "table": "iam.member", "column": "name", "default": "1); DROP TABLE x; --"}, "não aceito"),
+    ({"type": "rename_column", "table": "iam.member", "column": "name", "new_name": "nome completo"}, "novo nome 'nome completo' inválido"),
+    ({"type": "create_sequence", "sequence": "code_seq"}, "sequência 'code_seq' inválida"),
+    ({"type": "create_sequence", "sequence": "iam.s", "increment": 0}, "diferente de 0"),
+    ({"type": "create_view", "table": "iam.v"}, "operação não suportada"),
+])
+def test_operacoes_invalidas(op, message):
+    with pytest.raises(GenerationError) as e:
+        gen("guided", {"operations": [op]})
+    assert message in " | ".join(e.value.errors)

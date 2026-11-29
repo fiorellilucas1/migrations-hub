@@ -25,6 +25,22 @@ CASES = [
                 "CREATE FUNCTION iam.f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;"),
         "rollback_sql": ("DROP FUNCTION iam.f();\nALTER TABLE iam.member DROP COLUMN b;\n"
                          "ALTER TABLE iam.member DROP COLUMN a;")}),
+    dict(request_id=4, title="Operações com rollback automático", mode="guided", scope="core", input={"operations": [
+        {"type": "create_table", "table": "iam.tag", "columns": [
+            {"name": "id", "data_type": "bigint", "nullable": False}, {"name": "member_id", "data_type": "bigint"},
+            {"name": "code", "data_type": "text"}]},
+        {"type": "add_primary_key", "table": "iam.tag", "columns": ["id"], "name": "pk_tag"},
+        {"type": "create_index", "table": "iam.tag", "columns": ["member_id"], "name": "ix_tag_member_id"},
+        {"type": "add_foreign_key", "table": "iam.tag", "columns": ["member_id"], "references_table": "iam.member",
+         "references_columns": ["id"], "name": "fk_tag_member"},
+        {"type": "add_unique", "table": "iam.tag", "columns": ["code"], "name": "uq_tag_code"},
+        {"type": "set_not_null", "table": "iam.tag", "column": "code"},
+        {"type": "drop_not_null", "table": "iam.tag", "column": "code"},
+        {"type": "set_default", "table": "iam.tag", "column": "code", "default": "'novo'"},
+        {"type": "rename_column", "table": "iam.tag", "column": "code", "new_name": "codigo"},
+        {"type": "rename_table", "table": "iam.tag", "new_name": "etiqueta"},
+        {"type": "create_sequence", "sequence": "iam.tag_seq", "start": 100},
+        {"type": "rename_sequence", "sequence": "iam.tag_seq", "new_name": "etiqueta_seq"}]}),
 ]
 
 if __name__ == "__main__":

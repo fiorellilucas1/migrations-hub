@@ -102,6 +102,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prévia do arquivo gerado, sem gravar nada
+         * @description Recebe o mesmo corpo da criação e devolve o arquivo do changelog que seria gerado, ou os erros da
+         *     geração. Não grava requisição, commit nem nada. Na prévia o id da requisição é 0 (o arquivo e o
+         *     changeset ganham o id de verdade na criação).
+         *
+         */
+        post: operations["previewRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests": {
         parameters: {
             query?: never;
@@ -537,12 +560,14 @@ export interface components {
             can_approve: boolean;
             is_active: boolean;
         };
-        /** @description Modo guiado: cada operação vira um tipo pronto do Liquibase (`createTable`, `addColumn`), que já
-         *     tem rollback automático. Todas as operações vão num mesmo changeset. Outras operações entram pelo
-         *     modo SQL.
+        /** @description Modo guiado: cada operação vira um tipo pronto do Liquibase que já tem rollback automático
+         *     (`createTable`, `addColumn`, `createIndex`, `addForeignKeyConstraint`, `addUniqueConstraint`,
+         *     `addPrimaryKey`, `addNotNullConstraint`, `dropNotNullConstraint`, `addDefaultValue`, `renameColumn`,
+         *     `renameTable`, `createSequence`, `renameSequence`). Todas as operações vão num mesmo changeset, na
+         *     ordem da lista. Outras operações entram pelo modo SQL.
          *      */
         GuidedInput: {
-            operations: (components["schemas"]["CreateTableOp"] | components["schemas"]["AddColumnOp"])[];
+            operations: (components["schemas"]["CreateTableOp"] | components["schemas"]["AddColumnOp"] | components["schemas"]["CreateIndexOp"] | components["schemas"]["AddForeignKeyOp"] | components["schemas"]["AddUniqueOp"] | components["schemas"]["AddPrimaryKeyOp"] | components["schemas"]["SetNotNullOp"] | components["schemas"]["DropNotNullOp"] | components["schemas"]["SetDefaultOp"] | components["schemas"]["RenameColumnOp"] | components["schemas"]["RenameTableOp"] | components["schemas"]["CreateSequenceOp"] | components["schemas"]["RenameSequenceOp"])[];
         };
         /** @description `schema.tabela`, em minúsculas. */
         TableName: string;
@@ -581,10 +606,142 @@ export interface components {
             table: components["schemas"]["TableName"];
             column: components["schemas"]["ColumnDef"];
         };
+        /** @description Nome em minúsculas (letra ou `_`, depois letras, números e `_`), até 63 caracteres. */
+        Identifier: string;
+        ColumnList: components["schemas"]["Identifier"][];
+        /** @description `createIndex`. O nome é obrigatório porque o rollback automático (`DROP INDEX`) usa ele. */
+        CreateIndexOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "create_index";
+            table: components["schemas"]["TableName"];
+            columns: components["schemas"]["ColumnList"];
+            name: components["schemas"]["Identifier"];
+            /** @default false */
+            unique: boolean;
+        };
+        /** @description `addForeignKeyConstraint` com `validate: false` (`NOT VALID`): não varre as linhas que já existem.
+         *     `columns` e `references_columns` na mesma ordem e na mesma quantidade.
+         *      */
+        AddForeignKeyOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_foreign_key";
+            table: components["schemas"]["TableName"];
+            columns: components["schemas"]["ColumnList"];
+            references_table: components["schemas"]["TableName"];
+            references_columns: components["schemas"]["ColumnList"];
+            name: components["schemas"]["Identifier"];
+        };
+        /** @description `addUniqueConstraint`. */
+        AddUniqueOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_unique";
+            table: components["schemas"]["TableName"];
+            columns: components["schemas"]["ColumnList"];
+            name: components["schemas"]["Identifier"];
+        };
+        /** @description `addPrimaryKey`. */
+        AddPrimaryKeyOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_primary_key";
+            table: components["schemas"]["TableName"];
+            columns: components["schemas"]["ColumnList"];
+            name: components["schemas"]["Identifier"];
+        };
+        /** @description `addNotNullConstraint`: a coluna passa a ser obrigatória. */
+        SetNotNullOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "set_not_null";
+            table: components["schemas"]["TableName"];
+            column: components["schemas"]["Identifier"];
+        };
+        /** @description `dropNotNullConstraint`: a coluna passa a aceitar nulo. */
+        DropNotNullOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "drop_not_null";
+            table: components["schemas"]["TableName"];
+            column: components["schemas"]["Identifier"];
+        };
+        /** @description `addDefaultValue`. O default segue as mesmas regras do `default` de `ColumnDef`. */
+        SetDefaultOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "set_default";
+            table: components["schemas"]["TableName"];
+            column: components["schemas"]["Identifier"];
+            default: string;
+        };
+        /** @description `renameColumn`. */
+        RenameColumnOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "rename_column";
+            table: components["schemas"]["TableName"];
+            column: components["schemas"]["Identifier"];
+            new_name: components["schemas"]["Identifier"];
+        };
+        /** @description `renameTable`. O novo nome fica no mesmo schema. */
+        RenameTableOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "rename_table";
+            table: components["schemas"]["TableName"];
+            new_name: components["schemas"]["Identifier"];
+        };
+        /** @description `createSequence`. */
+        CreateSequenceOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "create_sequence";
+            /** @description `schema.sequencia`, em minúsculas. */
+            sequence: string;
+            start?: number | null;
+            increment?: number | null;
+        };
+        /** @description `renameSequence`. O novo nome fica no mesmo schema. */
+        RenameSequenceOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "rename_sequence";
+            /** @description `schema.sequencia`, em minúsculas. */
+            sequence: string;
+            new_name: components["schemas"]["Identifier"];
+        };
         /** @description Arquivo do changelog gerado a partir da requisição. É calculado, não fica gravado no hub. */
         GeneratedFile: {
             file_path: string;
             content: string;
+        };
+        RequestPreview: {
+            file: components["schemas"]["GeneratedFile"] | null;
+            errors: string[];
         };
         /** @description Modo avançado. O SQL do desfazer é obrigatório, porque o Liquibase não calcula o rollback de SQL colado. */
         SqlInput: {
@@ -1018,6 +1175,33 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    previewRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestCreate"];
+            };
+        };
+        responses: {
+            /** @description `file` quando a geração passa; `errors` quando não. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

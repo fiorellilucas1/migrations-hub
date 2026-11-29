@@ -43,7 +43,88 @@ class AddColumnOp(Strict):
     column: ColumnDef
 
 
-Operation = Annotated[Union[CreateTableOp, AddColumnOp], Field(discriminator="type")]
+Columns = Annotated[list[str], Field(min_length=1)]
+
+
+class CreateIndexOp(Strict):
+    type: Literal["create_index"]
+    table: str
+    columns: Columns
+    name: str
+    unique: bool = False
+
+
+class AddForeignKeyOp(Strict):
+    type: Literal["add_foreign_key"]
+    table: str
+    columns: Columns
+    references_table: str
+    references_columns: Columns
+    name: str
+
+
+class AddUniqueOp(Strict):
+    type: Literal["add_unique"]
+    table: str
+    columns: Columns
+    name: str
+
+
+class AddPrimaryKeyOp(Strict):
+    type: Literal["add_primary_key"]
+    table: str
+    columns: Columns
+    name: str
+
+
+class SetNotNullOp(Strict):
+    type: Literal["set_not_null"]
+    table: str
+    column: str
+
+
+class DropNotNullOp(Strict):
+    type: Literal["drop_not_null"]
+    table: str
+    column: str
+
+
+class SetDefaultOp(Strict):
+    type: Literal["set_default"]
+    table: str
+    column: str
+    default: str
+
+
+class RenameColumnOp(Strict):
+    type: Literal["rename_column"]
+    table: str
+    column: str
+    new_name: str
+
+
+class RenameTableOp(Strict):
+    type: Literal["rename_table"]
+    table: str
+    new_name: str
+
+
+class CreateSequenceOp(Strict):
+    type: Literal["create_sequence"]
+    sequence: str
+    start: int | None = None
+    increment: int | None = None
+
+
+class RenameSequenceOp(Strict):
+    type: Literal["rename_sequence"]
+    sequence: str
+    new_name: str
+
+
+Operation = Annotated[Union[CreateTableOp, AddColumnOp, CreateIndexOp, AddForeignKeyOp, AddUniqueOp, AddPrimaryKeyOp,
+                            SetNotNullOp, DropNotNullOp, SetDefaultOp, RenameColumnOp, RenameTableOp,
+                            CreateSequenceOp, RenameSequenceOp], Field(discriminator="type")]
 
 
 class GuidedInput(Strict):

@@ -105,6 +105,17 @@ def _decode_cursor(cursor: str) -> int:
         raise HTTPException(400, "cursor inválido")
 
 
+@router.post("/preview")
+def preview_request(body: RequestCreate, user=Depends(current_user)):
+    """O arquivo que a criação geraria (id 0), ou os erros da geração. Não grava nada."""
+    try:
+        f = generate(request_id=0, title=body.title, mode=body.mode, scope=body.scope,
+                     input=body.input.model_dump(exclude_none=True), author=user["github_login"])
+    except GenerationError as e:
+        return {"file": None, "errors": e.errors}
+    return {"file": {"file_path": f.file_path, "content": f.content}, "errors": []}
+
+
 @router.post("", status_code=201)
 def create_request(body: RequestCreate, user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
     new_id = conn.execute(

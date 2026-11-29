@@ -106,11 +106,102 @@ def _column(col: dict[str, Any], where: str, allow_pk: bool, errors: list[str]) 
     return {"column": column}
 
 
+def _ident(value: Any, what: str, where: str, errors: list[str]) -> str:
+    """Nome simples (coluna, índice, restrição, novo nome): minúsculas, até 63 caracteres."""
+    if not isinstance(value, str) or not IDENT.match(value):
+        errors.append(f"{where}: {what} '{value}' inválido; use letras minúsculas, números e _")
+        return ""
+    return value
+
+
+def _columns(values: Any, what: str, where: str, errors: list[str]) -> list[str]:
+    cols = [_ident(c, what, where, errors) for c in (values or [])]
+    if not cols:
+        errors.append(f"{where}: informe ao menos uma coluna em {what}")
+    for dup in sorted({c for c in cols if c and cols.count(c) > 1}):
+        errors.append(f"{where}: coluna '{dup}' repetida em {what}")
+    return cols
+
+
+def _default(value: Any, where: str, errors: list[str]) -> str:
+    default = (value or "").strip() if isinstance(value, str) else ""
+    if not (DEFAULT_LITERAL.match(default) or default.lower() in DEFAULT_FUNCTIONS):
+        errors.append(f"{where}: default '{value}' não aceito; use número, texto entre aspas simples, true, false, "
+                      f"null ou uma de: {', '.join(sorted(DEFAULT_FUNCTIONS))}")
+    return default
+
+
+def _other_change(op: dict[str, Any], schema_name: str, table_name: str, where: str,
+                  errors: list[str]) -> dict[str, Any] | None:
+    """As operações além de create_table e add_column. Todas têm rollback automático no Liquibase."""
+    t = op.get("type")
+    tbl = {"schemaName": schema_name, "tableName": table_name}
+    if t == "create_index":
+        cols = _columns(op.get("columns"), "columns", where, errors)
+        return {"createIndex": {**tbl, "indexName": _ident(op.get("name"), "nome do índice", where, errors),
+                                "unique": bool(op.get("unique")),
+                                "columns": [{"column": {"name": c}} for c in cols]}}
+    if t == "add_foreign_key":
+        cols = _columns(op.get("columns"), "columns", where, errors)
+        ref = _table(op.get("references_table", ""), where, errors) or ("", "")
+        ref_cols = _columns(op.get("references_columns"), "references_columns", where, errors)
+        if cols and ref_cols and len(cols) != len(ref_cols):
+            errors.append(f"{where}: columns e references_columns precisam ter a mesma quantidade")
+        # validate: false gera NOT VALID: a FK não varre as linhas que já existem (sem lock longo).
+        return {"addForeignKeyConstraint": {
+            "baseTableSchemaName": schema_name, "baseTableName": table_name, "baseColumnNames": ", ".join(cols),
+            "referencedTableSchemaName": ref[0], "referencedTableName": ref[1],
+            "referencedColumnNames": ", ".join(ref_cols),
+            "constraintName": _ident(op.get("name"), "nome da restrição", where, errors), "validate": False}}
+    if t in ("add_unique", "add_primary_key"):
+        cols = _columns(op.get("columns"), "columns", where, errors)
+        kind = "addUniqueConstraint" if t == "add_unique" else "addPrimaryKey"
+        return {kind: {**tbl, "columnNames": ", ".join(cols),
+                       "constraintName": _ident(op.get("name"), "nome da restrição", where, errors)}}
+    if t in ("set_not_null", "drop_not_null"):
+        kind = "addNotNullConstraint" if t == "set_not_null" else "dropNotNullConstraint"
+        return {kind: {**tbl, "columnName": _ident(op.get("column"), "coluna", where, errors)}}
+    if t == "set_default":
+        return {"addDefaultValue": {**tbl, "columnName": _ident(op.get("column"), "coluna", where, errors),
+                                    "defaultValueComputed": _default(op.get("default"), where, errors)}}
+    if t == "rename_column":
+        return {"renameColumn": {**tbl, "oldColumnName": _ident(op.get("column"), "coluna", where, errors),
+                                 "newColumnName": _ident(op.get("new_name"), "novo nome", where, errors)}}
+    if t == "rename_table":
+        return {"renameTable": {"schemaName": schema_name, "oldTableName": table_name,
+                                "newTableName": _ident(op.get("new_name"), "novo nome", where, errors)}}
+    return None
+
+
+def _sequence_change(op: dict[str, Any], where: str, errors: list[str]) -> dict[str, Any]:
+    parts = (op.get("sequence") or "").split(".")
+    if len(parts) != 2 or not all(IDENT.match(p) for p in parts):
+        errors.append(f"{where}: sequência '{op.get('sequence', '')}' inválida; use schema.sequencia em minúsculas")
+        parts = ["", ""]
+    if op.get("type") == "rename_sequence":
+        return {"renameSequence": {"schemaName": parts[0], "oldSequenceName": parts[1],
+                                   "newSequenceName": _ident(op.get("new_name"), "novo nome", where, errors)}}
+    change: dict[str, Any] = {"schemaName": parts[0], "sequenceName": parts[1]}
+    for key, attr in (("start", "startValue"), ("increment", "incrementBy")):
+        value = op.get(key)
+        if value is not None:
+            if not isinstance(value, int) or isinstance(value, bool) or (key == "increment" and value == 0):
+                errors.append(f"{where}: {key} precisa ser um número inteiro" + (" diferente de 0" if key == "increment" else ""))
+            change[attr] = value
+    return {"createSequence": change}
+
+
+SEQUENCE_OPS = {"create_sequence", "rename_sequence"}
+
+
 def _guided_changes(operations: list[dict[str, Any]], errors: list[str]) -> list[dict[str, Any]]:
     changes: list[dict[str, Any]] = []
     seen_columns: set[tuple[str, str]] = set()
     for i, op in enumerate(operations, start=1):
         where = f"operação {i} ({op.get('type')})"
+        if op.get("type") in SEQUENCE_OPS:
+            changes.append(_sequence_change(op, where, errors))
+            continue
         table = _table(op.get("table", ""), where, errors)
         schema_name, table_name = table if table else ("", "")
 
@@ -136,7 +227,11 @@ def _guided_changes(operations: list[dict[str, Any]], errors: list[str]) -> list
                 "columns": [_column(col, where, False, errors)],
             }})
         else:
-            errors.append(f"{where}: operação não suportada no modo guiado; use o modo SQL")
+            other = _other_change(op, schema_name, table_name, where, errors)
+            if other is None:
+                errors.append(f"{where}: operação não suportada no modo guiado; use o modo SQL")
+            else:
+                changes.append(other)
     return changes
 
 

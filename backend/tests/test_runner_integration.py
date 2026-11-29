@@ -272,3 +272,31 @@ def test_sem_pasta_de_baselines_usa_a_baseline_unica(hub, provider, cfg, tmp_pat
     assert choose_baseline(replace(cfg, baselines_dir=empty), "core") == (cfg.baseline_path, DEFAULT_BASELINE)
     _, run, _ = checked(hub, provider, replace(cfg, baselines_dir=empty), mode="guided", inp=add_column(name="bl_padrao"))
     assert run["status"] == "succeeded" and run["result"]["baseline"] == DEFAULT_BASELINE
+
+
+def test_operacoes_com_rollback_automatico_aplicam_desfazem_e_reaplicam(hub, provider, cfg):
+    ops = {"operations": [
+        {"type": "create_table", "table": "iam.address", "columns": [
+            {"name": "id", "data_type": "bigint", "primary_key": True}, {"name": "member_id", "data_type": "bigint"},
+            {"name": "zip", "data_type": "text"}]},
+        {"type": "create_index", "table": "iam.address", "columns": ["member_id"], "name": "ix_address_member_id"},
+        {"type": "add_foreign_key", "table": "iam.address", "columns": ["member_id"], "references_table": "iam.member",
+         "references_columns": ["id"], "name": "fk_address_member"},
+        {"type": "add_unique", "table": "iam.address", "columns": ["zip"], "name": "uq_address_zip"},
+        {"type": "set_not_null", "table": "iam.address", "column": "zip"},
+        {"type": "drop_not_null", "table": "iam.member", "column": "name"},
+        {"type": "set_default", "table": "iam.member", "column": "name", "default": "'sem nome'"},
+        {"type": "rename_column", "table": "iam.member_login", "column": "logged_at", "new_name": "logado_em"},
+        {"type": "create_table", "table": "iam.tag", "columns": [{"name": "id", "data_type": "bigint", "nullable": False}]},
+        {"type": "add_primary_key", "table": "iam.tag", "columns": ["id"], "name": "pk_tag"},
+        {"type": "rename_table", "table": "iam.tag", "new_name": "etiqueta"},
+        {"type": "create_sequence", "sequence": "iam.code_seq", "start": 1000},
+        {"type": "rename_sequence", "sequence": "iam.code_seq", "new_name": "codigo_seq"},
+    ]}
+    req, run, _ = checked(hub, provider, cfg, mode="guided", inp=ops, title="Todas as operações")
+    assert run["status"] == "succeeded", run["result"]
+    assert steps(run) == {"preparar": "passed", "dry-run": "passed", "lint": "passed", "aplicar": "passed",
+                          "desfazer": "passed", "reaplicar": "passed"}
+    sql_out = run["result"]["generated_sql"]
+    assert "NOT VALID" in sql_out and "RENAME COLUMN logged_at TO logado_em" in sql_out
+    assert req["status"] == "awaiting_dba"

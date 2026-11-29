@@ -83,10 +83,27 @@ Cria uma requisição e gera o arquivo do changelog na hora.
 }
 ```
 
-Os campos de cada operação:
-- `create_table`: `table` e `columns`, uma lista de colunas.
-- `add_column`: `table` e `column`, uma coluna só.
-- Cada coluna tem `name`, `data_type`, `nullable` (padrão `true`), `default` (opcional) e `primary_key` (só em `create_table`).
+As operações vão num changeset só, na ordem da lista. Todas usam um change do Liquibase com rollback automático, então o modo guiado não pede o SQL de desfazer. `table` é sempre `schema.tabela` em minúsculas; nomes de coluna, índice e restrição seguem a mesma regra (até 63 caracteres).
+
+| `type` | Campos | Change do Liquibase |
+| --- | --- | --- |
+| `create_table` | `table`, `columns` (lista de colunas) | `createTable` |
+| `add_column` | `table`, `column` (uma coluna) | `addColumn` |
+| `create_index` | `table`, `columns`, `name`, `unique` (padrão `false`) | `createIndex` |
+| `add_foreign_key` | `table`, `columns`, `references_table`, `references_columns`, `name` | `addForeignKeyConstraint` com `validate: false` (`NOT VALID`) |
+| `add_unique` | `table`, `columns`, `name` | `addUniqueConstraint` |
+| `add_primary_key` | `table`, `columns`, `name` | `addPrimaryKey` |
+| `set_not_null` / `drop_not_null` | `table`, `column` | `addNotNullConstraint` / `dropNotNullConstraint` |
+| `set_default` | `table`, `column`, `default` | `addDefaultValue` |
+| `rename_column` | `table`, `column`, `new_name` | `renameColumn` |
+| `rename_table` | `table`, `new_name` (no mesmo schema) | `renameTable` |
+| `create_sequence` | `sequence` (`schema.sequencia`), `start` e `increment` (opcionais) | `createSequence` |
+| `rename_sequence` | `sequence`, `new_name` | `renameSequence` |
+
+- Cada coluna de `create_table` e `add_column` tem `name`, `data_type`, `nullable` (padrão `true`), `default` (opcional) e `primary_key` (só em `create_table`).
+- O nome é obrigatório em índice, FK, unique e PK, porque o rollback automático (o `DROP`) usa ele.
+- `default` (na coluna e em `set_default`) aceita só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp`, `gen_random_uuid()`.
+- Fica fora do modo guiado o que não tem rollback automático (drops, mudar tipo) e o que pede SQL livre (view). Use o modo SQL.
 
 **Modo SQL** (`rollback_sql` é obrigatório):
 
@@ -107,6 +124,10 @@ Os campos de cada operação:
   - Se a geração passou: `status = "awaiting_publish"`, com o arquivo em `generated_file`.
   - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
 - **400:** JSON mal formado, ou título sem nenhuma letra ou número (ex.: `.`). Nada é gravado. O `PATCH` segue a mesma regra para o título.
+
+## `POST /requests/preview`
+
+Mesmo corpo de `POST /requests`, mas não grava nada: devolve `{ "file": { "file_path", "content" }, "errors": [] }` com o arquivo que a criação geraria, ou `{ "file": null, "errors": [...] }` com todos os motivos quando a geração falha. Na prévia, o id da requisição é `0` (o arquivo e o changeset ganham o id de verdade na criação). JSON mal formado é recusado com 400, como na criação. É o que o front usa na prévia do changeset enquanto a requisição é montada.
 
 ## `GET /requests`
 

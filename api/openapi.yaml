@@ -171,6 +171,30 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /requests/preview:
+    post:
+      tags: [requests]
+      operationId: previewRequest
+      summary: Prévia do arquivo gerado, sem gravar nada
+      description: |
+        Recebe o mesmo corpo da criação e devolve o arquivo do changelog que seria gerado, ou os erros da
+        geração. Não grava requisição, commit nem nada. Na prévia o id da requisição é 0 (o arquivo e o
+        changeset ganham o id de verdade na criação).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestCreate" }
+      responses:
+        "200":
+          description: "`file` quando a geração passa; `errors` quando não."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestPreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /requests:
     post:
       tags: [requests]
@@ -863,9 +887,11 @@ components:
     GuidedInput:
       type: object
       description: |
-        Modo guiado: cada operação vira um tipo pronto do Liquibase (`createTable`, `addColumn`), que já
-        tem rollback automático. Todas as operações vão num mesmo changeset. Outras operações entram pelo
-        modo SQL.
+        Modo guiado: cada operação vira um tipo pronto do Liquibase que já tem rollback automático
+        (`createTable`, `addColumn`, `createIndex`, `addForeignKeyConstraint`, `addUniqueConstraint`,
+        `addPrimaryKey`, `addNotNullConstraint`, `dropNotNullConstraint`, `addDefaultValue`, `renameColumn`,
+        `renameTable`, `createSequence`, `renameSequence`). Todas as operações vão num mesmo changeset, na
+        ordem da lista. Outras operações entram pelo modo SQL.
       required: [operations]
       additionalProperties: false
       properties:
@@ -876,11 +902,33 @@ components:
             oneOf:
               - $ref: "#/components/schemas/CreateTableOp"
               - $ref: "#/components/schemas/AddColumnOp"
+              - $ref: "#/components/schemas/CreateIndexOp"
+              - $ref: "#/components/schemas/AddForeignKeyOp"
+              - $ref: "#/components/schemas/AddUniqueOp"
+              - $ref: "#/components/schemas/AddPrimaryKeyOp"
+              - $ref: "#/components/schemas/SetNotNullOp"
+              - $ref: "#/components/schemas/DropNotNullOp"
+              - $ref: "#/components/schemas/SetDefaultOp"
+              - $ref: "#/components/schemas/RenameColumnOp"
+              - $ref: "#/components/schemas/RenameTableOp"
+              - $ref: "#/components/schemas/CreateSequenceOp"
+              - $ref: "#/components/schemas/RenameSequenceOp"
             discriminator:
               propertyName: type
               mapping:
                 create_table: "#/components/schemas/CreateTableOp"
                 add_column: "#/components/schemas/AddColumnOp"
+                create_index: "#/components/schemas/CreateIndexOp"
+                add_foreign_key: "#/components/schemas/AddForeignKeyOp"
+                add_unique: "#/components/schemas/AddUniqueOp"
+                add_primary_key: "#/components/schemas/AddPrimaryKeyOp"
+                set_not_null: "#/components/schemas/SetNotNullOp"
+                drop_not_null: "#/components/schemas/DropNotNullOp"
+                set_default: "#/components/schemas/SetDefaultOp"
+                rename_column: "#/components/schemas/RenameColumnOp"
+                rename_table: "#/components/schemas/RenameTableOp"
+                create_sequence: "#/components/schemas/CreateSequenceOp"
+                rename_sequence: "#/components/schemas/RenameSequenceOp"
 
     TableName:
       type: string
@@ -928,6 +976,138 @@ components:
         table: { $ref: "#/components/schemas/TableName" }
         column: { $ref: "#/components/schemas/ColumnDef" }
 
+    Identifier:
+      type: string
+      description: Nome em minúsculas (letra ou `_`, depois letras, números e `_`), até 63 caracteres.
+      examples: [member_id]
+
+    ColumnList:
+      type: array
+      minItems: 1
+      items: { $ref: "#/components/schemas/Identifier" }
+
+    CreateIndexOp:
+      type: object
+      description: "`createIndex`. O nome é obrigatório porque o rollback automático (`DROP INDEX`) usa ele."
+      required: [type, table, columns, name]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: create_index }
+        table: { $ref: "#/components/schemas/TableName" }
+        columns: { $ref: "#/components/schemas/ColumnList" }
+        name: { $ref: "#/components/schemas/Identifier" }
+        unique: { type: boolean, default: false }
+
+    AddForeignKeyOp:
+      type: object
+      description: |
+        `addForeignKeyConstraint` com `validate: false` (`NOT VALID`): não varre as linhas que já existem.
+        `columns` e `references_columns` na mesma ordem e na mesma quantidade.
+      required: [type, table, columns, references_table, references_columns, name]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: add_foreign_key }
+        table: { $ref: "#/components/schemas/TableName" }
+        columns: { $ref: "#/components/schemas/ColumnList" }
+        references_table: { $ref: "#/components/schemas/TableName" }
+        references_columns: { $ref: "#/components/schemas/ColumnList" }
+        name: { $ref: "#/components/schemas/Identifier" }
+
+    AddUniqueOp:
+      type: object
+      description: "`addUniqueConstraint`."
+      required: [type, table, columns, name]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: add_unique }
+        table: { $ref: "#/components/schemas/TableName" }
+        columns: { $ref: "#/components/schemas/ColumnList" }
+        name: { $ref: "#/components/schemas/Identifier" }
+
+    AddPrimaryKeyOp:
+      type: object
+      description: "`addPrimaryKey`."
+      required: [type, table, columns, name]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: add_primary_key }
+        table: { $ref: "#/components/schemas/TableName" }
+        columns: { $ref: "#/components/schemas/ColumnList" }
+        name: { $ref: "#/components/schemas/Identifier" }
+
+    SetNotNullOp:
+      type: object
+      description: "`addNotNullConstraint`: a coluna passa a ser obrigatória."
+      required: [type, table, column]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: set_not_null }
+        table: { $ref: "#/components/schemas/TableName" }
+        column: { $ref: "#/components/schemas/Identifier" }
+
+    DropNotNullOp:
+      type: object
+      description: "`dropNotNullConstraint`: a coluna passa a aceitar nulo."
+      required: [type, table, column]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: drop_not_null }
+        table: { $ref: "#/components/schemas/TableName" }
+        column: { $ref: "#/components/schemas/Identifier" }
+
+    SetDefaultOp:
+      type: object
+      description: "`addDefaultValue`. O default segue as mesmas regras do `default` de `ColumnDef`."
+      required: [type, table, column, default]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: set_default }
+        table: { $ref: "#/components/schemas/TableName" }
+        column: { $ref: "#/components/schemas/Identifier" }
+        default: { type: string, examples: ["now()", "0", "'ativo'"] }
+
+    RenameColumnOp:
+      type: object
+      description: "`renameColumn`."
+      required: [type, table, column, new_name]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: rename_column }
+        table: { $ref: "#/components/schemas/TableName" }
+        column: { $ref: "#/components/schemas/Identifier" }
+        new_name: { $ref: "#/components/schemas/Identifier" }
+
+    RenameTableOp:
+      type: object
+      description: "`renameTable`. O novo nome fica no mesmo schema."
+      required: [type, table, new_name]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: rename_table }
+        table: { $ref: "#/components/schemas/TableName" }
+        new_name: { $ref: "#/components/schemas/Identifier" }
+
+    CreateSequenceOp:
+      type: object
+      description: "`createSequence`."
+      required: [type, sequence]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: create_sequence }
+        sequence: { type: string, description: "`schema.sequencia`, em minúsculas.", examples: [iam.member_code_seq] }
+        start: { type: [integer, "null"] }
+        increment: { type: [integer, "null"] }
+
+    RenameSequenceOp:
+      type: object
+      description: "`renameSequence`. O novo nome fica no mesmo schema."
+      required: [type, sequence, new_name]
+      additionalProperties: false
+      properties:
+        type: { type: string, const: rename_sequence }
+        sequence: { type: string, description: "`schema.sequencia`, em minúsculas." }
+        new_name: { $ref: "#/components/schemas/Identifier" }
+
     GeneratedFile:
       type: object
       description: Arquivo do changelog gerado a partir da requisição. É calculado, não fica gravado no hub.
@@ -935,6 +1115,18 @@ components:
       properties:
         file_path: { type: string, examples: [changelogs/core/r42_add-email-to-member.yaml] }
         content: { type: string }
+
+    RequestPreview:
+      type: object
+      required: [file, errors]
+      properties:
+        file:
+          oneOf:
+            - $ref: "#/components/schemas/GeneratedFile"
+            - type: "null"
+        errors:
+          type: array
+          items: { type: string }
 
     SqlInput:
       type: object

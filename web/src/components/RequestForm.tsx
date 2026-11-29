@@ -23,7 +23,8 @@ export function RequestForm({ initial, editing = false, submitLabel, onSubmit }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const guided = v.mode === "guided" ? (v.input as GuidedInput) : null;
+  // O formulário antigo só edita create_table e add_column; o construtor novo (Front do modo guiado) substitui este.
+  const guided = v.mode === "guided" ? (v.input as { operations: Op[] }) : null;
   const sql = v.mode === "sql" ? (v.input as SqlInput) : null;
   const setOps = (operations: Op[]) => setV({ ...v, input: { operations } });
   const setOp = (i: number, op: Op) => guided && setOps(guided.operations.map((o, j) => (j === i ? op : o)));

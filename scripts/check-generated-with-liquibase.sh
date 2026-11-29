@@ -55,7 +55,8 @@ lb rollback-count --count="$n" "$labels" > "$work/rb.log" 2>&1 || { cat "$work/r
 left=$(echo "SELECT string_agg(table_name || '.' || column_name, ',' ORDER BY table_name, column_name)
              FROM information_schema.columns WHERE table_schema = 'iam';" | psql_db lb_proof)
 funcs=$(echo "SELECT count(*) FROM pg_proc WHERE pronamespace = 'iam'::regnamespace;" | psql_db lb_proof)
-[ "$left" = "member.id" ] && [ "$funcs" = "0" ] || fail "schema depois do rollback: colunas=$left funções=$funcs"
+seqs=$(echo "SELECT count(*) FROM pg_class WHERE relnamespace = 'iam'::regnamespace AND relkind = 'S';" | psql_db lb_proof)
+[ "$left" = "member.id" ] && [ "$funcs" = "0" ] && [ "$seqs" = "0" ] || fail "schema depois do rollback: colunas=$left funções=$funcs sequências=$seqs"
 
 echo "DROP DATABASE lb_proof;" | psql_db '"$POSTGRES_DB"'
 echo "OK: $n changesets aplicados, filtrados por label e desfeitos"
