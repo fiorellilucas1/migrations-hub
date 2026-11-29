@@ -1,6 +1,5 @@
 import type {
-  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, Page, PendingVersion, Problem, Request,
-  RequestCreate, RequestDetail, RequestUpdate, ReviewQueueItem, TargetDatabase, User, Version,
+  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestUpdate, ReviewQueueItem, TargetDatabase, User, Version, VersionMatrix,
 } from "./types";
 
 export const API = "/api/v1";
@@ -55,6 +54,7 @@ export const api = {
 
   listVersions: (f: { scope?: string; cursor?: string | null }) =>
     call<Page<Version>>(`/versions${qs({ ...f, limit: 25 })}`),
+  versionMatrix: () => call<VersionMatrix>("/version-matrix"),
   listTargets: () => call<{ items: TargetDatabase[] }>("/target-databases"),
   appliedMigrations: (id: number) => call<{ items: AppliedMigration[] }>(`/target-databases/${id}/applied-migrations`),
   pendingVersions: (id: number, toVersion?: number | null) =>

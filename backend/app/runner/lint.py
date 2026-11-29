@@ -1,13 +1,35 @@
-"""Regras de lint próprias, aplicadas ao SQL que o Liquibase vai executar (saída do update-sql).
+"""Lint do SQL que o Liquibase vai executar (saída do update-sql): o Squawk mais uma regra própria.
 
-Nível `error` reprova o check; `warning` só aparece para o DBA. O Squawk entra depois.
+Nível `error` reprova o check; `warning` só aparece para o DBA.
+
+- Squawk (binário na imagem do runner): roda com `--assume-in-transaction`, porque o Liquibase aplica cada
+  changeset numa transação; assim ele entende a tabela criada na mesma migration. Sem a flag quando o SQL tem
+  `CONCURRENTLY`, que o hub roda fora de transação. Todo achado é `warning`, menos os de `SQUAWK_ERRORS`.
+- `irreversible` (própria): é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
 """
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from dataclasses import asdict, dataclass
 
 ERROR, WARNING = "error", "warning"
+
+SQUAWK_BIN = "squawk"
+SQUAWK_TIMEOUT = 30
+# Regras do Squawk que reprovam o check. As outras viram aviso.
+SQUAWK_ERRORS = {"adding-required-field", "syntax-error"}
+# Desligadas: timeouts (o lugar é o deployer, não cada migration), robust-stmts (só faz sentido fora de
+# transação) e as de estilo de tipo (convenção do time, decidido em 28/11).
+SQUAWK_EXCLUDED = ("require-lock-timeout", "require-statement-timeout", "require-timeout-settings",
+                   "prefer-robust-stmts", "prefer-text-field", "prefer-bigint-over-int",
+                   "prefer-bigint-over-smallint", "prefer-timestamp-tz", "ban-char-field")
+
+
+class SquawkError(Exception):
+    """O Squawk não rodou ou devolveu algo inesperado. É problema do hub, não da migration."""
 
 
 @dataclass(frozen=True)
@@ -63,44 +85,65 @@ def _norm(stmt: str) -> str:
     return " ".join(stmt.split())
 
 
-_TABLE = r'([\w."]+)'
-CREATE_TABLE = re.compile(rf"^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?{_TABLE}", re.I)
-ALTER_TABLE = re.compile(rf"^ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?{_TABLE}", re.I)
-ADD_COLUMN = re.compile(r"\bADD\s+(?:COLUMN\s+)?(?!CONSTRAINT\b)(?!FOREIGN\b)(?!PRIMARY\b)(?!UNIQUE\b)(?!CHECK\b)", re.I)
-NOT_NULL = re.compile(r"\bNOT\s+NULL\b", re.I)
-DEFAULT = re.compile(r"\bDEFAULT\b", re.I)
+def _short(stmt: str) -> str:
+    s = _norm(stmt)
+    return s if len(s) <= 300 else s[:297] + "..."
+
+
 IRREVERSIBLE = re.compile(r"^(DROP\s+TABLE|DROP\s+SCHEMA|TRUNCATE)\b|\bDROP\s+COLUMN\b", re.I)
-CREATE_INDEX = re.compile(rf"^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?.*?\bON\s+(?:ONLY\s+)?{_TABLE}", re.I)
-ALTER_TYPE = re.compile(r"\bALTER\s+(?:COLUMN\s+)?[\w\"]+\s+(?:SET\s+DATA\s+)?TYPE\b", re.I)
-ADD_FK = re.compile(r"\bFOREIGN\s+KEY\b", re.I)
-NOT_VALID = re.compile(r"\bNOT\s+VALID\b", re.I)
+CONCURRENTLY = re.compile(r"\bCONCURRENTLY\b", re.I)
 
 
-def lint(sql: str) -> list[Finding]:
-    findings: list[Finding] = []
-    statements = [_norm(s) for s in split_statements(sql)]
-    created = {m.group(1).lower() for s in statements if (m := CREATE_TABLE.match(s))}
+def _own_rules(sql: str) -> list[Finding]:
+    return [Finding("irreversible", WARNING, "Operação irreversível: o rollback recria a estrutura, mas não os dados",
+                    _short(s))
+            for s in split_statements(sql) if IRREVERSIBLE.search(_norm(s))]
 
-    for s in statements:
-        short = s if len(s) <= 300 else s[:297] + "..."
-        alter = ALTER_TABLE.match(s)
-        table = alter.group(1).lower() if alter else None
 
-        if alter and table not in created and ADD_COLUMN.search(s) and NOT_NULL.search(s) and not DEFAULT.search(s):
-            findings.append(Finding("not_null_without_default", ERROR,
-                                    f"ADD COLUMN NOT NULL sem DEFAULT em {table}: falha se a tabela tiver linhas", short))
-        if IRREVERSIBLE.search(s):
-            findings.append(Finding("irreversible", WARNING,
-                                    "Operação irreversível: o rollback recria a estrutura, mas não os dados", short))
-        idx = CREATE_INDEX.match(s)
-        if idx and not idx.group(1) and idx.group(2).lower() not in created:
-            findings.append(Finding("index_without_concurrently", WARNING,
-                                    f"CREATE INDEX sem CONCURRENTLY em {idx.group(2)}: bloqueia escrita durante a criação",
-                                    short))
-        if alter and ALTER_TYPE.search(s):
-            findings.append(Finding("alter_column_type", WARNING,
-                                    f"ALTER COLUMN TYPE em {table}: pode reescrever a tabela com lock", short))
-        if alter and table not in created and ADD_FK.search(s) and not NOT_VALID.search(s):
-            findings.append(Finding("foreign_key_without_not_valid", WARNING,
-                                    f"FOREIGN KEY sem NOT VALID em {table}: valida todas as linhas com lock", short))
-    return findings
+def _statement_around(sql: str, line: int, column: int) -> str:
+    """O comando que contém a posição (linha e coluna a partir de 0) que o Squawk apontou."""
+    lines = sql.split("\n")
+    offset = sum(len(x) + 1 for x in lines[:line]) + column
+    start = sql.rfind(";", 0, offset) + 1
+    end = sql.find(";", offset)
+    text = sql[start:] if end == -1 else sql[start:end]
+    text = "\n".join(x for x in text.split("\n") if not x.strip().startswith("--"))
+    return _short(text)
+
+
+def squawk_command(sql: str, pg_version: str | None = None) -> list[str]:
+    cmd = [SQUAWK_BIN, "--reporter", "json", f"--exclude={','.join(SQUAWK_EXCLUDED)}"]
+    if not CONCURRENTLY.search(sql):
+        cmd.append("--assume-in-transaction")
+    if pg_version:
+        cmd.append(f"--pg-version={pg_version}")
+    return cmd
+
+
+def squawk(sql: str, pg_version: str | None = None) -> list[Finding]:
+    if shutil.which(SQUAWK_BIN) is None:
+        raise SquawkError("squawk não está instalado na imagem do runner")
+    cmd = squawk_command(sql, pg_version)
+    try:
+        # cwd "/": o Squawk procura um .squawk.toml subindo a partir da pasta atual; aqui não deve achar nenhum.
+        r = subprocess.run(cmd, input=sql, capture_output=True, text=True, timeout=SQUAWK_TIMEOUT, cwd="/")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise SquawkError(f"squawk não rodou: {e}") from e
+    try:
+        items = json.loads(r.stdout or "[]")
+    except json.JSONDecodeError as e:
+        raise SquawkError(f"squawk (exit {r.returncode}) não devolveu JSON: {(r.stderr or r.stdout).strip()[:500]}") from e
+    if r.returncode not in (0, 1) or not isinstance(items, list):
+        raise SquawkError(f"squawk saiu com {r.returncode}: {r.stderr.strip()[:500]}")
+    out = []
+    for v in items:
+        rule = v["rule_name"]
+        message = v["message"] + (f". {v['help']}" if v.get("help") else "")
+        out.append(Finding(rule, ERROR if rule in SQUAWK_ERRORS else WARNING, message,
+                           _statement_around(sql, v.get("line", 0), v.get("column", 0))))
+    return out
+
+
+def lint(sql: str, pg_version: str | None = None) -> list[Finding]:
+    """Achados do Squawk e da regra própria. Levanta SquawkError se o Squawk não rodar."""
+    return squawk(sql, pg_version) + _own_rules(sql)

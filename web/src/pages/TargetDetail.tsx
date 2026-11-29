@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
+import { SqlBlock } from "../components/Code";
 import { fmtTime } from "../components/CheckRunView";
+import { HoldButton } from "../components/HoldButton";
 import { StatusBadge } from "../components/StatusBadge";
 import { useSession } from "../session";
 import type { AppliedMigration, Deployment, PendingVersion, TargetDatabase } from "../types";
 
 const POLL_MS = 2000;
 const busy = (h: Deployment[]) => h.some((d) => d.status === "queued" || d.status === "running");
+type Msg = { kind: "ok" | "bad"; text: string } | null;
 
-/** Um banco de destino: versão atual, aplicar até N (com prévia), voltar até N e o histórico com o log. */
+/**
+ * Um banco de destino em 3 colunas: versões aplicadas à esquerda; prévia do que vai rodar e histórico
+ * no centro; aplicar até N e voltar até N (segurando o botão) à direita.
+ */
 export function TargetDetail() {
   const id = Number(useParams().id);
   const { me } = useSession();
@@ -18,6 +24,9 @@ export function TargetDetail() {
   const [pending, setPending] = useState<PendingVersion[]>([]);
   const [history, setHistory] = useState<Deployment[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [deployTo, setDeployTo] = useState<number | null>(null);
+  const [rollbackTo, setRollbackTo] = useState<number | null>(null);
+  const [message, setMessage] = useState<Msg>(null);
 
   const load = useCallback(() =>
     Promise.all([api.listTargets(), api.appliedMigrations(id), api.pendingVersions(id), api.listDeployments(id)])
@@ -40,132 +49,121 @@ export function TargetDetail() {
   const isDba = me?.role === "dba";
   const running = busy(history);
 
+  // Aplicar: até a versão escolhida (padrão: a última pendente). A prévia mostra só até ela.
+  const top = deployTo ?? pending.at(-1)?.version_number ?? null;
+  const preview = pending.filter((p) => top !== null && p.version_number <= top);
+  // Voltar: applied vem da maior para a menor; dá para voltar para qualquer versão abaixo da atual, ou 0.
+  const backOptions = [...applied.slice(1).map((a) => a.version_number), 0];
+  const back = rollbackTo ?? backOptions[0];
+  const undo = applied.filter((a) => a.version_number > back);
+
+  async function run(action: () => Promise<{ items: Deployment[] }>, what: string) {
+    setMessage(null);
+    try {
+      const r = await action();
+      setMessage({ kind: "ok", text: `${r.items.length} ${what} na fila: ${r.items.map((d) => d.version_number).join(", ")}.` });
+      setDeployTo(null); setRollbackTo(null); load();
+    } catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); }
+  }
+
   return (
     <>
-      <section className="panel">
+      <div className="page-head">
+        <span className="crumb"><Link to="/databases">bancos</Link> / {target.client} / {target.environment}</span>
         <div className="row">
           <h1>{target.client}/{target.environment}</h1>
-          <span className={`badge ${target.environment === "prod" ? "warn" : ""}`}>{target.environment}</span>
+          <span className={`badge ${target.environment === "prod" ? "env-prod" : ""}`}>{target.environment}</span>
         </div>
-        <div className="row muted">
-          <span>Versão atual: <strong>{target.current_version ?? "nenhuma"}</strong></span>
-          <span>Pendentes: <strong>{target.pending_count}</strong></span>
-        </div>
-        {running && <p className="muted small">Há deploy na fila ou rodando neste banco; a tela atualiza sozinha.</p>}
-      </section>
+        <span className="muted small">
+          Versão atual: <strong>{target.current_version ?? "nenhuma"}</strong> · Pendentes: <strong>{target.pending_count}</strong>
+        </span>
+      </div>
 
-      {isDba && <DeployPanel targetId={id} pending={pending} disabled={running} onDone={load} />}
-      {isDba && <RollbackPanel targetId={id} applied={applied} disabled={running} onDone={load} />}
+      <div className="layout3">
+        <section className="panel">
+          <h2>Versões aplicadas</h2>
+          {!applied.length ? <p className="muted">Nada aplicado pelo hub neste banco.</p> : (
+            <ol className="steplist">
+              {applied.map((a) => (
+                <li key={a.migration_id}>
+                  <span className="mark" aria-hidden="true">✓</span>
+                  <span>v{a.version_number}</span><span className="muted">{a.scope}</span>
+                  <span className="end small">{fmtTime(a.applied_at)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
 
-      <section className="panel">
-        <h2>Versões aplicadas</h2>
-        <table>
-          <thead><tr><th>Versão</th><th>Escopo</th><th>Aplicada em</th></tr></thead>
-          <tbody>
-            {applied.map((a) => (
-              <tr key={a.migration_id}>
-                <td className="num">{a.version_number}</td><td><code>{a.scope}</code></td>
-                <td className="muted small">{fmtTime(a.applied_at)}</td>
-              </tr>
+        <div className="stack" style={{ gap: 14 }}>
+          {running && <p className="muted small">Há deploy na fila ou rodando neste banco; a tela atualiza sozinha.</p>}
+          {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
+          <section className="panel">
+            <div className="row spread">
+              <h2 style={{ margin: 0 }}>Prévia: vai rodar, nesta ordem</h2>
+              {pending.length > 0 && (
+                <label className="inline">
+                  Aplicar até
+                  <select aria-label="Aplicar até a versão" value={top ?? ""} onChange={(e) => setDeployTo(Number(e.target.value))}>
+                    {pending.map((p) => <option key={p.version_number} value={p.version_number}>{p.version_number}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+            {!pending.length && <p className="muted">Nada pendente neste banco.</p>}
+            {preview.map((p) => (
+              <div key={p.version_number} className="stack" style={{ gap: 6 }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <strong className="mono">v{p.version_number}</strong>
+                  <Link to={`/requests/${p.request_id}`}>#{p.request_id} {p.title}</Link>
+                  <code className="muted small">{p.scope}</code>
+                </div>
+                {p.generated_sql ? <SqlBlock sql={p.generated_sql} /> : <pre>(nenhum check gerou SQL para esta versão)</pre>}
+              </div>
             ))}
-            {!applied.length && <tr><td colSpan={3} className="muted">Nada aplicado pelo hub neste banco.</td></tr>}
-          </tbody>
-        </table>
-      </section>
+          </section>
 
-      <section className="panel">
-        <h2>Histórico</h2>
-        {!history.length && <p className="muted">Nenhum deploy ainda.</p>}
-        {history.map((d) => <DeploymentView key={d.id} d={d} />)}
-      </section>
+          <section className="panel">
+            <h2>Histórico</h2>
+            {!history.length && <p className="muted">Nenhum deploy ainda.</p>}
+            {history.map((d) => <DeploymentView key={d.id} d={d} />)}
+          </section>
+        </div>
+
+        {isDba && (
+          <aside className="actions" aria-label="Ações">
+            {pending.length > 0 && top !== null && (
+              <div className="stack" style={{ gap: 6 }}>
+                <HoldButton label="Fazer deploy" disabled={running}
+                  onConfirm={() => run(() => api.deploy(id, top), "versão(ões)")} />
+                <span className="muted small">Segure para confirmar. Até a versão {top}: roda {preview.map((p) => `v${p.version_number}`).join(", ")}, uma por vez.</span>
+              </div>
+            )}
+            <section className="panel">
+              <p className="eyebrow">Voltar</p>
+              {!applied.length ? <p className="muted">Nada aplicado para desfazer.</p> : (
+                <>
+                  <label className="inline">
+                    Voltar até
+                    <select aria-label="Voltar até a versão" value={back} onChange={(e) => setRollbackTo(Number(e.target.value))}>
+                      {backOptions.map((v) => <option key={v} value={v}>{v === 0 ? "0 (desfaz tudo)" : v}</option>)}
+                    </select>
+                  </label>
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Vai desfazer, nesta ordem: {undo.map((a) => a.version_number).join(", ")}. O rollback recria a estrutura,
+                    mas não os dados que uma versão apagou.
+                  </p>
+                  <HoldButton label={`Voltar até a versão ${back}`} tone="danger" disabled={running}
+                    onConfirm={() => run(() => api.rollback(id, back), "rollback(s)")} />
+                </>
+              )}
+            </section>
+          </aside>
+        )}
+      </div>
 
       <p><Link to="/databases">← Voltar para os bancos</Link></p>
     </>
-  );
-}
-
-function DeployPanel({ targetId, pending, disabled, onDone }:
-  { targetId: number; pending: PendingVersion[]; disabled: boolean; onDone: () => void }) {
-  const [to, setTo] = useState<number | null>(null);
-  const [message, setMessage] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
-  const top = to ?? pending.at(-1)?.version_number ?? null;
-  const preview = pending.filter((p) => top !== null && p.version_number <= top);
-
-  async function submit() {
-    setMessage(null);
-    try {
-      const r = await api.deploy(targetId, top!);
-      setMessage({ kind: "ok", text: `${r.items.length} versão(ões) na fila: ${r.items.map((d) => d.version_number).join(", ")}.` });
-      setTo(null); onDone();
-    } catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); }
-  }
-
-  return (
-    <section className="panel">
-      <h2>Aplicar</h2>
-      {!pending.length ? <p className="muted">Nada pendente neste banco.</p> : (
-        <>
-          <label className="inline">
-            Aplicar até a versão
-            <select aria-label="Aplicar até a versão" value={top ?? ""} onChange={(e) => setTo(Number(e.target.value))}>
-              {pending.map((p) => <option key={p.version_number} value={p.version_number}>{p.version_number}</option>)}
-            </select>
-          </label>
-          <div className="stack">
-            <h3>Prévia: vai rodar, nesta ordem</h3>
-            {preview.map((p) => (
-              <details key={p.version_number}>
-                <summary>Versão {p.version_number}: <Link to={`/requests/${p.request_id}`}>#{p.request_id} {p.title}</Link> <code className="muted">{p.scope}</code></summary>
-                <pre style={{ marginTop: 6 }}>{p.generated_sql ?? "(nenhum check gerou SQL para esta versão)"}</pre>
-              </details>
-            ))}
-          </div>
-          <div><button className="primary" disabled={disabled || top === null} onClick={submit}>Aplicar até a versão {top}</button></div>
-        </>
-      )}
-      {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
-    </section>
-  );
-}
-
-function RollbackPanel({ targetId, applied, disabled, onDone }:
-  { targetId: number; applied: AppliedMigration[]; disabled: boolean; onDone: () => void }) {
-  // applied vem da maior versão para a menor; dá para voltar para qualquer versão abaixo da atual, ou 0.
-  const options = [...applied.slice(1).map((a) => a.version_number), 0];
-  const [to, setTo] = useState<number | null>(null);
-  const [message, setMessage] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
-  const target = to ?? options[0];
-  const undo = applied.filter((a) => a.version_number > target);
-
-  async function submit() {
-    setMessage(null);
-    try {
-      const r = await api.rollback(targetId, target);
-      setMessage({ kind: "ok", text: `${r.items.length} rollback(s) na fila: ${r.items.map((d) => d.version_number).join(", ")}.` });
-      setTo(null); onDone();
-    } catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); }
-  }
-
-  return (
-    <section className="panel">
-      <h2>Voltar</h2>
-      {!applied.length ? <p className="muted">Nada aplicado para desfazer.</p> : (
-        <>
-          <label className="inline">
-            Voltar até a versão
-            <select aria-label="Voltar até a versão" value={target} onChange={(e) => setTo(Number(e.target.value))}>
-              {options.map((v) => <option key={v} value={v}>{v === 0 ? "0 (desfaz tudo)" : v}</option>)}
-            </select>
-          </label>
-          <p className="muted small">
-            Vai desfazer, nesta ordem: {undo.map((a) => a.version_number).join(", ")}. O rollback recria a estrutura,
-            mas não os dados que uma versão apagou.
-          </p>
-          <div><button className="danger" disabled={disabled} onClick={submit}>Voltar até a versão {target}</button></div>
-        </>
-      )}
-      {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
-    </section>
   );
 }
 

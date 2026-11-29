@@ -1,56 +1,92 @@
+import type { ReactNode } from "react";
 import type { CheckResult, CheckRun, LintFinding } from "../types";
-import { StatusBadge } from "./StatusBadge";
+import { StatusBadge, statusLabel } from "./StatusBadge";
 
 const fmtTime = (s?: string | null) => (s ? new Date(s).toLocaleString("pt-BR") : "—");
+const resultOf = (run: CheckRun) => (run.result ?? {}) as CheckResult;
+export const findingsOf = (run?: CheckRun | null) => (run ? [...(resultOf(run).lint ?? []), ...(resultOf(run).warnings ?? [])] : []);
 
 export function Findings({ items }: { items: LintFinding[] }) {
   if (!items.length) return null;
   return (
-    <ul className="stack" style={{ margin: 0, paddingLeft: 18 }}>
+    <div className="stack">
       {items.map((f, i) => (
-        <li key={i}>
-          <span className={`badge ${f.level === "error" ? "bad" : "warn"}`}>{f.rule}</span>{" "}
-          {f.message} <code className="muted">{f.statement}</code>
-        </li>
+        <div key={i} className={`alert ${f.level === "error" || f.rule === "irreversible" ? "bad" : "warn"}`}>
+          <span className={`badge ${f.level === "error" || f.rule === "irreversible" ? "bad" : "warn"}`}>{f.rule}</span>{" "}
+          {f.message} <code>{f.statement}</code>
+        </div>
       ))}
-    </ul>
+    </div>
   );
 }
 
-/** Um check do runner: quem disparou, cada passo, avisos, SQL e diff. */
-export function CheckRunView({ run, open = false }: { run: CheckRun; open?: boolean }) {
-  const r = (run.result ?? {}) as CheckResult;
-  const findings = [...(r.lint ?? []), ...(r.warnings ?? [])];
+const MARK: Record<string, string> = { passed: "✓", failed: "✗", skipped: "–" };
+const who = (run: CheckRun) => (run.requested_by ? `rodado por ${run.requested_by.github_login}` : "automático");
+
+/**
+ * Coluna esquerda do detalhe: os passos do check escolhido e a lista dos outros checks,
+ * que trocam o check mostrado ao clicar.
+ */
+export function CheckPanel({ runs, selected, onSelect, action }: {
+  runs: CheckRun[];
+  selected: CheckRun | null;
+  onSelect: (run: CheckRun) => void;
+  action?: ReactNode;
+}) {
+  if (!selected) return <section className="panel"><h2>Checks</h2><p className="muted">Nenhum check ainda.</p>{action}</section>;
+  const r = resultOf(selected);
+  const findings = findingsOf(selected);
+  const total = (r.steps ?? []).reduce((acc, s) => acc + (s.seconds ?? 0), 0);
+  const others = runs.filter((c) => c.id !== selected.id);
+
   return (
-    <details open={open} className="stack">
-      <summary className="row">
-        <strong>Check #{run.id}</strong> <StatusBadge status={run.status} />
-        <span className="muted small">
-          {run.requested_by ? `testar agora por ${run.requested_by.github_login}` : "automático"} · {fmtTime(run.finished_at ?? run.created_at)}
-        </span>
-      </summary>
-      <div className="stack" style={{ paddingTop: 8 }}>
-        {r.error && <div className="alert bad">{r.error}</div>}
-        {r.steps && (
-          <table className="steps">
-            <tbody>
-              {r.steps.map((s) => (
-                <tr key={s.name}>
-                  <td>{s.name}</td>
-                  <td><StatusBadge status={s.status} /></td>
-                  <td className="num muted">{s.seconds ? `${s.seconds.toFixed(1)} s` : ""}</td>
-                  <td>{s.detail && <pre style={{ whiteSpace: "pre-wrap" }}>{s.detail}</pre>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <Findings items={findings} />
-        {r.generated_sql && <><h3>SQL do dry-run</h3><pre>{r.generated_sql}</pre></>}
-        {r.schema_diff && <><h3>Diff do schema (antes → depois de aplicar)</h3><pre>{r.schema_diff}</pre></>}
+    <section className="panel" aria-label="Check">
+      <div className="row">
+        <h2 style={{ margin: 0 }}>Check #{selected.id}</h2>
+        <StatusBadge status={selected.status} />
+        {total > 0 && <span className="muted small mono" style={{ marginLeft: "auto" }}>{total.toFixed(1)} s</span>}
       </div>
-    </details>
+      <span className="muted small">{who(selected)} · {fmtTime(selected.finished_at ?? selected.created_at)}</span>
+      {r.baseline && <span className="muted small">baseline <code>{r.baseline}</code></span>}
+      {r.error && <div className="alert bad">{r.error}</div>}
+      {r.steps && (
+        <ol className="steplist">
+          {r.steps.map((s) => {
+            const lintWarn = s.name === "lint" && s.status === "passed" && findings.length > 0;
+            const cls = s.status === "failed" ? "bad" : lintWarn ? "warn" : "";
+            return (
+              <li key={s.name} className={cls} style={{ display: "block" }}>
+                <div style={{ display: "flex", gap: 10 }}>
+                  <span className={`mark ${s.status === "skipped" ? "skip" : ""}`} aria-hidden="true">{lintWarn ? "!" : MARK[s.status] ?? "·"}</span>
+                  <span>{s.name}</span>
+                  <span className="end">
+                    {lintWarn ? `${findings.length} aviso(s)` : s.status !== "passed" ? statusLabel(s.status) : s.seconds ? `${s.seconds.toFixed(1)} s` : ""}
+                  </span>
+                </div>
+                {s.detail && <pre className="step-detail">{s.detail}</pre>}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {action}
+      {others.length > 0 && (
+        <div className="stack" style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 10 }}>
+          <p className="eyebrow">Outros checks</p>
+          <ul className="steplist">
+            {others.map((c) => (
+              <li key={c.id}>
+                <button type="button" className="linklike" onClick={() => onSelect(c)} aria-label={`Ver check #${c.id}`}>
+                  <span>#{c.id}</span><StatusBadge status={c.status} />
+                  <span className="end small">{who(c)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 
-export { fmtTime };
+export { fmtTime, resultOf };

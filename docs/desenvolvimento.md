@@ -24,7 +24,7 @@ backend/
 db/
   changelog/                migrations do próprio hub (Liquibase)
   liquibase/Dockerfile      imagem do hub-migrate
-  seed/                     dados fictícios de dev e a baseline fictícia dos checks
+  seed/                     dados fictícios de dev e a baseline fictícia dos checks; baselines/ é a pasta padrão de baselines por escopo
   targets/init.sh           cria os bancos de destino fictícios (clientea_dev e clientea_prod) no target-db
 web/                        front (React + Vite + TypeScript)
   src/api-types.ts          tipos gerados do contrato (npm run types); o test.sh confere se estão em dia
@@ -55,6 +55,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
 | `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
 | `HUB_BASELINE_FILE` | Baseline dos checks: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
+| `HUB_BASELINES_DIR` | Pasta com uma baseline por escopo (`core.*`, `client-<nome>.*`); o runner escolhe pelo escopo da migration | `./db/seed/baselines` (só README) |
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
 | `HUB_TARGET_DB_PASSWORD` | Senha do Postgres dos bancos de destino fictícios (`target-db`) | — |
@@ -118,7 +119,15 @@ npx @redocly/cli@1.25.0 lint api/openapi.yaml
 
 ## Mudar o lint do runner
 
-As regras ficam em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py): cada uma tem uma regex sobre o comando normalizado e um nível, `error` (reprova) ou `warning` (só avisa). Os testes ficam em `tests/test_runner_unit.py`, com casos que disparam e casos que não disparam.
+O lint fica em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py) e tem duas partes:
+
+- **[Squawk](https://squawkhq.com)**, um linter de migrations do Postgres. O binário entra na imagem do runner ([`runner.Dockerfile`](../backend/runner.Dockerfile)) com versão fixa (`SQUAWK_VERSION`) e o sha256 do release conferido no build. Roda pela entrada padrão, com saída JSON, `--pg-version` do `check-db` e `--assume-in-transaction` (o Liquibase aplica cada changeset numa transação, então o Squawk entende a tabela criada na mesma migration). Sem essa flag quando o SQL tem `CONCURRENTLY`, que roda fora de transação.
+  - `SQUAWK_EXCLUDED`: regras desligadas (timeouts, `prefer-robust-stmts` e as de estilo de tipo).
+  - `SQUAWK_ERRORS`: regras que reprovam (`adding-required-field`, `syntax-error`). O resto é aviso.
+  - Se o Squawk não rodar, o check termina em `error` (problema do hub), no passo lint.
+- **`irreversible`**, regra própria por regex. Fica porque é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
+
+Para trocar a versão do Squawk: mude `SQUAWK_VERSION` e `SQUAWK_SHA256` (o sha256 do `squawk-linux-musl-x64` no release). Os testes ficam em `tests/test_runner_unit.py`; os do Squawk só rodam na imagem do runner (no container da API são pulados).
 
 ## Front
 
@@ -132,4 +141,6 @@ docker run --rm -it -v "$PWD/..:/repo" -w /repo/web -u "$(id -u):$(id -g)" -p 12
 - `npm run dev` (Vite em `http://127.0.0.1:5173`) repassa `/api` para a `hub-api`, como o `hub-web` faz.
 - Mudou o `api/openapi.yaml`? Rode `npm run types` para gerar `src/api-types.ts` de novo. O `test.sh` falha se eles estiverem diferentes.
 - `npm run check` roda o `tsc` e o Vitest.
+- Botões de segurar (`HoldButton`): nos testes de tela, `src/test/setup.ts` baixa a duração (`holdConfig.scale`) e o helper `hold(botão)` de `src/test/hold.ts` segura até confirmar. Um clique só não dispara. O próprio `HoldButton` é testado com timers falsos e a duração real.
+- Tema: só claro, com as cores da marca nas variáveis do topo de `src/styles.css` (`--accent` roxo, `--brand-2` laranja). As fontes (Inter e JetBrains Mono) vêm do Google Fonts no `index.html`.
 - Depois de mudar o front, `docker compose up -d --build hub-web` atualiza o serviço.

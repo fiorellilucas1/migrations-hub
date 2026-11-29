@@ -449,6 +449,23 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /version-matrix:
+    get:
+      tags: [versions]
+      operationId: getVersionMatrix
+      summary: Matriz de versões por banco
+      description: |
+        Todas as versões (da maior para a menor) e, para cada banco ativo, o estado de cada uma. Sem paginação
+        no protótipo.
+      responses:
+        "200":
+          description: Versões e bancos.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionMatrix" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /target-databases:
     get:
       tags: [versions]
@@ -1058,7 +1075,7 @@ components:
       type: object
       required: [rule, level, message, statement]
       properties:
-        rule: { type: string, examples: [irreversible, not_null_without_default] }
+        rule: { type: string, examples: [irreversible, adding-required-field, require-concurrent-index-creation] }
         level: { type: string, enum: [error, warning] }
         message: { type: string }
         statement: { type: string }
@@ -1159,6 +1176,45 @@ components:
         pending_count:
           type: integer
           description: Versões mergeadas que se aplicam ao banco (core + as do cliente) e ainda não foram aplicadas.
+
+    VersionMatrix:
+      type: object
+      required: [versions, targets]
+      properties:
+        versions:
+          type: array
+          items:
+            type: object
+            required: [version_number, migration_id, request_id, title, scope]
+            properties:
+              version_number: { type: integer }
+              migration_id: { type: integer, format: int64 }
+              request_id: { type: integer, format: int64 }
+              title: { type: string }
+              scope: { $ref: "#/components/schemas/Scope" }
+        targets:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/TargetDatabase"
+              - type: object
+                required: [cells]
+                properties:
+                  cells:
+                    type: array
+                    description: Uma por versão, na mesma ordem de `versions`.
+                    items:
+                      type: object
+                      required: [version_number, state]
+                      properties:
+                        version_number: { type: integer }
+                        state:
+                          type: string
+                          enum: [applied, pending, running, failed, not_applicable]
+                          description: |
+                            `not_applicable`: versão de outro cliente. `running`: último deploy da versão no banco na
+                            fila ou rodando. `applied`: aplicada (view `applied_migrations`). `failed`: o último deploy
+                            falhou e a versão não está aplicada. `pending`: vale para o banco e ainda não foi aplicada.
 
     AppliedMigration:
       type: object

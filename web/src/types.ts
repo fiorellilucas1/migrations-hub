@@ -27,6 +27,9 @@ export type TargetDatabase = S["TargetDatabase"];
 export type AppliedMigration = S["AppliedMigration"];
 export type PendingVersion = S["PendingVersion"];
 export type Deployment = S["Deployment"];
+export type VersionMatrix = S["VersionMatrix"];
+export type MatrixTarget = VersionMatrix["targets"][number];
+export type MatrixState = MatrixTarget["cells"][number]["state"];
 
 export type DevUser = { github_id: number; github_login: string; name?: string | null; role: "dev" | "dba"; can_approve: boolean };
 
@@ -39,6 +42,7 @@ export type CheckResult = {
   warnings?: LintFinding[];
   schema_diff?: string | null;
   error?: string | null;
+  baseline?: string | null;
 };
 
 export type Page<T> = { items: T[]; next_cursor?: string | null };

@@ -156,7 +156,7 @@ Detalhe da requisição, com o pipeline inteiro:
 | --- | --- |
 | `steps` | Lista de passos, cada um com `name`, `status` (`passed`, `failed` ou `skipped`), `seconds` e `detail` |
 | `generated_sql` | SQL do changeset, tirado do dry-run |
-| `lint` e `warnings` | Achados do lint, com `rule`, `level`, `message` e `statement` |
+| `lint` e `warnings` | Achados do lint, com `rule`, `level`, `message` e `statement`. `rule` é o nome da regra do Squawk (por exemplo `adding-required-field`, `require-concurrent-index-creation`) ou `irreversible`, a regra própria |
 | `schema_diff` | Diferença do schema antes e depois de aplicar |
 | `error` | Preenchido só quando o status é `error` |
 
@@ -238,6 +238,20 @@ As versões, da maior para a menor: `version_number`, `request_id`, `title`, `sc
 ## `GET /target-databases`
 
 Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo é `core` ou `client:<client do banco>`. Filtros `client` e `environment`. O `connection_ref` não sai pela API.
+
+## `GET /version-matrix`
+
+Todas as versões (da maior para a menor) e todos os bancos ativos (com os campos de `GET /target-databases`). Cada banco traz `cells`: uma por versão, na mesma ordem, com o `state`:
+
+| `state` | Quando |
+| --- | --- |
+| `not_applicable` | A versão é `client:<outro>` |
+| `running` | O último deploy da versão no banco está `queued` ou `running` |
+| `applied` | Aplicada (view `hub.applied_migrations`) |
+| `failed` | O último deploy da versão no banco falhou e ela não está aplicada |
+| `pending` | Vale para o banco e não está aplicada |
+
+Sem paginação no protótipo.
 
 ## `GET /target-databases/{id}/applied-migrations`
 

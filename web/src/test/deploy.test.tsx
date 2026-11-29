@@ -2,7 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { ANA, applied, BIA, deployment, DEV_USERS, fakeApi, pending, TARGETS, version } from "./fakeApi";
+import { hold } from "./hold";
 import { renderAt } from "./render";
+
+/** Bloco de código pelo texto inteiro (o SQL colorido vem quebrado em vários spans). */
+const code = (text: string) => (_: string, el: Element | null) => el?.tagName === "PRE" && el.textContent === text;
 
 const base = (me: unknown) => [
   { path: "/me", body: me },
@@ -47,7 +51,7 @@ describe("bancos de destino", () => {
     renderAt("/databases/1");
     await screen.findByRole("heading", { name: "clientea/dev" });
     expect(screen.getByRole("heading", { name: "Histórico" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Aplicar até/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fazer deploy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Voltar até/ })).not.toBeInTheDocument();
   });
 });
@@ -58,12 +62,14 @@ describe("deploy e rollback", () => {
       { method: "POST", path: "/deployments", status: 202,
         body: { items: [deployment({ id: 60, version_number: 3, status: "queued", log: null })] } }]);
     renderAt("/databases/1");
-    expect(await screen.findByRole("button", { name: "Aplicar até a versão 4" })).toBeInTheDocument();
-    expect(screen.getByText("CREATE TABLE iam.v4 (id int);")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Fazer deploy" })).toBeInTheDocument();
+    expect(screen.getByText(/Até a versão 4: roda v3, v4/)).toBeInTheDocument();
+    expect(screen.getByText(code("CREATE TABLE iam.v4 (id int);"))).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Aplicar até a versão" }), "3");
-    expect(screen.queryByText("CREATE TABLE iam.v4 (id int);")).not.toBeInTheDocument();
-    expect(screen.getByText("CREATE TABLE iam.v3 (id int);")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Aplicar até a versão 3" }));
+    expect(screen.queryByText(code("CREATE TABLE iam.v4 (id int);"))).not.toBeInTheDocument();
+    expect(screen.getByText(code("CREATE TABLE iam.v3 (id int);"))).toBeInTheDocument();
+    expect(screen.getByText(/Até a versão 3: roda v3,? uma por vez/)).toBeInTheDocument();
+    await hold(screen.getByRole("button", { name: "Fazer deploy" }));
     expect(await screen.findByText("1 versão(ões) na fila: 3.")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ target_database_id: 1, to_version: 3 });
   });
@@ -73,7 +79,7 @@ describe("deploy e rollback", () => {
       { method: "POST", path: "/deployments", status: 409,
         body: { type: "about:blank", title: "Conflito", status: 409, detail: "Versões ainda não aplicadas no dev de clientea: 4. Aplique em dev primeiro." } }]);
     renderAt("/databases/1");
-    await userEvent.click(await screen.findByRole("button", { name: "Aplicar até a versão 4" }));
+    await hold(await screen.findByRole("button", { name: "Fazer deploy" }));
     expect(await screen.findByText(/Aplique em dev primeiro/)).toBeInTheDocument();
   });
 
@@ -86,7 +92,9 @@ describe("deploy e rollback", () => {
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Voltar até a versão" }), "0");
     expect(screen.getByText(/Vai desfazer, nesta ordem: 3, 2, 1\./)).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Voltar até a versão" }), "2");
-    await userEvent.click(screen.getByRole("button", { name: "Voltar até a versão 2" }));
+    const back = screen.getByRole("button", { name: "Voltar até a versão 2" });
+    expect(back).toHaveClass("danger");
+    await hold(back);
     expect(await screen.findByText("1 rollback(s) na fila: 3.")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ to_version: 2 });
   });

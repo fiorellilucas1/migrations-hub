@@ -1,13 +1,21 @@
-"""Partes puras do runner: lint, divisão de comandos, extração do SQL do changeset e normalização do dump."""
+"""Partes puras do runner: lint, divisão de comandos, extração do SQL do changeset e normalização do dump.
+
+Os testes do Squawk só rodam onde o binário existe (imagem do runner); no container da API são pulados.
+"""
+import shutil
+
 import pytest
 
+from app.runner import lint as lint_mod
 from app.runner.liquibase import changeset_sql
-from app.runner.lint import ERROR, WARNING, lint, split_statements
+from app.runner.lint import ERROR, WARNING, SquawkError, lint, split_statements
 from app.runner.schema import canonical, diff, normalize
+
+needs_squawk = pytest.mark.skipif(shutil.which("squawk") is None, reason="squawk só existe na imagem do runner")
 
 
 def rules(sql):
-    return [(f.rule, f.level) for f in lint(sql)]
+    return [(f.rule, f.level) for f in lint(sql, "16")]
 
 
 # --- split_statements ------------------------------------------------------
@@ -25,51 +33,87 @@ SELECT "col;umn" FROM t"""
     assert "comentário" not in " ".join(stmts)
 
 
-# --- regras ----------------------------------------------------------------
-
-@pytest.mark.parametrize("sql", [
-    "ALTER TABLE iam.member ADD email VARCHAR(255) NOT NULL;",
-    "ALTER TABLE iam.member ADD COLUMN email text NOT NULL;",
-    'ALTER TABLE "iam"."member" ADD COLUMN x int NOT NULL;',
-])
-def test_not_null_sem_default_e_erro(sql):
-    assert rules(sql) == [("not_null_without_default", ERROR)]
-
-
-@pytest.mark.parametrize("sql", [
-    "ALTER TABLE iam.member ADD email text NOT NULL DEFAULT 'x';",
-    "ALTER TABLE iam.member ADD email text;",
-    "CREATE TABLE iam.a (id bigint NOT NULL); ALTER TABLE iam.a ADD b int NOT NULL;",  # tabela nova, vazia
-    "ALTER TABLE iam.member ADD CONSTRAINT ck CHECK (name IS NOT NULL);",
-])
-def test_not_null_aceitos(sql):
-    assert ("not_null_without_default", ERROR) not in rules(sql)
-
+# --- regra própria: irreversível -----------------------------------------------
 
 @pytest.mark.parametrize("sql", [
     "DROP TABLE iam.member;", "ALTER TABLE iam.member DROP COLUMN name;", "TRUNCATE iam.member;",
     "DROP SCHEMA iam CASCADE;",
 ])
 def test_irreversivel_e_aviso(sql):
-    assert ("irreversible", WARNING) in rules(sql)
+    assert [(f.rule, f.level) for f in lint_mod._own_rules(sql)] == [("irreversible", WARNING)]
 
 
-def test_indice_sem_concurrently():
-    assert rules("CREATE INDEX ix ON iam.member (name);") == [("index_without_concurrently", WARNING)]
-    assert rules("CREATE UNIQUE INDEX CONCURRENTLY ix ON iam.member (name);") == []
-    assert rules("CREATE TABLE iam.a (id int); CREATE INDEX ix ON iam.a (id);") == []  # tabela nova
+def test_irreversivel_nao_pega_o_resto():
+    assert lint_mod._own_rules("ALTER TABLE iam.member ADD x text; DROP INDEX iam.ix;") == []
 
 
-def test_alter_type_e_fk():
-    assert rules("ALTER TABLE iam.member ALTER COLUMN name TYPE varchar(100);") == [("alter_column_type", WARNING)]
-    assert rules("ALTER TABLE iam.member ALTER name SET DATA TYPE text;") == [("alter_column_type", WARNING)]
+# --- Squawk ----------------------------------------------------------------
+
+@needs_squawk
+@pytest.mark.parametrize("sql", [
+    "ALTER TABLE iam.member ADD email VARCHAR(255) NOT NULL;",
+    "ALTER TABLE iam.member ADD COLUMN email text NOT NULL;",
+])
+def test_not_null_sem_default_em_tabela_existente_reprova(sql):
+    assert ("adding-required-field", ERROR) in rules(sql)
+
+
+@needs_squawk
+@pytest.mark.parametrize("sql", [
+    "ALTER TABLE iam.member ADD email text NOT NULL DEFAULT 'x';",
+    "ALTER TABLE iam.member ADD email text;",
+    "CREATE TABLE iam.a (id bigint NOT NULL); ALTER TABLE iam.a ADD b int NOT NULL;",  # tabela nova, na mesma transação
+])
+def test_not_null_aceitos(sql):
+    assert ("adding-required-field", ERROR) not in rules(sql)
+
+
+@needs_squawk
+def test_indice_fk_e_tipo_sao_avisos():
+    assert rules("CREATE INDEX ix ON iam.member (name);") == [("require-concurrent-index-creation", WARNING)]
+    assert rules("CREATE TABLE iam.a (id int); CREATE INDEX ix ON iam.a (id);") == []   # tabela nova
+    assert rules("CREATE INDEX CONCURRENTLY ix ON iam.member (name);") == []            # fora de transação
     fk = "ALTER TABLE iam.member_login ADD CONSTRAINT fk FOREIGN KEY (member_id) REFERENCES iam.member (id)"
-    assert rules(fk + ";") == [("foreign_key_without_not_valid", WARNING)]
-    assert rules(fk + " NOT VALID;") == []
+    assert ("constraint-missing-not-valid", WARNING) in rules(fk + ";")
+    assert ("constraint-missing-not-valid", WARNING) not in rules(fk + " NOT VALID;")
+    assert ("changing-column-type", WARNING) in rules("ALTER TABLE iam.member ALTER COLUMN name TYPE varchar(100);")
 
 
-def test_sql_limpo_nao_gera_nada():
-    assert lint("CREATE TABLE iam.a (id bigint PRIMARY KEY, name text NOT NULL);") == []
+@needs_squawk
+def test_o_que_a_regra_antiga_nao_pegava():
+    assert ("adding-not-nullable-field", WARNING) in rules("ALTER TABLE iam.member ALTER COLUMN name SET NOT NULL;")
+    assert ("renaming-column", WARNING) in rules("ALTER TABLE iam.member RENAME COLUMN name TO nome;")
+    assert ("require-concurrent-index-deletion", WARNING) in rules("DROP INDEX iam.ix_member;")
+
+
+@needs_squawk
+def test_regras_desligadas_e_sql_limpo():
+    # Estilo de tipo e timeouts estão desligados.
+    assert lint("CREATE TABLE iam.a (id int PRIMARY KEY, nome varchar(50), em timestamp, c char(1));", "16") == []
+    assert lint("ALTER TABLE iam.member ADD apelido varchar(255);", "16") == []
+
+
+@needs_squawk
+def test_erro_de_sintaxe_reprova():
+    assert ("syntax-error", ERROR) in rules("ALTER TABLE iam.member ADD x VARCHAR(;")
+
+
+@needs_squawk
+def test_achado_traz_o_comando_inteiro():
+    sql = "-- r1\nCREATE TABLE iam.a (id int);\n\nALTER TABLE iam.member\n  ADD email text NOT NULL;\n"
+    [f] = [f for f in lint(sql, "16") if f.rule == "adding-required-field"]
+    assert f.statement == "ALTER TABLE iam.member ADD email text NOT NULL"
+
+
+@needs_squawk
+def test_irreversivel_tambem_vem_no_lint():
+    assert ("irreversible", WARNING) in rules("ALTER TABLE iam.member DROP COLUMN name;")
+
+
+def test_sem_squawk_e_erro_do_hub(monkeypatch):
+    monkeypatch.setattr(lint_mod, "SQUAWK_BIN", "squawk-que-nao-existe")
+    with pytest.raises(SquawkError, match="não está instalado"):
+        lint("SELECT 1;")
 
 
 # --- saída do update-sql ---------------------------------------------------

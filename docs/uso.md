@@ -59,13 +59,19 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 1. Abra `http://127.0.0.1:8080` (serviço `hub-web`).
 2. No topo, escolha o usuário: `dev-ana` (dev) ou `dba-bia` (DBA que aprova). A troca é na hora, sem mexer no `.env`.
 3. **Requisições** lista tudo, com filtro por status e "só as minhas". **Nova** cria uma requisição no modo guiado ou SQL.
-4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks. Mostra o arquivo gerado, os commits, cada passo do check, o SQL, os avisos, o diff e as decisões. Quem pediu vê **Corrigir**; o DBA vê **Testar agora** e, quando a requisição está aguardando, o formulário de decisão.
-5. **Fila do DBA** (só para DBA) mostra o que está pronto para revisar, com aprovar ou reprovar. Se houver operação irreversível, a aprovação pede a confirmação.
-6. **Versões** lista as versões mergeadas, da maior para a menor, com filtro por escopo e link para a requisição.
-7. **Bancos** mostra cada banco de destino com a versão atual e quantas versões faltam. No detalhe de um banco:
-   - **Aplicar** (DBA): escolha a versão; a prévia mostra o que vai rodar, em ordem, com o SQL de cada versão. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem.
-   - **Voltar** (DBA): escolha a versão (ou 0) e veja o que vai ser desfeito, da maior para a menor.
-   - **Versões aplicadas** e **Histórico** de deploys e rollbacks, com o log de cada um ao clicar. A tela se atualiza sozinha enquanto há algo na fila ou rodando.
+4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks. São 3 colunas:
+   - **esquerda:** os passos do check, com status e tempo, a baseline usada, **Rodar checks** (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API) e os outros checks do commit (clique para ver um deles);
+   - **centro:** os avisos (lint, check desatualizado, erros) e, lado a lado, as abas **SQL do dry-run**, **Diff do schema**, **Arquivo gerado** e **Commits** (os commits anteriores e os checks de cada um) e o **Log do runner** do check escolhido, uma seção por etapa (baseline, preparar, dry-run, lint com o comando e os achados do Squawk, aplicar, desfazer, reaplicar). As etapas que falharam e o lint com achado já abrem expandidos. Em telas mais estreitas, o log vai para baixo das abas;
+   - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**. O DBA vê o formulário de decisão quando a requisição está aguardando, e **Segure para fazer merge** quando está aprovada.
+5. **Confirmar segurando.** Aprovar, fazer merge, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
+6. **Fila do DBA** (só para DBA) lista o que está pronto para revisar, com os avisos de cada requisição (irreversível, quantidade de avisos, check desatualizado). A decisão é tomada no detalhe.
+7. **Versões** lista as versões mergeadas, da maior para a menor, com filtro por escopo e link para a requisição.
+8. **Bancos** mostra cada banco de destino com a versão atual e quantas versões faltam. No detalhe de um banco:
+   - **esquerda:** as versões aplicadas;
+   - **centro:** a prévia do que vai rodar, em ordem, com o SQL de cada versão até a escolhida em **Aplicar até**, e o **Histórico** de deploys e rollbacks, com o log de cada um ao clicar;
+   - **direita** (DBA): **Fazer deploy** (roxo, até a versão escolhida na prévia) e **Voltar até a versão N** (vermelho), os dois de segurar. Voltar mostra o que vai ser desfeito, da maior para a menor. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem.
+   - A tela se atualiza sozinha enquanto há algo na fila ou rodando.
+9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), rodando (↻), falhou (✗) ou não se aplica (—, versão de outro cliente). Clicar numa célula abre o banco. No topo, cada banco fora de dev é comparado com o dev do mesmo cliente ("clientea/prod está 2 versões atrás de clientea/dev").
 
 O Swagger continua em `http://localhost:8000/docs`.
 
@@ -163,7 +169,7 @@ status $ID                                                  # approved
 
 ### 4.2 Reprovação automática e correção
 
-Um `NOT NULL` sem default numa tabela que já existe é reprovado pelo lint:
+Um `NOT NULL` sem default numa tabela que já existe é reprovado pelo lint (regra `adding-required-field` do Squawk):
 
 ```bash
 ID=$(curl -s -b ana.txt -H 'content-type: application/json' "$API/requests" -d '{
@@ -315,7 +321,7 @@ curl -s -b ana.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.log | g
 
 ### 4.9 Merge e versão
 
-Uma requisição `approved` (por exemplo, a do 4.1) vira versão no merge. Pelo front, como Bia: **Fazer merge** no detalhe. Pelo `curl`:
+Uma requisição `approved` (por exemplo, a do 4.1) vira versão no merge. Pelo front, como Bia: **Segure para fazer merge** no detalhe. Pelo `curl`:
 
 ```bash
 curl -s -b bia.txt -X POST "$API/requests/$ID/merge" | campo migrations.0.version_number   # o número da versão
@@ -334,7 +340,7 @@ Depois do merge, as outras requisições que ainda não foram mergeadas mostram 
 
 ### 4.10 Deploy
 
-Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo front, como Bia: **Bancos** → o banco → **Aplicar**. Pelo `curl`:
+Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo front, como Bia: **Bancos** → o banco → escolha a versão em **Aplicar até** → **Fazer deploy** (segurando). Pelo `curl`:
 
 ```bash
 curl -s -b bia.txt "$API/target-databases" | json                       # versão atual e pendentes de cada banco
@@ -368,7 +374,7 @@ Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as
 
 ### 4.11 Rollback
 
-Com versões aplicadas num banco (4.10), volte o banco para uma versão menor. Pelo front, como Bia: **Bancos** → o banco → **Voltar**. Pelo `curl`:
+Com versões aplicadas num banco (4.10), volte o banco para uma versão menor. Pelo front, como Bia: **Bancos** → o banco → **Voltar até a versão N** (segurando). Pelo `curl`:
 
 ```bash
 curl -s -b bia.txt "$API/target-databases/$DEV/applied-migrations" | json     # o que está aplicado
@@ -411,6 +417,30 @@ docker compose up -d hub-runner
 O primeiro check restaura o dump uma vez num banco modelo, o que leva cerca de 14 s para 782 tabelas. Os seguintes preparam em cerca de 1 s.
 
 Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, no lugar de `iam.member`.
+
+### Uma baseline por cliente
+
+Quando os clientes têm schemas diferentes, ponha uma baseline por escopo numa pasta sua, fora do repositório:
+
+| Arquivo | Usado por |
+| --- | --- |
+| `core.sql` ou `core.dump` | migrations `core`, e as `client:<nome>` sem arquivo próprio |
+| `client-<nome>.sql` ou `client-<nome>.dump` | migrations `client:<nome>` |
+
+```bash
+mkdir -p ~/baselines-hub
+pg_dump -Fc --schema-only --no-owner --no-privileges -h localhost -p 15100 -U <usuario> -d <banco> -f ~/baselines-hub/client-teste.dump
+```
+
+Aponte a pasta no `.env`, com `HUB_BASELINES_DIR=$HOME/baselines-hub`, e recrie o runner:
+
+```bash
+docker compose up -d hub-runner
+```
+
+Cada check mostra qual baseline usou: no front, na coluna do check; na API, em `result.baseline`. Se a pasta não tem `core`, vale a `HUB_BASELINE_FILE`. Cada arquivo vira o próprio banco modelo no `check-db`, restaurado só no primeiro check que o usa.
+
+Uma migration `core` é checada só contra a baseline `core`. Checar contra a baseline de cada cliente fica para depois.
 
 ## 6.1 Bancos de destino locais
 

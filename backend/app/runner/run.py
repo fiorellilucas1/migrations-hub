@@ -48,6 +48,7 @@ class RunnerConfig:
     check_password: str
     baseline_path: Path | None
     step_timeout: int = 120
+    baselines_dir: Path | None = None  # uma baseline por escopo: core.* e client-<nome>.* (.sql ou .dump)
 
     @classmethod
     def from_env(cls) -> "RunnerConfig":
@@ -59,6 +60,7 @@ class RunnerConfig:
             check_password=os.environ["HUB_CHECK_DB_PASSWORD"],
             baseline_path=Path(baseline) if baseline else None,
             step_timeout=int(os.environ.get("HUB_CHECK_STEP_TIMEOUT", "120")),
+            baselines_dir=Path(os.environ["HUB_BASELINES_PATH"]) if os.environ.get("HUB_BASELINES_PATH") else None,
         )
 
     def admin_conn(self) -> Connection:
@@ -78,6 +80,7 @@ class Outcome:
     findings: list[dict] = field(default_factory=list)
     schema_diff: str | None = None
     error: str | None = None
+    baseline: str | None = None
 
     def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None) -> None:
         self.steps.append({"name": name, "status": status, "seconds": seconds, "detail": detail})
@@ -93,14 +96,35 @@ class Outcome:
     def result(self) -> dict[str, Any]:
         return {"steps": self.steps, "generated_sql": self.generated_sql, "lint": self.findings,
                 "warnings": [f for f in self.findings if f["level"] == lint_mod.WARNING],
-                "schema_diff": self.schema_diff, "error": self.error}
+                "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline}
 
 
 # --- baseline --------------------------------------------------------------
 
-def _baseline_template(cfg: RunnerConfig) -> str:
-    """Restaura a baseline uma vez num banco modelo; cada check copia o modelo (CREATE DATABASE ... TEMPLATE)."""
-    path = cfg.baseline_path
+DEFAULT_BASELINE = "padrão (HUB_BASELINE_FILE)"
+
+
+def choose_baseline(cfg: RunnerConfig, scope: str) -> tuple[Path | None, str]:
+    """A baseline do check e o nome dela para o resultado.
+
+    Na pasta de baselines: `client-<nome>.dump|.sql` para uma migration `client:<nome>`; se não houver, ou se a
+    migration é `core`, `core.dump|.sql`. Sem pasta, ou sem `core` nela, a baseline única de HUB_BASELINE_FILE.
+    Uma migration `core` é checada só contra a `core` (checar contra a de cada cliente fica para depois).
+    """
+    d = cfg.baselines_dir
+    if d is not None and d.is_dir():
+        names = ([scope_label(scope)] if scope != "core" else []) + ["core"]
+        for name in names:
+            for ext in (".dump", ".sql"):
+                if (d / f"{name}{ext}").is_file():
+                    return d / f"{name}{ext}", f"{name}{ext}"
+    return cfg.baseline_path, DEFAULT_BASELINE
+
+
+def _baseline_template(cfg: RunnerConfig, path: Path | None = None) -> str:
+    """Restaura a baseline uma vez num banco modelo; cada check copia o modelo (CREATE DATABASE ... TEMPLATE).
+    O modelo é por conteúdo do arquivo (`baseline_<hash>`), então cada baseline tem o seu."""
+    path = path or cfg.baseline_path
     if path is None or not path.is_file():
         raise InfraError(f"baseline não encontrada: {path}")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
@@ -186,7 +210,9 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
             # Preparar: falha aqui é problema do hub, não da migration
             t0 = time.monotonic()
             try:
-                template = _baseline_template(cfg)
+                baseline_path, out.baseline = choose_baseline(cfg, job["scope"])
+                out.log.append(f"### baseline: {out.baseline}")
+                template = _baseline_template(cfg, baseline_path)
                 master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
                 with cfg.admin_conn() as admin:
                     admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
@@ -211,7 +237,21 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
 
             # Lint
             if out.generated_sql:
-                out.findings = [f.to_dict() for f in lint_mod.lint(out.generated_sql)]
+                try:
+                    with cfg.admin_conn() as admin:
+                        pg_version = admin.execute("SHOW server_version").fetchone()[0].split()[0]
+                    t_lint = time.monotonic()
+                    findings = lint_mod.lint(out.generated_sql, pg_version)
+                    out.findings = [f.to_dict() for f in findings]
+                    cmd = " ".join(lint_mod.squawk_command(out.generated_sql, pg_version))
+                    lines = [f"[{f.level}] {f.rule}: {f.message}\n    {f.statement}" for f in findings]
+                    out.log.append(f"### lint: {cmd} + regra irreversible ({len(findings)} achado(s), "
+                                   f"{round(time.monotonic() - t_lint, 2)}s)\n" + ("\n".join(lines) or "nenhum achado"))
+                except (lint_mod.SquawkError, psycopg.Error) as e:
+                    out.error = f"{type(e).__name__}: {e}"
+                    out.log.append(f"### lint: falhou\n{out.error}")
+                    out.step("lint", FAILED, 0.0, out.error)
+                    return out
                 errors = [f for f in out.findings if f["level"] == lint_mod.ERROR]
                 out.step("lint", FAILED if errors else PASSED, 0.0,
                          "; ".join(f["message"] for f in errors) or None)

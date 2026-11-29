@@ -1,6 +1,7 @@
 """Bancos de destino e deploys (Backend 4c).
 
 - `GET /target-databases`: versão atual e quantas versões faltam em cada banco.
+- `GET /version-matrix`: o estado de cada versão em cada banco (aplicada, pendente, rodando, falhou, não se aplica).
 - `GET /target-databases/{id}/pending`: prévia do que um deploy até a versão N aplicaria, com o SQL que o
   check gerou para cada versão (o mesmo `update-sql` do changeset). A API não acessa o banco de destino.
 - `POST /deployments`: aplicar até a versão N num banco. Um `deployment` por versão, em `queued`; quem
@@ -106,6 +107,43 @@ def pending_versions(target_database_id: int, to_version: int | None = Query(Non
                      conn: Connection = Depends(get_conn, scope="function")):
     t = _target_or_404(conn, target_database_id)
     return {"items": _pending(conn, t, to_version)}
+
+
+MATRIX_STATES = ("applied", "pending", "running", "failed", "not_applicable")
+
+
+@router.get("/version-matrix", tags=["versions"])
+def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
+    """Estado de cada versão em cada banco ativo. Da maior versão para a menor.
+
+    Por banco e versão: `not_applicable` (versão de outro cliente), `applied` (view `applied_migrations`),
+    `running` (último deploy da versão no banco na fila ou rodando), `failed` (último deploy falhou e a versão
+    não está aplicada) ou `pending`.
+    """
+    versions = conn.execute(
+        """SELECT m.version_number, m.id AS migration_id, m.request_id, r.title, m.scope
+           FROM migrations m JOIN requests r ON r.id = m.request_id
+           WHERE m.version_number IS NOT NULL ORDER BY m.version_number DESC""").fetchall()
+    targets = conn.execute(TARGET_SELECT + " WHERE t.is_active ORDER BY t.client, t.wave, t.id").fetchall()
+    applied = {(a["target_database_id"], a["migration_id"])
+               for a in conn.execute("SELECT target_database_id, migration_id FROM applied_migrations")}
+    last = {(d["target_database_id"], d["migration_id"]): d["status"] for d in conn.execute(
+        """SELECT DISTINCT ON (target_database_id, migration_id) target_database_id, migration_id, status
+           FROM deployments ORDER BY target_database_id, migration_id, id DESC""")}
+
+    def state(t: dict[str, Any], v: dict[str, Any]) -> str:
+        key = (t["id"], v["migration_id"])
+        if v["scope"] not in ("core", f"client:{t['client']}"):
+            return "not_applicable"
+        if last.get(key) in ("queued", "running"):
+            return "running"
+        if key in applied:
+            return "applied"
+        return "failed" if last.get(key) == "failed" else "pending"
+
+    for t in targets:
+        t["cells"] = [{"version_number": v["version_number"], "state": state(t, v)} for v in versions]
+    return {"versions": versions, "targets": targets}
 
 
 @router.post("/deployments", status_code=202)

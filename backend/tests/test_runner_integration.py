@@ -85,7 +85,9 @@ def test_not_null_sem_default_e_reprovado_pelo_lint(hub, provider, cfg):
     assert req["status"] == "rejected"
     [d] = decisions
     assert (d["decision"], d["origin"]) == ("rejected", "automatic")
-    assert "NOT NULL sem DEFAULT" in d["reason"]
+    assert "`not null` and has no default" in d["reason"]   # mensagem do Squawk (adding-required-field)
+    assert [f["rule"] for f in run["result"]["lint"]] == ["adding-required-field"]
+    assert "### lint: squawk --reporter json" in run["log"] and "[error] adding-required-field:" in run["log"]
 
 
 def test_sql_invalido_falha_no_aplicar_e_pula_o_resto(hub, provider, cfg):
@@ -114,7 +116,7 @@ def test_drop_column_passa_com_aviso(hub, provider, cfg):
         "rollback_sql": "ALTER TABLE iam.member_login ADD COLUMN member_id bigint NOT NULL "
                         "REFERENCES iam.member (id);"})
     assert run["status"] == "succeeded", run["result"]
-    assert [w["rule"] for w in run["result"]["warnings"]] == ["irreversible"]
+    assert sorted(w["rule"] for w in run["result"]["warnings"]) == ["ban-drop-column", "irreversible"]
     assert req["status"] == "awaiting_dba"
 
 
@@ -220,3 +222,51 @@ def test_status_checking_so_enquanto_o_runner_roda(hub, provider, cfg, monkeypat
     assert run_check_one(hub, provider, cfg, only_check_run_id=cr)
     assert seen["status"] == "checking"
     assert hub.execute("SELECT status FROM requests WHERE id = %s", (req["id"],)).fetchone()["status"] == "awaiting_checks"
+
+
+# --- baseline por escopo -----------------------------------------------------
+
+@pytest.fixture()
+def baselines(tmp_path, cfg):
+    """Pasta com core.sql (a baseline padrão) e client-x.sql (a mesma, mais iam.only_x)."""
+    d = tmp_path / "baselines"
+    d.mkdir()
+    core = cfg.baseline_path.read_text()
+    (d / "core.sql").write_text(core)
+    (d / "client-x.sql").write_text(core + "\nCREATE TABLE iam.only_x (id int PRIMARY KEY);\n")
+    (d / "README.md").write_text("não é baseline")
+    return replace(cfg, baselines_dir=d)
+
+
+ONLY_X = {"sql": "ALTER TABLE iam.only_x ADD COLUMN y int;", "rollback_sql": "ALTER TABLE iam.only_x DROP COLUMN y;"}
+
+
+def test_migration_de_cliente_usa_a_baseline_do_cliente(hub, provider, baselines):
+    req, run, _ = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="client:x")
+    assert run["status"] == "succeeded", run["result"]
+    assert run["result"]["baseline"] == "client-x.sql"
+    assert "### baseline: client-x.sql" in run["log"]
+    assert req["status"] == "awaiting_dba"
+
+
+def test_migration_core_usa_a_core(hub, provider, baselines):
+    _, run, _ = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="core")
+    assert run["status"] == "failed"                      # iam.only_x só existe na baseline do cliente x
+    assert run["result"]["baseline"] == "core.sql"
+    assert steps(run)["aplicar"] == "failed"
+
+
+def test_cliente_sem_baseline_propria_cai_na_core(hub, provider, baselines):
+    _, run, _ = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="client:y")
+    assert run["result"]["baseline"] == "core.sql"
+    assert run["status"] == "failed"
+
+
+def test_sem_pasta_de_baselines_usa_a_baseline_unica(hub, provider, cfg, tmp_path):
+    from app.runner.run import DEFAULT_BASELINE, choose_baseline
+    assert choose_baseline(replace(cfg, baselines_dir=None), "client:x") == (cfg.baseline_path, DEFAULT_BASELINE)
+    empty = tmp_path / "vazia"
+    empty.mkdir()
+    assert choose_baseline(replace(cfg, baselines_dir=empty), "core") == (cfg.baseline_path, DEFAULT_BASELINE)
+    _, run, _ = checked(hub, provider, replace(cfg, baselines_dir=empty), mode="guided", inp=add_column(name="bl_padrao"))
+    assert run["status"] == "succeeded" and run["result"]["baseline"] == DEFAULT_BASELINE

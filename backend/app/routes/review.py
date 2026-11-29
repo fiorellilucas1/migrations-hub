@@ -84,7 +84,7 @@ def create_decision(migration_id: int, body: DecisionCreate, user=Depends(requir
     req = conn.execute("SELECT id, requester_id, status FROM requests WHERE id = %s FOR UPDATE",
                        (m["request_id"],)).fetchone()
     if body.decision == "approved" and req["requester_id"] == user["id"]:
-        raise HTTPException(403, "Quem pediu não aprova a própria requisição; peça a outro DBA.")
+        raise HTTPException(403, "Você não pode aprovar sua própria requisição. Peça a outro DBA.")
     if not m["is_latest_commit"]:
         raise HTTPException(409, "Esta migration não é o commit mais recente da requisição.")
     if views.has_dba_decision(conn, migration_id):

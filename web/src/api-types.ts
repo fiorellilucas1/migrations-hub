@@ -293,6 +293,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/version-matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matriz de versões por banco
+         * @description Todas as versões (da maior para a menor) e, para cada banco ativo, o estado de cada uma. Sem paginação
+         *     no protótipo.
+         *
+         */
+        get: operations["getVersionMatrix"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/target-databases": {
         parameters: {
             query?: never;
@@ -715,6 +737,31 @@ export interface components {
             current_version: number | null;
             /** @description Versões mergeadas que se aplicam ao banco (core + as do cliente) e ainda não foram aplicadas. */
             pending_count: number;
+        };
+        VersionMatrix: {
+            versions: {
+                version_number: number;
+                /** Format: int64 */
+                migration_id: number;
+                /** Format: int64 */
+                request_id: number;
+                title: string;
+                scope: components["schemas"]["Scope"];
+            }[];
+            targets: (components["schemas"]["TargetDatabase"] & {
+                /** @description Uma por versão, na mesma ordem de `versions`. */
+                cells: {
+                    version_number: number;
+                    /**
+                     * @description `not_applicable`: versão de outro cliente. `running`: último deploy da versão no banco na
+                     *     fila ou rodando. `applied`: aplicada (view `applied_migrations`). `failed`: o último deploy
+                     *     falhou e a versão não está aplicada. `pending`: vale para o banco e ainda não foi aplicada.
+                     *
+                     * @enum {string}
+                     */
+                    state: "applied" | "pending" | "running" | "failed" | "not_applicable";
+                }[];
+            })[];
         };
         AppliedMigration: {
             /** Format: int64 */
@@ -1298,6 +1345,28 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getVersionMatrix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versões e bancos. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionMatrix"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

@@ -8,6 +8,7 @@ import { ReviewQueue } from "./pages/ReviewQueue";
 import { TargetDetail } from "./pages/TargetDetail";
 import { TargetList } from "./pages/TargetList";
 import { VersionList } from "./pages/VersionList";
+import { VersionMatrix } from "./pages/VersionMatrix";
 import { useSession } from "./session";
 
 export function App() {
@@ -15,7 +16,7 @@ export function App() {
   return (
     <>
       <header className="topbar">
-        <span className="brand">Hub de migrations</span>
+        <span className="brand"><span className="logo" aria-hidden="true" />Hub de migrations</span>
         {me && (
           <nav>
             <NavLink to="/" end>Requisições</NavLink>
@@ -23,6 +24,7 @@ export function App() {
             {me.role === "dba" && <NavLink to="/review">Fila do DBA</NavLink>}
             <NavLink to="/versions">Versões</NavLink>
             <NavLink to="/databases">Bancos</NavLink>
+            <NavLink to="/matrix">Matriz</NavLink>
           </nav>
         )}
         <div className="who">
@@ -44,6 +46,7 @@ export function App() {
             <Route path="/review" element={<ReviewQueue />} />
             <Route path="/versions" element={<VersionList />} />
             <Route path="/databases" element={<TargetList />} />
+            <Route path="/matrix" element={<VersionMatrix />} />
             <Route path="/databases/:id" element={<TargetDetail />} />
             <Route path="*" element={<p>Página não encontrada.</p>} />
           </Routes>

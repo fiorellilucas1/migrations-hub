@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request } from "./fakeApi";
+import { hold } from "./hold";
 import { renderAt } from "./render";
 
 const base = (me: unknown) => [
@@ -78,8 +79,9 @@ describe("detalhe da requisição", () => {
       migrations: [{ ...detail().migrations[0], check_runs: [checkRun({ id: 9, requested_by: { id: 2, github_login: "dba-bia" } }), checkRun()] }],
     }) }]);
     renderAt("/requests/7");
-    expect(await screen.findByText("changelogs/core/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
-    expect(screen.getByText(/testar agora por dba-bia/)).toBeInTheDocument();
+    expect(await screen.findByText(/rodado por dba-bia/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Arquivo gerado" }));
+    expect(screen.getByText("changelogs/core/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
     expect(screen.getByText(/automático/)).toBeInTheDocument();
     expect(screen.getAllByText("preparar").length).toBeGreaterThan(0);
   });
@@ -97,19 +99,22 @@ describe("detalhe da requisição", () => {
     expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "core" });
   });
 
-  it("DBA vê decisão e testar agora; motivo é obrigatório", async () => {
+  it("DBA vê decisão e rodar checks; motivo é obrigatório", async () => {
     const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail() },
       { method: "POST", path: "/migrations/5/check-runs", status: 202, body: checkRun({ status: "queued" }) },
       { method: "POST", path: "/migrations/5/decisions", status: 201, body: {} }]);
     renderAt("/requests/7");
-    const approve = await screen.findByRole("button", { name: "Aprovar" });
+    const approve = await screen.findByRole("button", { name: "Segure para aprovar" });
     expect(approve).toBeDisabled();
+    expect(approve).not.toHaveClass("danger");
     expect(screen.queryByRole("button", { name: "Corrigir" })).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Motivo da decisão"), "Revisado, ok");
     await userEvent.click(approve);
+    expect(calls.some((c) => c.path === "/migrations/5/decisions")).toBe(false);   // clicar não basta
+    await hold(approve);
     await waitFor(() => expect(calls.find((c) => c.path === "/migrations/5/decisions")?.body)
       .toEqual({ decision: "approved", reason: "Revisado, ok", acknowledge_irreversible: false }));
-    await userEvent.click(screen.getByRole("button", { name: "Testar agora" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rodar checks" }));
     expect(await screen.findByText("Check colocado na fila.")).toBeInTheDocument();
   });
 
@@ -122,16 +127,29 @@ describe("detalhe da requisição", () => {
 });
 
 describe("fila do DBA", () => {
-  it("irreversível exige confirmação antes de aprovar", async () => {
-    const warning = { rule: "irreversible", level: "warning" as const, message: "apaga dados", statement: "ALTER TABLE iam.member DROP COLUMN name" };
+  const warning = { rule: "irreversible", level: "warning" as const, message: "apaga dados", statement: "ALTER TABLE iam.member DROP COLUMN name" };
+
+  it("lista as requisições com os avisos e leva ao detalhe", async () => {
     const mig = { ...detail().migrations[0], warnings: [warning] };
-    const calls = fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: mig }] } },
-      { method: "POST", path: "/migrations/5/decisions", status: 201, body: {} }]);
+    fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: mig }] } }]);
     renderAt("/review");
-    expect(await screen.findByText("apaga dados")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "#7 Adicionar email em member" })).toHaveAttribute("href", "/requests/7");
+    expect(screen.getByText("irreversível")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Motivo da decisão")).not.toBeInTheDocument();
+  });
+
+  it("irreversível: aprovar fica vermelho e só libera depois da confirmação", async () => {
+    const mig = { ...detail().migrations[0], warnings: [warning] };
+    const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail({ migrations: [mig] }) },
+      { method: "POST", path: "/migrations/5/decisions", status: 201, body: {} }]);
+    renderAt("/requests/7");
+    const approve = await screen.findByRole("button", { name: "Segure para aprovar" });
+    expect(approve).toHaveClass("danger");
     await userEvent.type(screen.getByLabelText("Motivo da decisão"), "ok");
+    expect(approve).toBeDisabled();
     await userEvent.click(screen.getByRole("checkbox", { name: /operação irreversível/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Aprovar" }));
+    expect(approve).toBeEnabled();
+    await hold(approve);
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ acknowledge_irreversible: true }));
   });
 
@@ -148,8 +166,8 @@ describe("merge", () => {
     const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail({ status: "approved" }) },
       { method: "POST", path: "/requests/7/merge", body: merged }]);
     renderAt("/requests/7");
-    await userEvent.click(await screen.findByRole("button", { name: "Fazer merge" }));
-    expect(await screen.findByText("versão 7")).toBeInTheDocument();
+    await hold(await screen.findByRole("button", { name: "Segure para fazer merge" }));
+    expect(await screen.findByText(/Mergeada como/)).toHaveTextContent("Mergeada como versão 7");
     expect(calls.some((c) => c.method === "POST" && c.path === "/requests/7/merge")).toBe(true);
   });
 
@@ -157,12 +175,44 @@ describe("merge", () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "approved" }) }]);
     renderAt("/requests/7");
     await screen.findByRole("heading", { name: /#7/ });
-    expect(screen.queryByRole("button", { name: "Fazer merge" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Segure para fazer merge" })).not.toBeInTheDocument();
   });
 
   it("avisa quando o check está desatualizado", async () => {
     fakeApi([...base(BIA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_outdated: true }] }) }]);
     renderAt("/requests/7");
     expect(await screen.findByText(/Check desatualizado/)).toBeInTheDocument();
+  });
+});
+
+describe("baseline do check", () => {
+  it("o check mostra qual baseline foi usada", async () => {
+    const run = checkRun({ result: { ...(checkRun().result as object), baseline: "client-teste.dump" } as never });
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run] }] }) }]);
+    renderAt("/requests/7");
+    expect(await screen.findByText("client-teste.dump")).toBeInTheDocument();
+  });
+});
+
+describe("log do runner", () => {
+  it("separa o log por etapa, com o status de cada uma, e abre o lint quando há achado", async () => {
+    const log = "### baseline: core.dump\n### preparar: update --label-filter=core (exit 0, 1.0s)\nUPDATE SUMMARY\n"
+      + "### lint: squawk --reporter json + regra irreversible (1 achado(s), 0.02s)\n[warning] renaming-column: renomear quebra o app\n    ALTER TABLE iam.member RENAME COLUMN a TO b\n";
+    const run = checkRun({ log, result: { steps: [{ name: "preparar", status: "passed", seconds: 1, detail: null },
+      { name: "lint", status: "passed", seconds: 0, detail: null }], generated_sql: "x;", lint: [], warnings: [] } as never });
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run] }] }) }]);
+    renderAt("/requests/7");
+    const box = await screen.findByRole("region", { name: "Log do runner" });
+    const sections = box.querySelectorAll("details");
+    expect([...sections].map((d) => d.querySelector("strong")!.textContent)).toEqual(["baseline", "preparar", "lint"]);
+    expect(sections[1]).not.toHaveAttribute("open");
+    expect(sections[2]).toHaveAttribute("open");
+    expect(within(sections[2] as HTMLElement).getByText(/renaming-column: renomear quebra o app/)).toBeInTheDocument();
+  });
+
+  it("sem log avisa", async () => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail() }]);
+    renderAt("/requests/7");
+    expect(await screen.findByText(/Sem log ainda/)).toBeInTheDocument();
   });
 });

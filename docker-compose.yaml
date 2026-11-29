@@ -104,9 +104,12 @@ services:
       HUB_CHECK_DB_HOST: check-db
       HUB_CHECK_DB_PASSWORD: ${HUB_CHECK_DB_PASSWORD}
       HUB_BASELINE_PATH: /baseline/baseline
+      # Uma baseline por escopo (core.*, client-<nome>.*), escolhida pelo escopo da migration. Ver db/seed/baselines/.
+      HUB_BASELINES_PATH: /baselines
     volumes:
       - hub-git:/var/lib/hub-git:ro
       - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro
+      - ${HUB_BASELINES_DIR:-./db/seed/baselines}:/baselines:ro
     networks: [default, checks]
 
   # Bancos de destino locais e fictícios: clientea_dev e clientea_prod, criados com a baseline fictícia

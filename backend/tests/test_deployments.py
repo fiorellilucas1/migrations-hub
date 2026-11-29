@@ -234,3 +234,48 @@ def test_regras_do_rollback(hub):
     assert r.status_code == 409 and r.json()["detail"].startswith("O banco está na versão 0;")
     assert rollback(dba, dev, -1).status_code == 400
     assert dba.post(f"{API}/target-databases/{dev}/rollback", json={"to_version": 0, "acknowledge_irreversible": True}).status_code == 400
+
+
+# --- matriz de versões ---------------------------------------------------------
+
+def deployment_row(c, migration_id, target_id, status, kind="apply"):
+    sql(c, """INSERT INTO deployments (migration_id, target_database_id, kind, status, executed_by, finished_at)
+              VALUES (%s, %s, %s, %s, %s, CASE WHEN %s IN ('succeeded', 'failed') THEN now() END)""",
+        (migration_id, target_id, kind, status, user_id(c, 1002), status))
+
+
+def test_matriz_estado_de_cada_versao_em_cada_banco(hub):
+    dev, prod = target(hub, "dev"), target(hub, "prod")
+    v1, m1 = merged(hub)                              # core: aplicada nos dois
+    v2, m2 = merged(hub, scope="client:clientea")     # do cliente: aplicada no dev, na fila no prod
+    v3, _ = merged(hub, scope="client:outro")         # de outro cliente: não se aplica
+    v4, m4 = merged(hub)                              # core: falhou no dev, pendente no prod
+    v5, m5 = merged(hub)                              # core: aplicada e depois desfeita no dev = pendente
+    for t in (dev, prod):
+        applied(hub, m1, t)
+    applied(hub, m2, dev)
+    deployment_row(hub, m2, prod, "queued")
+    deployment_row(hub, m4, dev, "failed")
+    applied(hub, m5, dev)
+    deployment_row(hub, m5, dev, "succeeded", kind="rollback")
+
+    r = client_as(hub, 1001).get(f"{API}/version-matrix")   # dev também vê
+    assert r.status_code == 200
+    body = r.json()
+    assert [v["version_number"] for v in body["versions"]] == [v5, v4, v3, v2, v1]
+    states = {t["environment"]: {c["version_number"]: c["state"] for c in t["cells"]}
+              for t in body["targets"] if t["client"] == "clientea"}
+    assert states["dev"] == {v5: "pending", v4: "failed", v3: "not_applicable", v2: "applied", v1: "applied"}
+    assert states["prod"] == {v5: "pending", v4: "pending", v3: "not_applicable", v2: "running", v1: "applied"}
+    dev_row = next(t for t in body["targets"] if t["id"] == dev)
+    assert dev_row["current_version"] == v2 and dev_row["pending_count"] == 2
+
+
+def test_matriz_sem_versoes(hub):
+    body = client_as(hub, 1001).get(f"{API}/version-matrix").json()
+    assert body["versions"] == [] and all(t["cells"] == [] for t in body["targets"])
+
+
+def test_matriz_exige_login(hub):
+    hub.cookies.clear()
+    assert hub.get(f"{API}/version-matrix").status_code == 401
