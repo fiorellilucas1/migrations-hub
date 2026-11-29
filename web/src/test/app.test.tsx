@@ -68,6 +68,7 @@ describe("nova requisição", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "SQL" }));
     await userEvent.type(screen.getByLabelText("Título"), ".");
     await userEvent.type(screen.getByRole("textbox", { name: "SQL" }), "CREATE TABLE public.t (id int);");
+    await userEvent.click(screen.getByRole("tab", { name: /^Rollback/ }));
     await userEvent.type(screen.getByLabelText(/Rollback/), "DROP TABLE public.t;");
     await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("title: O título precisa ter letras ou números.");

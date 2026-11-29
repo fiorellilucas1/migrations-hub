@@ -91,3 +91,34 @@ describe("construtor da requisição (modo guiado)", () => {
     expect(await screen.findByRole("heading", { name: /#7 Adicionar email em member/ })).toBeInTheDocument();
   });
 });
+
+describe("modo SQL", () => {
+  it("abas SQL e Rollback com o número de linhas; lado a lado mostra os dois; Tab insere espaços", async () => {
+    const calls = fakeApi([...base, PREVIEW]);
+    renderAt("/requests/new");
+    await userEvent.click(await screen.findByRole("radio", { name: "SQL" }));
+    expect(screen.queryByRole("complementary", { name: "Operações disponíveis" })).not.toBeInTheDocument();
+    const sql = screen.getByRole("textbox", { name: "SQL" });
+    await userEvent.type(sql, "CREATE TABLE a (id int);{enter}SELECT 1;");
+    expect(screen.getByRole("tab", { name: /^SQL/ })).toHaveTextContent("SQL 2");
+    await userEvent.type(sql, "{tab}x");
+    expect(sql).toHaveValue("CREATE TABLE a (id int);\nSELECT 1;  x");
+    expect(screen.queryByRole("textbox", { name: /Rollback/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Lado a lado" }));
+    expect(screen.getByRole("textbox", { name: "SQL" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: /Rollback/ }), "DROP TABLE a;");
+    await waitFor(() => expect(calls.filter((c) => c.path === "/requests/preview").at(-1)!.body)
+      .toMatchObject({ mode: "sql", input: { rollback_sql: "DROP TABLE a;" } }));
+  });
+
+  it("a coluna da direita tem o formulário, o botão e a prévia, nessa ordem", async () => {
+    fakeApi([...base, PREVIEW]);
+    renderAt("/requests/new");
+    const button = await screen.findByRole("button", { name: "Criar requisição" });
+    const preview = screen.getByRole("region", { name: "Prévia do changeset" });
+    const title = screen.getByLabelText("Título");
+    expect(title.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+

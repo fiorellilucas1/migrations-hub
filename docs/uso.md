@@ -64,8 +64,10 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 2. No topo, escolha o usuário: por exemplo `dev-igor-matos` (dev) ou `dba-matheus-alves` (DBA que aprova). A troca é na hora, sem mexer no `.env`.
 3. **Requisições** lista tudo, com filtro por status e "só as minhas". **Nova** cria uma requisição, em 3 colunas:
    - **esquerda** (modo guiado): a paleta de operações, por categoria (Tabelas, Colunas, Índices e restrições, Sequências), cada uma abrindo com um clique, e uma busca ("índice", "renomear"...). Clicar numa operação a adiciona no fim da lista;
-   - **centro:** a escolha Guiado/SQL e as operações, cada uma numa linha com a frase do que faz ("Renomear a coluna `name` para `nome` em `iam.member`"). Clicar na linha abre os campos; ↑ ↓ mudam a ordem e ✕ remove. No modo SQL, o centro tem o SQL e o rollback;
-   - **direita:** título, escopo, a **prévia do changeset** (o arquivo que a criação vai gerar, pedido ao `POST /requests/preview` enquanto você preenche, ou os erros da geração) e **Criar requisição**.
+   - **centro:** a escolha Guiado/SQL e as operações, cada uma numa linha com a frase do que faz ("Renomear a coluna `name` para `nome` em `iam.member`"). Clicar na linha abre os campos; ↑ ↓ mudam a ordem e ✕ remove;
+   - **direita:** título, escopo, **Criar requisição** e, embaixo, a **prévia do changeset** (o arquivo que a criação vai gerar, pedido ao `POST /requests/preview` enquanto você preenche, ou os erros da geração).
+
+   No **modo SQL**, a paleta some e o centro vira um editor grande, da altura da tela, com abas **SQL** e **Rollback** (cada uma com o número de linhas), números de linha e o SQL colorido enquanto você digita; Tab insere dois espaços. **Lado a lado** mostra os dois editores juntos, para conferir que o rollback desfaz o SQL. O arquivo gerado é um YAML com o SQL e o rollback em changes `sql` separados (ver `api.md`).
 
    As 13 operações do modo guiado têm rollback automático: criar e renomear tabela; adicionar e renomear coluna, tornar obrigatória ou opcional, definir default; índice (único ou não), chave estrangeira (sempre `NOT VALID`), unique e chave primária; criar e renomear sequência. Índice, FK, unique e PK precisam de nome (o rollback usa); em branco, vai o nome sugerido, que aparece no campo. O resto (drops, mudar tipo, views) é pelo modo SQL.
 4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks:

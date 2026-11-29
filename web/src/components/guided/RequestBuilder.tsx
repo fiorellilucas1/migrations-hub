@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../../api";
+import { CodeEditor } from "../CodeEditor";
 import type { ColumnDef, GuidedOp, RequestCreate, RequestPreview, SqlInput } from "../../types";
 import { CATEGORIES, cleanOp, newColumn, newOp, OPS, opDef, type Field, type OpType } from "./catalog";
 
@@ -145,13 +146,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           </>
         )}
 
-        {sql && (
-          <section className="panel">
-            <label>SQL<textarea id="sql" value={sql.sql} onChange={(e) => setV({ ...v, input: { ...sql, sql: e.target.value } })} required /></label>
-            <label>Rollback (SQL que desfaz)<textarea id="rollback_sql" value={sql.rollback_sql}
-              onChange={(e) => setV({ ...v, input: { ...sql, rollback_sql: e.target.value } })} required /></label>
-          </section>
-        )}
+        {sql && <SqlEditors sql={sql} onChange={(input) => setV({ ...v, input })} />}
       </section>
 
       <aside className="actions">
@@ -160,8 +155,10 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="core ou client:nome"
             onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
         </section>
+        {error && <div className="alert bad" role="alert">{error}</div>}
+        <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length)}>{busy ? "Enviando…" : submitLabel}</button>
         <section className="panel" aria-label="Prévia do changeset">
-          <div className="row spread"><p className="eyebrow">Prévia do changeset</p><span className="muted small">{sql ? "SQL formatado" : "YAML"} · Liquibase</span></div>
+          <div className="row spread"><p className="eyebrow">Prévia do changeset</p><span className="muted small">YAML · Liquibase</span></div>
           {preview?.file && <><code className="muted small">{preview.file.file_path}</code><pre className="preview">{preview.file.content}</pre></>}
           {preview && !preview.file && (
             <div className="alert warn small">{preview.errors.map((e, i) => <div key={i}>{e}</div>)}</div>
@@ -169,8 +166,6 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           {previewError && <div className="alert warn small">{previewError}</div>}
           {!preview && !previewError && <p className="muted small">{guided && !guided.length ? "Adicione uma operação para ver a prévia." : "Gerando…"}</p>}
         </section>
-        {error && <div className="alert bad" role="alert">{error}</div>}
-        <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length)}>{busy ? "Enviando…" : submitLabel}</button>
       </aside>
     </form>
   );
@@ -227,4 +222,33 @@ function FieldInput({ f, n, value, set, placeholder }: { f: Field; n: number; va
   );
   return <label>{f.label}<input aria-label={aria} className={f.kind === "default" ? "" : "mono"} value={value ?? ""} placeholder={placeholder}
     onChange={(e) => set(e.target.value)} /></label>;
+}
+
+/** Modo SQL: um editor grande com abas SQL e Rollback; "Lado a lado" mostra os dois juntos para revisar. */
+function SqlEditors({ sql, onChange }: { sql: SqlInput; onChange: (s: SqlInput) => void }) {
+  const [tab, setTab] = useState<"sql" | "rollback">("sql");
+  const [split, setSplit] = useState(false);
+  const count = (t: string) => (t ? t.split("\n").length : 0);
+  const editors = {
+    sql: <CodeEditor label="SQL" value={sql.sql} placeholder="O SQL da migration" onChange={(x) => onChange({ ...sql, sql: x })} />,
+    rollback: <CodeEditor label="Rollback (SQL que desfaz)" value={sql.rollback_sql} placeholder="O SQL que desfaz a migration"
+      onChange={(x) => onChange({ ...sql, rollback_sql: x })} />,
+  };
+  return (
+    <section className="panel sql-editors">
+      <div className="tabs" role="tablist" aria-label="SQL e rollback">
+        {split ? <span className="split-title">SQL e rollback, lado a lado</span> : (["sql", "rollback"] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+            {t === "sql" ? "SQL" : "Rollback"} <span className="muted small mono">{count(t === "sql" ? sql.sql : sql.rollback_sql)}</span>
+          </button>
+        ))}
+        <button type="button" className="split-toggle" aria-pressed={split} onClick={() => setSplit(!split)}>
+          {split ? "Uma aba por vez" : "Lado a lado"}
+        </button>
+      </div>
+      {split
+        ? <div className="sql-split"><div><p className="eyebrow">SQL</p>{editors.sql}</div><div><p className="eyebrow">Rollback</p>{editors.rollback}</div></div>
+        : editors[tab]}
+    </section>
+  );
 }
