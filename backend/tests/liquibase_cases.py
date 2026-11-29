@@ -25,6 +25,11 @@ CASES = [
                 "CREATE FUNCTION iam.f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;"),
         "rollback_sql": ("DROP FUNCTION iam.f();\nALTER TABLE iam.member DROP COLUMN b;\n"
                          "ALTER TABLE iam.member DROP COLUMN a;")}),
+    dict(request_id=5, title="Reverte função", mode="sql", scope="core", input={
+        # A reversão de quem criou uma função: o CREATE FUNCTION ($$ com ";" dentro) fica no rollback.
+        "sql": "CREATE FUNCTION iam.g() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nDROP FUNCTION iam.g();",
+        "rollback_sql": ("CREATE FUNCTION iam.g() RETURNS int LANGUAGE plpgsql AS $$\nDECLARE x int;\n"
+                         "BEGIN x := 1; RETURN x; END\n$$;\nDROP FUNCTION iam.g();")}),
     dict(request_id=4, title="Operações com rollback automático", mode="guided", scope="core", input={"operations": [
         {"type": "create_table", "table": "iam.tag", "columns": [
             {"name": "id", "data_type": "bigint", "nullable": False}, {"name": "member_id", "data_type": "bigint"},

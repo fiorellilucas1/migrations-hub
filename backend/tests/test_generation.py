@@ -63,22 +63,35 @@ def test_guided_collects_all_errors():
     assert len(e.value.errors) == 4
 
 
-def test_sql_formatted():
+def cs_of(f):
+    return yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]
+
+
+def test_sql_em_yaml_com_rollback_separado():
     f = gen("sql", {
         "sql": "CREATE INDEX CONCURRENTLY ix_member_email ON iam.member (email);",
         "rollback_sql": "DROP INDEX CONCURRENTLY iam.ix_member_email;",
     }, title="Índice em email")
-    assert f.file_path == "changelogs/core/r42_indice-em-email.sql"
-    lines = f.content.splitlines()
-    assert lines[0] == "--liquibase formatted sql"
-    assert "--changeset dev-ana:r42-indice-em-email labels:core runInTransaction:false" in lines
-    assert "--rollback DROP INDEX CONCURRENTLY iam.ix_member_email;" in lines
+    assert f.file_path == "changelogs/core/r42_indice-em-email.yaml"
+    assert f.content.startswith("# Gerado pelo hub")
+    cs = cs_of(f)
+    assert (cs["id"], cs["author"], cs["labels"]) == ("r42-indice-em-email", "dev-ana", "core")
+    assert cs["runInTransaction"] is False
+    assert cs["changes"] == [{"sql": {"sql": "CREATE INDEX CONCURRENTLY ix_member_email ON iam.member (email);"}}]
+    assert cs["rollback"] == [{"sql": {"sql": "DROP INDEX CONCURRENTLY iam.ix_member_email;"}}]
 
 
-def test_sql_do_block_disables_split():
+def test_bloco_dollar_desliga_o_corte_em_cada_lado():
     f = gen("sql", {"sql": "DO $$ BEGIN PERFORM 1; END $$;", "rollback_sql": "SELECT 1;"})
-    assert "splitStatements:false" in f.content
-    assert "runInTransaction" not in f.content
+    cs = cs_of(f)
+    assert cs["changes"][0]["sql"]["splitStatements"] is False
+    assert "splitStatements" not in cs["rollback"][0]["sql"]
+    assert "runInTransaction" not in cs
+    # função com $tag$ só no rollback (a reversão de quem criou a função): o corte é desligado só no rollback
+    fn = "CREATE FUNCTION iam.f() RETURNS int LANGUAGE plpgsql AS $body$\nDECLARE x int;\nBEGIN x := 1; RETURN x; END\n$body$;"
+    cs = cs_of(gen("sql", {"sql": "DROP FUNCTION iam.f();", "rollback_sql": fn}))
+    assert "splitStatements" not in cs["changes"][0]["sql"]
+    assert cs["rollback"][0]["sql"] == {"splitStatements": False, "sql": fn}
 
 
 def test_sql_errors():
@@ -160,22 +173,18 @@ def test_add_column_repetido():
 
 
 def test_sql_varios_comandos_e_rollback_multilinha():
-    f = gen("sql", {
-        "sql": "ALTER TABLE iam.member ADD COLUMN a int;\nALTER TABLE iam.member ADD COLUMN b int;",
-        "rollback_sql": "ALTER TABLE iam.member DROP COLUMN b;\n\nALTER TABLE iam.member DROP COLUMN a;",
-    })
-    lines = f.content.splitlines()
-    assert lines.count("--rollback ALTER TABLE iam.member DROP COLUMN b;") == 1
-    assert lines.count("--rollback ALTER TABLE iam.member DROP COLUMN a;") == 1
-    assert "--rollback" not in lines  # linha vazia não vira --rollback
-    assert "runInTransaction" not in f.content
+    sql_ = "ALTER TABLE iam.member ADD COLUMN a int;\nALTER TABLE iam.member ADD COLUMN b int;"
+    rb = "ALTER TABLE iam.member DROP COLUMN b;\n\nALTER TABLE iam.member DROP COLUMN a;"
+    f = gen("sql", {"sql": sql_, "rollback_sql": rb})
+    cs = cs_of(f)
+    assert cs["changes"][0]["sql"]["sql"] == sql_ and cs["rollback"][0]["sql"]["sql"] == rb   # o texto vai inteiro
+    assert "sql: |" in f.content                                                            # várias linhas em bloco
+    assert "runInTransaction" not in cs
 
 
 def test_concurrently_so_no_rollback():
     f = gen("sql", {"sql": "DROP INDEX CONCURRENTLY iam.ix_a;", "rollback_sql": "CREATE INDEX CONCURRENTLY ix_a ON iam.a (id);"})
-    assert "runInTransaction:false" in f.content
-    f = gen("sql", {"sql": "SELECT 1;", "rollback_sql": "CREATE INDEX CONCURRENTLY ix_a ON iam.a (id);"})
-    assert "runInTransaction:false" in f.content
+    assert cs_of(f)["runInTransaction"] is False
 
 
 def test_slug_vazio_e_longo():

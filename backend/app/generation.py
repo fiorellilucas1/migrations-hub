@@ -19,6 +19,20 @@ SCOPE = re.compile(r"^(core|client:[a-z0-9_-]+)$")
 LIQUIBASE_DIRECTIVE = re.compile(r"^\s*--\s*(liquibase|changeset|rollback|comment|precondition)", re.I | re.M)
 
 CONCURRENTLY = re.compile(r"\bconcurrently\b", re.I)
+# Bloco entre $$ ou $tag$ (corpo de função, procedure, DO): tem ";" dentro, então o SQL não pode ser cortado em ";".
+DOLLAR_QUOTE = re.compile(r"\$[A-Za-z_]*\$")
+
+
+class _Dumper(yaml.SafeDumper):
+    """YAML com texto de várias linhas em bloco (|), para o SQL do modo SQL ficar legível no arquivo."""
+
+
+def _str_presenter(dumper: yaml.SafeDumper, value: str):
+    style = "|" if "\n" in value else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=style)
+
+
+_Dumper.add_representer(str, _str_presenter)
 # Default de coluna: só literal (número, texto entre aspas, true/false/null) ou uma função da lista.
 # Qualquer outra coisa é recusada, porque o Liquibase põe o valor no SQL sem escapar.
 DEFAULT_LITERAL = re.compile(r"^(-?\d+(\.\d+)?|'([^'\\]|'')*'|true|false|null)$", re.I)
@@ -272,19 +286,22 @@ def generate(*, request_id: int, title: str, mode: str, scope: str, input: dict[
                 errors.append(f"{field} tem linha de diretiva do Liquibase (--changeset, --rollback...); remova")
         if errors:
             raise GenerationError(errors)
-        split = " splitStatements:false" if "$$" in sql else ""
+        # YAML com dois changes `sql`, e não o "SQL formatado" do Liquibase: nele, as linhas --rollback são sempre
+        # cortadas em ";", e um rollback com função ($$ ... $$) quebra. No YAML, cada lado tem o próprio splitStatements.
+        def sql_change(text: str) -> dict[str, Any]:
+            change: dict[str, Any] = {"sql": text}
+            if DOLLAR_QUOTE.search(text):
+                change = {"splitStatements": False, "sql": text}
+            return {"sql": change}
+
+        changeset: dict[str, Any] = {"id": changeset_id, "author": author, "labels": label, "comment": _one_line(title)}
         # CREATE/DROP INDEX CONCURRENTLY não roda dentro de transação.
         if CONCURRENTLY.search(sql) or CONCURRENTLY.search(rollback):
-            split += " runInTransaction:false"
-        rollback_lines = "\n".join(f"--rollback {line}" for line in rollback.splitlines() if line.strip())
-        content = (
-            "--liquibase formatted sql\n\n"
-            f"-- {header}\n"
-            f"--changeset {author}:{changeset_id} labels:{label}{split}\n"
-            f"--comment: {_one_line(title)}\n"
-            f"{sql}\n"
-            f"{rollback_lines}\n"
-        )
-        return GeneratedFile(f"changelogs/{label}/r{request_id}_{slug}.sql", content, changeset_id)
+            changeset["runInTransaction"] = False
+        changeset["changes"] = [sql_change(sql)]
+        changeset["rollback"] = [sql_change(rollback)]
+        body = yaml.dump({"databaseChangeLog": [{"changeSet": changeset}]}, Dumper=_Dumper, sort_keys=False,
+                         allow_unicode=True)
+        return GeneratedFile(f"changelogs/{label}/r{request_id}_{slug}.yaml", f"# {header}\n{body}", changeset_id)
 
     raise GenerationError([f"modo '{mode}' inválido"])

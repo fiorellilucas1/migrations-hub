@@ -301,3 +301,16 @@ def test_operacoes_com_rollback_automatico_aplicam_desfazem_e_reaplicam(hub, pro
     sql_out = run["result"]["generated_sql"]
     assert "NOT VALID" in sql_out and "RENAME COLUMN logged_at TO logado_em" in sql_out
     assert req["status"] == "awaiting_dba"
+
+
+def test_rollback_com_funcao_dollar_quote_desfaz(hub, provider, cfg):
+    # Como na reversão de uma versão que criou uma função: o corpo entre $$ (com ";" dentro) fica no rollback.
+    # No SQL formatado do Liquibase, as linhas --rollback eram cortadas em ";" e o desfazer falhava.
+    fn = ("CREATE FUNCTION iam.fx_noop() RETURNS void LANGUAGE plpgsql AS $$\n"
+          "DECLARE x int;\nBEGIN x := 1; END\n$$;")
+    req, run, _ = checked(hub, provider, cfg, mode="sql", inp={
+        "sql": "CREATE TABLE iam.fx (id int);",
+        "rollback_sql": f"DROP TABLE iam.fx;\n{fn}\nDROP FUNCTION iam.fx_noop();"})
+    assert run["status"] == "succeeded", run["result"]
+    assert steps(run)["desfazer"] == "passed"
+    assert "Unterminated dollar quote" not in (run["log"] or "")

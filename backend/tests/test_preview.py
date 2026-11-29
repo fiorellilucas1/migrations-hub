@@ -33,7 +33,9 @@ def test_previa_com_erro_de_geracao_lista_os_erros(client):
 def test_previa_modo_sql(client):
     out = login(client).post(f"{API}/requests/preview", json=body(mode="sql", input={
         "sql": "CREATE TABLE iam.x (id int);", "rollback_sql": "DROP TABLE iam.x;"})).json()
-    assert out["file"]["file_path"].endswith(".sql") and "--rollback DROP TABLE iam.x;" in out["file"]["content"]
+    assert out["file"]["file_path"].endswith(".yaml")
+    cs = yaml.safe_load(out["file"]["content"])["databaseChangeLog"][0]["changeSet"]
+    assert cs["rollback"] == [{"sql": {"sql": "DROP TABLE iam.x;"}}]
 
 
 def test_previa_exige_login_e_corpo_valido(client):

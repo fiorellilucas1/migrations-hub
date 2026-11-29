@@ -121,6 +121,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 }
 ```
 
+- **Arquivo do modo SQL:** um YAML com dois changes `sql`, um para o SQL e outro no `rollback`. Cada lado que tem um bloco `$$` ou `$tag$` (corpo de função, procedure, `DO`) ganha `splitStatements: false`, para o Liquibase não cortar o texto nos `;` de dentro do bloco. Com `CONCURRENTLY`, o changeset ganha `runInTransaction: false`. (O formato "SQL formatado" do Liquibase, usado antes, corta as linhas `--rollback` sempre em `;`, e um rollback com função quebrava.)
 - **`scope`:** `core` (todos os clientes) ou `client:<nome>`.
 - **201:** devolve o detalhe da requisição, como em `GET /requests/{id}`.
   - Se a geração passou: `status = "awaiting_publish"`, com o arquivo em `generated_file`.
