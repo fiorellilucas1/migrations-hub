@@ -75,7 +75,7 @@ Cria uma requisição e gera o arquivo do changelog na hora.
 {
   "title": "Adicionar email em member",
   "mode": "guided",
-  "scope": "core",
+  "scope": "whitelabel",
   "input": {
     "operations": [
       { "type": "add_column", "table": "iam.member",
@@ -124,7 +124,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 ```
 
 - **Arquivo do modo SQL:** um YAML com dois changes `sql`, um para o SQL e outro no `rollback`. Cada lado que tem um bloco `$$` ou `$tag$` (corpo de função, procedure, `DO`) ganha `splitStatements: false`, para o Liquibase não cortar o texto nos `;` de dentro do bloco. Com `CONCURRENTLY`, o changeset ganha `runInTransaction: false`. (O formato "SQL formatado" do Liquibase, usado antes, corta as linhas `--rollback` sempre em `;`, e um rollback com função quebrava.)
-- **`scope`:** `core` (todos os clientes) ou `client:<nome>`.
+- **`scope`:** `whitelabel` (todos os clientes) ou `client:<nome>`.
 - **201:** devolve o detalhe da requisição, como em `GET /requests/{id}`.
   - Se a geração passou: `status = "awaiting_publish"`, com o arquivo em `generated_file`.
   - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
@@ -155,16 +155,16 @@ Detalhe da requisição, com o pipeline inteiro:
 
 ```json
 {
-  "id": 1, "title": "Adicionar email em member", "mode": "guided", "scope": "core",
+  "id": 1, "title": "Adicionar email em member", "mode": "guided", "scope": "whitelabel",
   "status": "awaiting_dba", "generation_error": null,
   "branch": "migration/1-adicionar-email-em-member", "publish_error": null, "reverts_version": null,
   "requester": { "id": 1, "github_login": "dev-ana", "name": "Ana (dev)" },
   "input": { "operations": [ ... ] },
-  "generated_file": { "file_path": "changelogs/core/r1_adicionar-email-em-member.yaml", "content": "..." },
+  "generated_file": { "file_path": "changelogs/whitelabel/r1_adicionar-email-em-member.yaml", "content": "..." },
   "migrations": [
     {
       "id": 1, "commit_sha": "39485e3d...", "pr_url": "local:migration/1-adicionar-email-em-member",
-      "changeset_id": "r1-adicionar-email-em-member", "file_path": "changelogs/core/r1_...yaml",
+      "changeset_id": "r1-adicionar-email-em-member", "file_path": "changelogs/whitelabel/r1_...yaml",
       "is_latest_commit": true, "version_number": null, "latest_check_status": "succeeded",
       "generated_sql": "ALTER TABLE iam.member ADD email VARCHAR(255);",
       "warnings": [],
@@ -265,7 +265,7 @@ As versões, da maior para a menor: `version_number`, `request_id`, `title`, `sc
 
 ## `GET /target-databases`
 
-Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo é `core` ou `client:<client do banco>`. Filtros `client` e `environment`. O `connection_ref` não sai pela API.
+Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo é `whitelabel` ou `client:<client do banco>`. Filtros `client` e `environment`. O `connection_ref` não sai pela API.
 
 ## `GET /version-matrix`
 
@@ -307,7 +307,7 @@ Prévia de um deploy: as versões que `POST /deployments` com o mesmo `to_versio
 
 Cria um deploy `apply` em `queued` para cada versão pendente no banco até `to_version`, na ordem, e responde **202** com eles. O `hub-deployer` aplica uma de cada vez com o Liquibase:
 1. se o changeset já está na `databasechangelog` do banco, o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz que a versão já estava aplicada;
-2. senão, roda `liquibase update` só com o arquivo da versão e o filtro `core or client-<client>`;
+2. senão, roda `liquibase update` só com o arquivo da versão e o filtro `whitelabel or client-<client>`;
 3. confere que o changeset entrou na `databasechangelog` e grava o `liquibase_deployment_id`.
 
 Se uma versão falha, ela fica `failed`, com a saída do Liquibase no `log`, e as seguintes ficam `canceled`. A senha do banco nunca aparece no `log`.
@@ -337,7 +337,7 @@ Reverte a versão `n` **para a frente**: cria uma requisição no modo SQL, tít
 
 Rollback direto, para emergência: o caminho normal para desfazer uma versão é `POST /versions/{n}/revert`, porque o deploy é linear e uma versão desfeita só num banco volta no próximo deploy. Volta o banco até a versão `to_version`: cria um deploy `rollback` em `queued` para cada versão aplicada nele acima dela (pela view `applied_migrations`), **da maior para a menor**, e responde **202**. `to_version: 0` desfaz tudo o que o hub aplicou. O `hub-deployer` desfaz uma de cada vez:
 1. se o changeset não está na `databasechangelog` do banco, a versão já foi desfeita fora do hub: `succeeded` sem rodar o Liquibase, e o `log` diz isso;
-2. senão, roda `liquibase rollback-count --count=1` com um changelog só com o arquivo da versão e o filtro `core or client-<client>`;
+2. senão, roda `liquibase rollback-count --count=1` com um changelog só com o arquivo da versão e o filtro `whitelabel or client-<client>`;
 3. confere que o changeset saiu da `databasechangelog`. O `liquibase_deployment_id` do rollback é o do deploy que ele desfez. O `log` avisa que a versão voltou a ficar pendente e que o próximo deploy a aplica de novo.
 
 Se a versão teve aviso de operação irreversível no check, o rollback roda normalmente e o `log` lembra que ele recria a estrutura, mas não os dados. A confirmação de operação irreversível é na aprovação. Não há regra de ambiente. Se um rollback falha, os seguintes ficam `canceled`. Depois do rollback, as versões desfeitas voltam a ser pendentes no banco; num banco de dev, isso também faz prod recusar essas versões até elas voltarem para dev.

@@ -59,7 +59,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
 | `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
 | `HUB_BASELINE_FILE` | Baseline dos checks: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
-| `HUB_BASELINES_DIR` | Pasta com uma baseline por escopo (`core.*`, `client-<nome>.*`); o runner escolhe pelo escopo da migration | `./db/seed/baselines` (só README) |
+| `HUB_BASELINES_DIR` | Pasta com uma baseline por escopo (`whitelabel.*`, `client-<nome>.*`); o runner escolhe pelo escopo da migration | `./db/seed/baselines` (só README) |
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
 | `HUB_TARGET_DB_PASSWORD` | Senha do Postgres dos bancos de destino fictícios (`target-db`) | — |

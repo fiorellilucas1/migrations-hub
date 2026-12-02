@@ -5,7 +5,7 @@ import { ANA, detail, DEV_USERS, fakeApi } from "./fakeApi";
 import { renderAt } from "./render";
 
 const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }];
-const PREVIEW = { method: "POST", path: "/requests/preview", body: { file: { file_path: "changelogs/core/r0_x.yaml", content: "databaseChangeLog:\n- changeSet: {}" }, errors: [] } };
+const PREVIEW = { method: "POST", path: "/requests/preview", body: { file: { file_path: "changelogs/whitelabel/r0_x.yaml", content: "databaseChangeLog:\n- changeSet: {}" }, errors: [] } };
 
 describe("construtor da requisição (modo guiado)", () => {
   it("a paleta abre por categoria e a busca filtra", async () => {
@@ -48,7 +48,7 @@ describe("construtor da requisição (modo guiado)", () => {
 
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/requests")).toBe(true));
     expect(calls.find((c) => c.method === "POST" && c.path === "/requests")!.body).toEqual({
-      title: "Índice e renome", scope: "core", mode: "guided", input: { operations: [
+      title: "Índice e renome", scope: "whitelabel", mode: "guided", input: { operations: [
         { type: "rename_column", table: "iam.member", column: "name", new_name: "nome" },
         { type: "create_index", table: "iam.member", columns: ["name", "created_at"], name: "ix_member_name_created_at", unique: false },
       ] },

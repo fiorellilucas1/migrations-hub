@@ -57,7 +57,7 @@ def client_as(c, github_id):
 
 
 def new_request(c, **overrides):
-    body = {"title": f"Adicionar email {uuid.uuid4().hex[:6]}", "mode": "guided", "scope": "core",
+    body = {"title": f"Adicionar email {uuid.uuid4().hex[:6]}", "mode": "guided", "scope": "whitelabel",
             "input": GUIDED_OK, **overrides}
     return c.post(f"{API}/requests", json=body)
 
@@ -81,7 +81,7 @@ def test_criar_guiado_ok(client):
     assert body["status"] == "awaiting_publish"
     assert body["generation_error"] is None
     f = body["generated_file"]
-    assert f["file_path"].startswith(f"changelogs/core/r{body['id']}_adicionar-email-")
+    assert f["file_path"].startswith(f"changelogs/whitelabel/r{body['id']}_adicionar-email-")
     assert f"id: r{body['id']}-adicionar-email-" in f["content"]
     assert body["migrations"] == []
 
@@ -161,7 +161,7 @@ def test_detalhe_com_migrations_checks_e_decisoes(client):
     with client.app.state.pool.connection() as conn:
         m1, m2 = (conn.execute(
             """INSERT INTO migrations (request_id, changeset_id, file_path, scope, commit_sha)
-               VALUES (%s, 'cs', 'f.yaml', 'core', %s) RETURNING id""", (req["id"], sha)).fetchone()["id"]
+               VALUES (%s, 'cs', 'f.yaml', 'whitelabel', %s) RETURNING id""", (req["id"], sha)).fetchone()["id"]
             for sha in ("a" * 40, "b" * 40))
         cr1 = conn.execute("INSERT INTO check_runs (migration_id, status) VALUES (%s, 'failed') RETURNING id",
                            (m1,)).fetchone()["id"]

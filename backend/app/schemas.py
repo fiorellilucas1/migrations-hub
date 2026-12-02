@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from .generation import title_has_slug
 
-ScopeStr = Annotated[str, Field(pattern=r"^(core|client:[a-z0-9_-]+)$")]
+ScopeStr = Annotated[str, Field(pattern=r"^(whitelabel|client:[a-z0-9_-]+)$")]
 
 
 def _check_title(title: str) -> str:

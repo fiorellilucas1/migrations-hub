@@ -62,7 +62,7 @@ worker_e2e() {
   local rid
   rid=$("${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL'
 INSERT INTO hub.requests (requester_id, title, mode, scope, input)
-SELECT id, 'E2E do worker', 'sql', 'core', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
+SELECT id, 'E2E do worker', 'sql', 'whitelabel', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
 FROM hub.users WHERE github_id = 1001 RETURNING id;
 SQL
 )

@@ -598,7 +598,7 @@ paths:
       summary: Prévia de um deploy
       description: |
         Versões que um deploy até `to_version` aplicaria neste banco, na ordem: mergeadas, do escopo
-        `core` ou do cliente do banco, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
+        `whitelabel` ou do cliente do banco, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
         O `generated_sql` é o SQL que o check gerou para o changeset (`liquibase update-sql`); a API não
         acessa o banco de destino.
       parameters:
@@ -885,9 +885,9 @@ components:
 
     Scope:
       type: string
-      description: "`core` (todos os clientes) ou `client:<nome>`."
-      pattern: "^(core|client:[a-z0-9_-]+)$"
-      examples: [core, "client:clientea"]
+      description: "`whitelabel` (todos os clientes) ou `client:<nome>`."
+      pattern: "^(whitelabel|client:[a-z0-9_-]+)$"
+      examples: [whitelabel, "client:clientea"]
 
     Environment:
       type: string
@@ -1161,7 +1161,7 @@ components:
       description: Arquivo do changelog gerado a partir da requisição. É calculado, não fica gravado no hub.
       required: [file_path, content]
       properties:
-        file_path: { type: string, examples: [changelogs/core/r42_add-email-to-member.yaml] }
+        file_path: { type: string, examples: [changelogs/whitelabel/r42_add-email-to-member.yaml] }
         content: { type: string }
 
     RequestPreview:
@@ -1419,7 +1419,7 @@ components:
           description: Maior versão aplicada. Nulo se nada foi aplicado pelo hub.
         pending_count:
           type: integer
-          description: Versões mergeadas que se aplicam ao banco (core + as do cliente) e ainda não foram aplicadas.
+          description: Versões mergeadas que se aplicam ao banco (whitelabel + as do cliente) e ainda não foram aplicadas.
 
     GitTree:
       type: object

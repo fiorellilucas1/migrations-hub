@@ -27,7 +27,7 @@ def target(c, environment, client_name="clientea"):
                (client_name, environment))[0]["id"]
 
 
-def merged(c, scope="core", generated_sql="CREATE TABLE iam.t (id int);"):
+def merged(c, scope="whitelabel", generated_sql="CREATE TABLE iam.t (id int);"):
     """Migration mergeada, com versão e um check que gerou SQL. Devolve (version_number, migration_id)."""
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status)
                     VALUES (%s, 'Versão de teste', 'guided', %s, %s, 'merged') RETURNING id""",
@@ -70,7 +70,7 @@ def test_bancos_com_versao_atual_e_pendentes_por_escopo(hub):
     assert [t["id"] for t in only_prod] == [prod]
 
     am = hub.get(f"{API}/target-databases/{dev}/applied-migrations").json()["items"]
-    assert [(a["version_number"], a["scope"]) for a in am] == [(v1, "core")]
+    assert [(a["version_number"], a["scope"]) for a in am] == [(v1, "whitelabel")]
     assert hub.get(f"{API}/target-databases/999999/applied-migrations").status_code == 404
 
 
@@ -246,11 +246,11 @@ def deployment_row(c, migration_id, target_id, status, kind="apply"):
 
 def test_matriz_estado_de_cada_versao_em_cada_banco(hub):
     dev, prod = target(hub, "dev"), target(hub, "prod")
-    v1, m1 = merged(hub)                              # core: aplicada nos dois
+    v1, m1 = merged(hub)                              # whitelabel: aplicada nos dois
     v2, m2 = merged(hub, scope="client:clientea")     # do cliente: aplicada no dev, na fila no prod
     v3, _ = merged(hub, scope="client:outro")         # de outro cliente: não se aplica
-    v4, m4 = merged(hub)                              # core: falhou no dev, pendente no prod
-    v5, m5 = merged(hub)                              # core: aplicada e depois desfeita no dev = pendente
+    v4, m4 = merged(hub)                              # whitelabel: falhou no dev, pendente no prod
+    v5, m5 = merged(hub)                              # whitelabel: aplicada e depois desfeita no dev = pendente
     for t in (dev, prod):
         applied(hub, m1, t)
     applied(hub, m2, dev)
@@ -287,13 +287,13 @@ def test_matriz_exige_login(hub):
 def merged_with(c, mode, inp, result):
     """Versão mergeada com a entrada e o resultado de check dados. Devolve (version_number, migration_id)."""
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status)
-                    VALUES (%s, 'Coluna x', %s, 'core', %s, 'merged') RETURNING id""",
+                    VALUES (%s, 'Coluna x', %s, 'whitelabel', %s, 'merged') RETURNING id""",
               (user_id(c, 1001), mode, Jsonb(inp)))
     [m] = sql(c, """INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha,
                                             version_number, merged_at, merge_commit_sha)
-                    VALUES (%s, %s, %s, 'core', 'local://pr', %s, nextval('migration_version_seq'), now(), %s)
+                    VALUES (%s, %s, %s, 'whitelabel', 'local://pr', %s, nextval('migration_version_seq'), now(), %s)
                     RETURNING id, version_number""",
-              (r["id"], f"r{r['id']}-x", f"changelogs/core/r{r['id']}_x.sql", "a" * 40, "b" * 40))
+              (r["id"], f"r{r['id']}-x", f"changelogs/whitelabel/r{r['id']}_x.sql", "a" * 40, "b" * 40))
     sql(c, "INSERT INTO check_runs (migration_id, status, result, started_at, finished_at) "
            "VALUES (%s, 'succeeded', %s, now(), now())", (m["id"], Jsonb(result)))
     return m["version_number"], m["id"]

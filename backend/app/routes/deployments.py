@@ -10,7 +10,7 @@
   versão aplicada acima de N, da maior para a menor. Só DBA. Não há regra de ambiente nem trava por
   operação irreversível (a trava é na aprovação).
 
-Uma versão vale para o banco se o escopo é `core` ou `client:<client do banco>`. Fora de dev, cada versão
+Uma versão vale para o banco se o escopo é `whitelabel` ou `client:<client do banco>`. Fora de dev, cada versão
 precisa estar aplicada no dev do mesmo cliente (pela view `applied_migrations`).
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ router = APIRouter(tags=["deployments"])
 
 # Versões mergeadas que valem para o banco e ainda não estão aplicadas nele.
 PENDING_WHERE = """m.version_number IS NOT NULL
-      AND m.scope IN ('core', 'client:' || %(client)s)
+      AND m.scope IN ('whitelabel', 'client:' || %(client)s)
       AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                       WHERE a.target_database_id = %(tdb)s AND a.migration_id = m.id)"""
 
@@ -37,7 +37,7 @@ TARGET_SELECT = """
     SELECT t.id, t.client, t.environment, t.wave, t.is_active,
            (SELECT max(a.version_number) FROM applied_migrations a WHERE a.target_database_id = t.id) AS current_version,
            (SELECT count(*) FROM migrations m
-            WHERE m.version_number IS NOT NULL AND m.scope IN ('core', 'client:' || t.client)
+            WHERE m.version_number IS NOT NULL AND m.scope IN ('whitelabel', 'client:' || t.client)
               AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                               WHERE a.target_database_id = t.id AND a.migration_id = m.id)) AS pending_count
     FROM target_databases t
@@ -142,7 +142,7 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
 
     def state(t: dict[str, Any], v: dict[str, Any]) -> str:
         key = (t["id"], v["migration_id"])
-        if v["scope"] not in ("core", f"client:{t['client']}"):
+        if v["scope"] not in ("whitelabel", f"client:{t['client']}"):
             return "not_applicable"
         if last.get(key) in ("queued", "running"):
             return "running"

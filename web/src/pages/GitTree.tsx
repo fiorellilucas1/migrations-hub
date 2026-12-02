@@ -18,7 +18,7 @@ type Row =
 const short = (sha: string | null | undefined) => (sha ?? "").slice(0, 7);
 const when = (s?: string | null) =>
   s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-const appliesTo = (b: GitBranch, t: TargetDatabase) => b.scope === "core" || b.scope === `client:${t.client}`;
+const appliesTo = (b: GitBranch, t: TargetDatabase) => b.scope === "whitelabel" || b.scope === `client:${t.client}`;
 
 function CheckChip({ c }: { c: GitCommit }) {
   if (!c.check_status) return <span className="badge">sem check</span>;
@@ -122,7 +122,7 @@ export function GitTree() {
             <label className="row small" style={{ gap: 6 }}>
               <input type="checkbox" checked={showCommits} onChange={(e) => setShowCommits(e.target.checked)} /> mostrar todos os commits
             </label>
-            <input aria-label="Filtrar por escopo" className="mono" placeholder="core ou client:nome" value={scope} onChange={(e) => setScope(e.target.value)} />
+            <input aria-label="Filtrar por escopo" className="mono" placeholder="whitelabel ou client:nome" value={scope} onChange={(e) => setScope(e.target.value)} />
             <input aria-label="Buscar na árvore" placeholder="Buscar: #17, v15, autor…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </span>
         </div>
@@ -220,7 +220,7 @@ function BranchPanel({ b, targets }: { b: GitBranch; targets: TargetDatabase[] }
           const where = targets.filter((t) => appliesTo(b, t));
           const done = where.filter((t) => b.applied_on.includes(t.id)).length;
           return <>
-            <span>Aplicada em <strong>{done}</strong> de {where.length} {where.length === 1 ? "banco" : "bancos"}{b.scope !== "core" ? ` de ${b.scope.replace("client:", "")}` : ""}.</span>
+            <span>Aplicada em <strong>{done}</strong> de {where.length} {where.length === 1 ? "banco" : "bancos"}{b.scope !== "whitelabel" ? ` de ${b.scope.replace("client:", "")}` : ""}.</span>
             <Link to="/matrix" className="small">Ver na Matriz →</Link>
           </>;
         })()}

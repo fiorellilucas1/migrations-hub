@@ -7,7 +7,7 @@ from tests.test_review import sql
 
 
 def body(**overrides):
-    return {"title": "Índice em member", "mode": "guided", "scope": "core", "input": GUIDED_OK, **overrides}
+    return {"title": "Índice em member", "mode": "guided", "scope": "whitelabel", "input": GUIDED_OK, **overrides}
 
 
 def test_previa_devolve_o_arquivo_e_nao_grava(client):
@@ -17,7 +17,7 @@ def test_previa_devolve_o_arquivo_e_nao_grava(client):
     r = cli.post(f"{API}/requests/preview", json=body(input=ops))
     assert r.status_code == 200
     out = r.json()
-    assert out["errors"] == [] and out["file"]["file_path"] == "changelogs/core/r0_indice-em-member.yaml"
+    assert out["errors"] == [] and out["file"]["file_path"] == "changelogs/whitelabel/r0_indice-em-member.yaml"
     cs = yaml.safe_load(out["file"]["content"])["databaseChangeLog"][0]["changeSet"]
     assert cs["author"] == "dev-ana" and cs["changes"][0]["createIndex"]["indexName"] == "ix_member_name"
     assert sql(client, "SELECT count(*) AS n FROM requests")[0]["n"] == before
@@ -53,7 +53,7 @@ SET_DEFAULT = {"operations": [{"type": "set_default", "table": "iam.member", "co
 
 
 def with_state(client, scope, columns, version=3):
-    sql(client, """INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES (%s, %s, 'core.dump', %s)
+    sql(client, """INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES (%s, %s, 'whitelabel.dump', %s)
                    ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version, columns = EXCLUDED.columns""",
         (scope, version, Jsonb(columns)))
 

@@ -31,7 +31,7 @@ const NOW = "2026-11-28T12:00:00Z";
 
 export const request = (over: Partial<Request> = {}): Request => ({
   id: 7, requester: { id: 1, github_login: "dev-ana", name: "Ana" }, title: "Adicionar email em member",
-  mode: "guided", scope: "core",
+  mode: "guided", scope: "whitelabel",
   input: { operations: [{ type: "add_column", table: "iam.member", column: { name: "email", data_type: "varchar(255)", nullable: true, primary_key: false } }] },
   status: "awaiting_dba", generation_error: null, branch: "migration/7-adicionar-email-em-member", publish_error: null,
   created_at: NOW, updated_at: NOW, ...over,
@@ -51,10 +51,10 @@ export const checkRun = (over: Partial<CheckRun> = {}): CheckRun => ({
 
 export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
   ...request(),
-  generated_file: { file_path: "changelogs/core/r7_adicionar-email-em-member.yaml", content: "databaseChangeLog: []" },
+  generated_file: { file_path: "changelogs/whitelabel/r7_adicionar-email-em-member.yaml", content: "databaseChangeLog: []" },
   migrations: [{
-    id: 5, request_id: 7, changeset_id: "r7-adicionar-email-em-member", file_path: "changelogs/core/r7.yaml",
-    scope: "core", commit_sha: "a".repeat(40), is_latest_commit: true, version_number: null,
+    id: 5, request_id: 7, changeset_id: "r7-adicionar-email-em-member", file_path: "changelogs/whitelabel/r7.yaml",
+    scope: "whitelabel", commit_sha: "a".repeat(40), is_latest_commit: true, version_number: null,
     generated_sql: "ALTER TABLE iam.member ADD email VARCHAR(255);", warnings: [], latest_check_status: "succeeded", check_outdated: false,
     created_at: NOW, check_runs: [checkRun()], decisions: [],
   }],
@@ -69,13 +69,13 @@ export const TARGETS: TargetDatabase[] = [
 ];
 
 export const applied = (n: number, over: Partial<AppliedMigration> = {}): AppliedMigration => ({
-  migration_id: 100 + n, version_number: n, scope: "core", applied_at: NOW, request_id: 10 + n, title: `Versão ${n}`,
+  migration_id: 100 + n, version_number: n, scope: "whitelabel", applied_at: NOW, request_id: 10 + n, title: `Versão ${n}`,
   reverted_by: null, revert_request_id: null, ...over,
 });
 
 export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`): PendingVersion => ({
-  version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "core",
-  file_path: `changelogs/core/r${10 + n}_v.yaml`, changeset_id: `r${10 + n}-v`, generated_sql: sql,
+  version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "whitelabel",
+  file_path: `changelogs/whitelabel/r${10 + n}_v.yaml`, changeset_id: `r${10 + n}-v`, generated_sql: sql,
 });
 
 export const deployment = (over: Partial<Deployment> = {}): Deployment => ({

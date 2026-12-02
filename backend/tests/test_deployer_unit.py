@@ -30,7 +30,7 @@ def test_redact():
 
 
 def test_labels():
-    assert labels_for("clientea") == "core or client-clientea"
+    assert labels_for("clientea") == "whitelabel or client-clientea"
 
 
 def _target_env(monkeypatch, host="target-db", port=None):

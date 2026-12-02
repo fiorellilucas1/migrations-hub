@@ -48,7 +48,7 @@ class RunnerConfig:
     check_password: str
     baseline_path: Path | None
     step_timeout: int = 120
-    baselines_dir: Path | None = None  # uma baseline por escopo: core.* e client-<nome>.* (.sql ou .dump)
+    baselines_dir: Path | None = None  # uma baseline por escopo: whitelabel.* e client-<nome>.* (.sql ou .dump)
 
     @classmethod
     def from_env(cls) -> "RunnerConfig":
@@ -109,12 +109,12 @@ def choose_baseline(cfg: RunnerConfig, scope: str) -> tuple[Path | None, str]:
     """A baseline do check e o nome dela para o resultado.
 
     Na pasta de baselines: `client-<nome>.dump|.sql` para uma migration `client:<nome>`; se não houver, ou se a
-    migration é `core`, `core.dump|.sql`. Sem pasta, ou sem `core` nela, a baseline única de HUB_BASELINE_FILE.
-    Uma migration `core` é checada só contra a `core` (checar contra a de cada cliente fica para depois).
+    migration é `whitelabel`, `whitelabel.dump|.sql`. Sem pasta, ou sem `whitelabel` nela, a baseline única de HUB_BASELINE_FILE.
+    Uma migration `whitelabel` é checada só contra a `whitelabel` (checar contra a de cada cliente fica para depois).
     """
     d = cfg.baselines_dir
     if d is not None and d.is_dir():
-        names = ([scope_label(scope)] if scope != "core" else []) + ["core"]
+        names = ([scope_label(scope)] if scope != "whitelabel" else []) + ["whitelabel"]
         for name in names:
             for ext in (".dump", ".sql"):
                 if (d / f"{name}{ext}").is_file():
@@ -162,7 +162,7 @@ def cleanup_leftovers(cfg: RunnerConfig) -> None:
 # --- changelog montado na hora ---------------------------------------------
 
 def _labels(scope: str) -> str:
-    return "core" if scope == "core" else f"core or {scope_label(scope)}"
+    return "whitelabel" if scope == "whitelabel" else f"whitelabel or {scope_label(scope)}"
 
 
 def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path) -> tuple[str, str]:
@@ -329,7 +329,7 @@ def stale_scopes(hub: Connection) -> tuple[list[str], int]:
     """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`."""
     current = hub.execute("SELECT coalesce(max(version_number), 0) AS v FROM migrations").fetchone()["v"]
     rows = hub.execute(
-        """SELECT s.scope FROM (SELECT 'core' AS scope UNION SELECT DISTINCT scope FROM requests) s
+        """SELECT s.scope FROM (SELECT 'whitelabel' AS scope UNION SELECT DISTINCT scope FROM requests) s
            LEFT JOIN scope_schema ss ON ss.scope = s.scope
            WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
     return [r["scope"] for r in rows], current

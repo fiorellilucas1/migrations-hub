@@ -436,7 +436,7 @@ export interface paths {
         /**
          * Prévia de um deploy
          * @description Versões que um deploy até `to_version` aplicaria neste banco, na ordem: mergeadas, do escopo
-         *     `core` ou do cliente do banco, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
+         *     `whitelabel` ou do cliente do banco, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
          *     O `generated_sql` é o SQL que o check gerou para o changeset (`liquibase update-sql`); a API não
          *     acessa o banco de destino.
          *
@@ -575,7 +575,7 @@ export interface components {
         Id: number;
         /** Format: date-time */
         Timestamp: string;
-        /** @description `core` (todos os clientes) ou `client:<nome>`. */
+        /** @description `whitelabel` (todos os clientes) ou `client:<nome>`. */
         Scope: string;
         /** @enum {string} */
         Environment: "dev" | "stg" | "prod";
@@ -942,7 +942,7 @@ export interface components {
             is_active: boolean;
             /** @description Maior versão aplicada. Nulo se nada foi aplicado pelo hub. */
             current_version: number | null;
-            /** @description Versões mergeadas que se aplicam ao banco (core + as do cliente) e ainda não foram aplicadas. */
+            /** @description Versões mergeadas que se aplicam ao banco (whitelabel + as do cliente) e ainda não foram aplicadas. */
             pending_count: number;
         };
         GitTree: {

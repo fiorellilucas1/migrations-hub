@@ -12,7 +12,7 @@ def changelog_yaml(versions: Iterable[tuple[int, int, str]]) -> str:
 
     Gera o changelog com um `include` por versão, na ordem do número. Com ele, a `main` sozinha diz a ordem
     de aplicação, e dá para rodar o Liquibase sem o hub:
-        liquibase update --changelog-file=changelogs/changelog.yaml --label-filter="core or client-x"
+        liquibase update --changelog-file=changelogs/changelog.yaml --label-filter="whitelabel or client-x"
     """
     lines = [
         "# Gerado pelo hub a cada merge. Não editar à mão.",

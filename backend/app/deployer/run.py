@@ -4,7 +4,7 @@ Fluxo de um deployment `apply` (uma versão num banco):
 1. confere a `databasechangelog` do banco: se o changeset já está lá, a versão já foi aplicada (fora do hub
    ou num deploy interrompido). Fica `succeeded`, com isso no log, e o Liquibase não roda;
 2. monta um changelog só com o arquivo da versão (lido do commit de merge) e roda `liquibase update`
-   com o filtro de label do cliente (`core or client-<client>`);
+   com o filtro de label do cliente (`whitelabel or client-<client>`);
 3. confere de novo a `databasechangelog`: o changeset tem que estar lá. Grava o DEPLOYMENT_ID dele.
 
 Fluxo de um deployment `rollback`:
@@ -86,7 +86,7 @@ def redact(text: str, secrets: list[str]) -> str:
 
 
 def labels_for(client: str) -> str:
-    return f"core or client-{client}"
+    return f"whitelabel or client-{client}"
 
 
 def changelog_row(target: targets.Target, changeset_id: str, file_path: str) -> dict[str, Any] | None:

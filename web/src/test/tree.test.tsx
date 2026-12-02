@@ -11,9 +11,9 @@ const commit = (id: number, over: Partial<GitCommit> = {}): GitCommit => ({
   check_status: "succeeded", lint_findings: 0, ...over,
 });
 const branch = (id: number, over: Partial<GitBranch> = {}): GitBranch => ({
-  request_id: id, title: `Requisição ${id}`, status: "merged", scope: "core", branch: `migration/${id}-x`,
+  request_id: id, title: `Requisição ${id}`, status: "merged", scope: "whitelabel", branch: `migration/${id}-x`,
   requester_login: "dev-ana", reverts_version: null, reverted_by_version: null, approved_by: "dba-bia",
-  version_number: null, merge_commit_sha: null, merged_at: null, file_path: `changelogs/core/r${id}_x.yaml`,
+  version_number: null, merge_commit_sha: null, merged_at: null, file_path: `changelogs/whitelabel/r${id}_x.yaml`,
   commits: [commit(id * 10)], applied_on: [], ...over,
 });
 const merged = (id: number, v: number, over: Partial<GitBranch> = {}) =>

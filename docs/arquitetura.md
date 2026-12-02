@@ -49,7 +49,7 @@ Algumas operações do modo guiado precisam saber como a coluna está antes da m
 - `set_default`: o rollback automático do `addDefaultValue` é sempre `dropDefaultValue`. Se a coluna já tinha default, o desfazer a deixaria sem default.
 - `set_not_null` / `drop_not_null`: se a coluna já está no estado pedido, a operação não muda nada e o rollback inverteria um estado que a migration não criou.
 
-Com a fila de checks vazia, o runner monta, para cada escopo (`core` e os de requisições), um banco `state_*` com a baseline + a `main`, lê `information_schema.columns` e grava em `hub.scope_schema` (`{"schema.tabela.coluna": {"default", "nullable"}}`, com a versão da `main`). Refaz quando a `main` muda; se falhar, tenta de novo em 60 s.
+Com a fila de checks vazia, o runner monta, para cada escopo (`whitelabel` e os de requisições), um banco `state_*` com a baseline + a `main`, lê `information_schema.columns` e grava em `hub.scope_schema` (`{"schema.tabela.coluna": {"default", "nullable"}}`, com a versão da `main`). Refaz quando a `main` muda; se falhar, tenta de novo em 60 s.
 
 Na criação e na correção, a API pega desse estado só as colunas que as operações citam e guarda em `requests.schema_facts` (com `schema_version`). A geração continua pura: recebe os fatos. O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo da criação.
 

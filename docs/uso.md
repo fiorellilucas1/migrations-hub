@@ -145,7 +145,7 @@ Primeiro, crie a requisição como o Igor (dev):
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Adicionar email em member", "mode": "guided", "scope": "core",
+  "title": "Adicionar email em member", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "email", "data_type": "varchar(255)"}}]}}' | campo id)
 espera $ID awaiting_dba
@@ -183,7 +183,7 @@ Um `NOT NULL` sem default numa tabela que já existe é reprovado pelo lint (reg
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Coluna obrigatória", "mode": "guided", "scope": "core",
+  "title": "Coluna obrigatória", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "documento", "data_type": "text", "nullable": false}}]}}' | campo id)
 ```
@@ -216,7 +216,7 @@ Um `default` com SQL extra não chega a ser gerado. A requisição já nasce em 
 
 ```bash
 curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Default perigoso", "mode": "guided", "scope": "core",
+  "title": "Default perigoso", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "x", "data_type": "text", "default": "now()); DROP TABLE iam.member; --"}}]}}' \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"]); print(d["generation_error"])'
@@ -228,7 +228,7 @@ Para corrigir, mande um `PATCH` com um `input` válido, como no cenário 4.2.
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Remover logged_at", "mode": "sql", "scope": "core",
+  "title": "Remover logged_at", "mode": "sql", "scope": "whitelabel",
   "input": {"sql": "ALTER TABLE iam.member_login DROP COLUMN logged_at;",
             "rollback_sql": "ALTER TABLE iam.member_login ADD COLUMN logged_at timestamptz NOT NULL;"}}' | campo id)
 ```
@@ -261,7 +261,7 @@ O check reprova no passo **Desfazer**: depois do rollback, o schema não volta i
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Tabela sem rollback de verdade", "mode": "sql", "scope": "core",
+  "title": "Tabela sem rollback de verdade", "mode": "sql", "scope": "whitelabel",
   "input": {"sql": "CREATE TABLE iam.extra (id int);", "rollback_sql": "SELECT 1;"}}' | campo id)
 ```
 
@@ -292,7 +292,7 @@ Crie uma requisição como o Matheus Alves (DBA). Espere chegar a `awaiting_dba`
 
 ```bash
 ID=$(curl -s -b dba.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Pedido do DBA", "mode": "guided", "scope": "core",
+  "title": "Pedido do DBA", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "apelido", "data_type": "text"}}]}}' | campo id)
 espera $ID awaiting_dba
@@ -316,7 +316,7 @@ curl -s -b dba2.txt -H 'content-type: application/json' "$API/migrations/$MIG/de
 
 ### 4.8 Escopo de cliente
 
-Com `"scope": "client:clientea"`, o arquivo vai para `changelogs/client-clientea/`, e o check roda com o filtro `core or client-clientea`:
+Com `"scope": "client:clientea"`, o arquivo vai para `changelogs/client-clientea/`, e o check roda com o filtro `whitelabel or client-clientea`:
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
@@ -437,7 +437,7 @@ Quando os clientes têm schemas diferentes, ponha uma baseline por escopo numa p
 
 | Arquivo | Usado por |
 | --- | --- |
-| `core.sql` ou `core.dump` | migrations `core`, e as `client:<nome>` sem arquivo próprio |
+| `whitelabel.sql` ou `whitelabel.dump` | migrations `whitelabel`, e as `client:<nome>` sem arquivo próprio |
 | `client-<nome>.sql` ou `client-<nome>.dump` | migrations `client:<nome>` |
 
 ```bash
@@ -451,9 +451,9 @@ Aponte a pasta no `.env`, com `HUB_BASELINES_DIR=$HOME/baselines-hub`, e recrie 
 docker compose up -d hub-runner
 ```
 
-Cada check mostra qual baseline usou: no front, na coluna do check; na API, em `result.baseline`. Se a pasta não tem `core`, vale a `HUB_BASELINE_FILE`. Cada arquivo vira o próprio banco modelo no `check-db`, restaurado só no primeiro check que o usa.
+Cada check mostra qual baseline usou: no front, na coluna do check; na API, em `result.baseline`. Se a pasta não tem `whitelabel`, vale a `HUB_BASELINE_FILE`. Cada arquivo vira o próprio banco modelo no `check-db`, restaurado só no primeiro check que o usa.
 
-Uma migration `core` é checada só contra a baseline `core`. Checar contra a baseline de cada cliente fica para depois.
+Uma migration `whitelabel` é checada só contra a baseline `whitelabel`. Checar contra a baseline de cada cliente fica para depois.
 
 ## 6.1 Bancos de destino locais
 

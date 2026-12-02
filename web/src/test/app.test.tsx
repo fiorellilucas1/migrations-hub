@@ -54,7 +54,7 @@ describe("nova requisição", () => {
     await screen.findByRole("heading", { name: /#7/ });
     const post = calls.find((c) => c.method === "POST" && c.path === "/requests")!;
     expect(post.body).toEqual({
-      title: "Adicionar email", scope: "core", mode: "guided",
+      title: "Adicionar email", scope: "whitelabel", mode: "guided",
       input: { operations: [{ type: "add_column", table: "iam.member",
         column: { name: "email", data_type: "varchar(255)", nullable: true, default: null, primary_key: false } }] },
     });
@@ -83,7 +83,7 @@ describe("detalhe da requisição", () => {
     renderAt("/requests/7");
     expect(await screen.findByText(/rodado por dba-bia/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Arquivo gerado" }));
-    expect(screen.getByText("changelogs/core/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
+    expect(screen.getByText("changelogs/whitelabel/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
     expect(screen.getByText(/automático/)).toBeInTheDocument();
     expect(screen.getAllByText("preparar").length).toBeGreaterThan(0);
   });
@@ -98,7 +98,7 @@ describe("detalhe da requisição", () => {
     await userEvent.type(title, "Adicionar email (corrigido)");
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "core" });
+    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "whitelabel" });
   });
 
   it("DBA vê decisão e rodar checks; motivo é obrigatório", async () => {
@@ -217,7 +217,7 @@ describe("linha do tempo e passos e log", () => {
       { name: "aplicar", status: lintStatus === "failed" ? "passed" : "passed", seconds: 1, detail: null }],
     generated_sql: "ALTER TABLE iam.member ADD x int;", ...extra,
   }) as never;
-  const LOG = "### baseline: client-teste.dump\n### preparar: update --label-filter=core (exit 0, 1.0s)\nUPDATE SUMMARY\n"
+  const LOG = "### baseline: client-teste.dump\n### preparar: update --label-filter=whitelabel (exit 0, 1.0s)\nUPDATE SUMMARY\n"
     + "### lint: squawk --reporter json + regra irreversible (1 achado(s), 0.02s)\n[warning] renaming-column: renomear quebra o app\n";
   const w = { rule: "renaming-column", level: "warning" as const, message: "renomear quebra o app", statement: "ALTER TABLE x" };
 

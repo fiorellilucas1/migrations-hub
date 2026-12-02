@@ -5,7 +5,7 @@ import type { ColumnDef, GuidedOp, RequestCreate, RequestPreview, SqlInput } fro
 import { CATEGORIES, cleanOp, newColumn, newOp, OPS, opDef, type Field, type OpType } from "./catalog";
 
 export type FormValue = { title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput };
-export const EMPTY: FormValue = { title: "", scope: "core", mode: "guided", input: { operations: [] } };
+export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided", input: { operations: [] } };
 
 const PREVIEW_DELAY_MS = 400;
 
@@ -153,7 +153,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
       <aside className="actions">
         <section className="panel">
           <label>Título<input id="title" value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} required /></label>
-          <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="core ou client:nome"
+          <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="whitelabel ou client:nome"
             onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
         </section>
         {preview && !preview.file && (

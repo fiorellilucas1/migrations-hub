@@ -5,7 +5,7 @@ import { renderAt } from "./render";
 import type { MatrixState, VersionMatrix } from "../types";
 
 const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }];
-const v = (n: number, scope = "core") => ({ version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope });
+const v = (n: number, scope = "whitelabel") => ({ version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope });
 const cells = (states: Record<number, MatrixState>) =>
   Object.entries(states).sort(([a], [b]) => Number(b) - Number(a)).map(([n, state]) => ({ version_number: Number(n), state }));
 

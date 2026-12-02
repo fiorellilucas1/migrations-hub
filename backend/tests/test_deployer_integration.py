@@ -86,7 +86,7 @@ def tdb(hub, monkeypatch):
         admin.execute(psql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(psql.Identifier(name)))
 
 
-def version(hub, provider, tdb, sql_text, rollback="SELECT 1;", scope="core", title="Versao de teste"):
+def version(hub, provider, tdb, sql_text, rollback="SELECT 1;", scope="whitelabel", title="Versao de teste"):
     """Versão mergeada de verdade: arquivo gerado pelo hub, publicado no Git e com número da sequência."""
     dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
     inp = {"sql": sql_text, "rollback_sql": rollback}

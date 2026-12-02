@@ -17,7 +17,7 @@ import yaml
 
 IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 DATA_TYPE = re.compile(r"^[a-z][a-z0-9_ ]*(\(\d+(,\s*\d+)?\))?(\[\])?$")
-SCOPE = re.compile(r"^(core|client:[a-z0-9_-]+)$")
+SCOPE = re.compile(r"^(whitelabel|client:[a-z0-9_-]+)$")
 # Linhas que o Liquibase interpreta como diretiva dentro de SQL formatado.
 LIQUIBASE_DIRECTIVE = re.compile(r"^\s*--\s*(liquibase|changeset|rollback|comment|precondition)", re.I | re.M)
 
@@ -77,7 +77,7 @@ def slugify(title: str) -> str:
 
 
 def scope_label(scope: str) -> str:
-    """`core` -> `core`; `client:clientea` -> `client-clientea` (label do Liquibase e pasta do arquivo)."""
+    """`whitelabel` -> `whitelabel`; `client:clientea` -> `client-clientea` (label do Liquibase e pasta do arquivo)."""
     return scope.replace(":", "-")
 
 
@@ -344,7 +344,7 @@ def generate(*, request_id: int, title: str, mode: str, scope: str, input: dict[
     """Gera o arquivo do changelog. Levanta GenerationError com todos os problemas encontrados."""
     errors: list[str] = []
     if not SCOPE.match(scope):
-        errors.append(f"escopo '{scope}' inválido; use core ou client:<nome>")
+        errors.append(f"escopo '{scope}' inválido; use whitelabel ou client:<nome>")
     slug = slugify(title)
     label = scope_label(scope)
     changeset_id = f"r{request_id}-{slug}"

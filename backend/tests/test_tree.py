@@ -8,7 +8,7 @@ from tests.test_review import client, sql  # noqa: F401 (client é fixture)
 
 def request(c, title, *, status, reverts=None, login=1001):
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status, branch, reverts_version)
-                    VALUES (%s, %s, 'guided', 'core', %s, %s, 'migration/' || gen_random_uuid(), %s) RETURNING id""",
+                    VALUES (%s, %s, 'guided', 'whitelabel', %s, %s, 'migration/' || gen_random_uuid(), %s) RETURNING id""",
               (user_id(c, login), title, Jsonb(GUIDED_OK), status, reverts))
     return r["id"]
 
@@ -16,10 +16,10 @@ def request(c, title, *, status, reverts=None, login=1001):
 def commit(c, rid, sha, *, check=None, lint=0, version=False):
     [m] = sql(c, f"""INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha
                                              {", version_number, merged_at, merge_commit_sha" if version else ""})
-                     VALUES (%s, 'cs', %s, 'core', 'local://pr', %s
+                     VALUES (%s, 'cs', %s, 'whitelabel', 'local://pr', %s
                              {", nextval('migration_version_seq'), now(), %s" if version else ""})
                      RETURNING id, version_number""",
-              (rid, f"changelogs/core/r{rid}_x.yaml", sha * 40, *(["f" * 40] if version else [])))
+              (rid, f"changelogs/whitelabel/r{rid}_x.yaml", sha * 40, *(["f" * 40] if version else [])))
     if check:
         sql(c, "INSERT INTO check_runs (migration_id, status, result, finished_at) VALUES (%s, %s, %s, now())",
             (m["id"], check, Jsonb({"steps": [], "lint": [{"level": "warning"}] * lint})))
