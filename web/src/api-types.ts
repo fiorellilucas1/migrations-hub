@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Modo de login
+         * @description Público. Diz ao front como é o login, para a tela de entrada mostrar o botão do GitHub e, só no modo dev, o seletor de usuário.
+         */
+        get: operations["getAuthConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/github/login": {
         parameters: {
             query?: never;
@@ -13,7 +33,10 @@ export interface paths {
         };
         /**
          * Começar o login com GitHub
-         * @description Redireciona para a autorização do GitHub App, com um `state` aleatório guardado num cookie de curta duração.
+         * @description Em `HUB_AUTH_MODE=github`, redireciona para a autorização do GitHub App, com um
+         *     `state` aleatório guardado no cookie `hub_oauth_state` (HttpOnly, SameSite=Lax, 10 min, só no caminho
+         *     do callback). O parâmetro `github_id` é ignorado nesse modo.
+         *
          */
         get: operations["startGithubLogin"];
         put?: never;
@@ -53,15 +76,107 @@ export interface paths {
         };
         /**
          * Retorno do GitHub depois do login
-         * @description Confere o `state`, troca o `code` pela identidade da pessoa (id e login do GitHub) e descarta
-         *     o token do GitHub. Procura o usuário por `github_id` em `hub.users` e atualiza `github_login`
-         *     e `name` se mudaram. Se o usuário existe e está ativo, cria a sessão e redireciona para o
-         *     front; senão, redireciona para a tela de "peça acesso ao DBA".
+         * @description Só em `HUB_AUTH_MODE=github`. Confere o `state` contra o cookie `hub_oauth_state`, troca o `code`
+         *     pelo token do GitHub, lê a identidade da pessoa (`GET /user`) e confere se ela é membro ativo da
+         *     org `HUB_GITHUB_ORG` (`GET /user/memberships/orgs/{org}`). O token é descartado. Procura o
+         *     usuário por `github_id` em `hub.users` e atualiza `github_login` e `name` se mudaram. Se tudo
+         *     confere, cria a sessão e redireciona para o front. Senão, redireciona para
+         *     `/login?erro=<motivo>`: `state` (state ausente ou diferente), `github` (o GitHub recusou ou não
+         *     respondeu), `fora_da_org` ou `inativo`. Quem é membro da org e ainda não está em `hub.users` é
+         *     criado como leitor (`role: viewer`) e entra.
          *
          */
         get: operations["finishGithubLogin"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entrar como o usuário inicial
+         * @description O usuário inicial (`hub-inicial`, todas as permissões) não tem conta no GitHub nem senha: entra por este
+         *     caminho, que só funciona enquanto ele existir e estiver ativo em `hub.users`. Não tem segredo: enquanto
+         *     ele existir, quem conhece o caminho entra como ele. Serve para configurar o pessoal numa instalação nova;
+         *     depois, exclua o usuário. Sem ele (ou desativado): redireciona para `/login?erro=inicial`. Cada uso vai
+         *     para o log da API. Funciona nos dois modos de login.
+         *
+         */
+        get: operations["bootstrapLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/impersonate/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usuários para o "entrar como"
+         * @description Só para quem tem `can_impersonate` (a pessoa de verdade da sessão). Os usuários ativos, para o seletor do topo.
+         */
+        get: operations["listImpersonateUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/impersonate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Usar o hub como outra pessoa
+         * @description Só para quem tem `can_impersonate`. Grava o cookie `hub_as` (assinado, HttpOnly, SameSite=Strict) e, a
+         *     partir daí, as rotas agem como a pessoa escolhida, com as permissões dela; `/me` traz `impersonated_by`.
+         *     O próprio `github_id` volta a ser você. Cada troca fica no log da API.
+         *
+         */
+        post: operations["startImpersonating"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/impersonate/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voltar a ser você
+         * @description Apaga o cookie `hub_as`.
+         */
+        post: operations["stopImpersonating"];
         delete?: never;
         options?: never;
         head?: never;
@@ -623,8 +738,13 @@ export interface components {
         Scope: string;
         /** @enum {string} */
         Environment: "dev" | "stg" | "prod";
-        /** @enum {string} */
-        Role: "dev" | "dba";
+        /**
+         * @description `viewer` (leitor): só vê; é o papel de quem entra pela primeira vez (membro da org, sem cadastro).
+         *     `dev`: pede e corrige migrations. `dba`: revisa, faz merge, deploy e reverte.
+         *
+         * @enum {string}
+         */
+        Role: "viewer" | "dev" | "dba";
         /**
          * @description `awaiting_publish`: gerada, esperando o worker publicar no Git. `awaiting_checks`: publicada, check na
          *     fila. `checking`: o runner está rodando o check. `awaiting_dba`: checks passaram, esperando o DBA.
@@ -650,6 +770,14 @@ export interface components {
             role: components["schemas"]["Role"];
             can_approve: boolean;
             is_active: boolean;
+            /** @description A pessoa de verdade da sessão pode usar o hub como outra pessoa (seletor no topo). */
+            can_impersonate: boolean;
+            /** @description Gestor, pode mudar as permissões dos outros (painel admin). */
+            can_manage_users: boolean;
+            /** @description Com "entrar como": o login de quem está por trás. Os outros campos são da pessoa simulada,
+             *     que age com as permissões dela. Sem "entrar como", null.
+             *      */
+            impersonated_by: string | null;
         };
         /** @description Modo guiado: cada operação vira um tipo pronto do Liquibase que já tem rollback automático
          *     (`createTable`, `addColumn`, `createIndex`, `addForeignKeyConstraint`, `addUniqueConstraint`,
@@ -1170,7 +1298,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description O usuário está inativo, ou não tem o papel ou a permissão necessária. */
+        /** @description O usuário está inativo, deixou de ser membro da org do GitHub (modo github: reconferido a cada
+         *     `HUB_GITHUB_ORG_RECHECK_MINUTES` com a credencial do GitHub App), ou não tem o papel ou a permissão
+         *     necessária. Nos dois primeiros casos, o `detail` diz o motivo e o front volta para a tela de login.
+         *      */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1203,6 +1334,34 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getAuthConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Modo de login. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description `HUB_AUTH_MODE`.
+                         * @enum {string}
+                         */
+                        mode: "dev" | "github";
+                        /** @description Org do GitHub exigida no login (`HUB_GITHUB_ORG`). */
+                        org: string | null;
+                    };
+                };
+            };
+        };
+    };
     startGithubLogin: {
         parameters: {
             query?: {
@@ -1234,15 +1393,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Login com GitHub ainda não implementado (só o modo dev existe no protótipo). */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
         };
     };
     listDevUsers: {
@@ -1266,8 +1416,7 @@ export interface operations {
                             github_id: number;
                             github_login: string;
                             name?: string | null;
-                            /** @enum {string} */
-                            role: "dev" | "dba";
+                            role: components["schemas"]["Role"];
                             can_approve: boolean;
                         }[];
                     };
@@ -1278,9 +1427,9 @@ export interface operations {
     };
     finishGithubLogin: {
         parameters: {
-            query: {
-                code: string;
-                state: string;
+            query?: {
+                code?: string;
+                state?: string;
             };
             header?: never;
             path?: never;
@@ -1288,7 +1437,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Para o front. No login com sucesso, vem o cookie de sessão.
+            /** @description Para o front (`HUB_FRONT_URL`) no sucesso, com o cookie de sessão; para `/login?erro=<motivo>`
+             *     na recusa.
              *      */
             302: {
                 headers: {
@@ -1299,24 +1449,108 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `state` inválido ou `code` recusado pelo GitHub. */
-            400: {
+            404: components["responses"]["NotFound"];
+        };
+    };
+    bootstrapLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Para o front, com o cookie de sessão; ou para `/login?erro=inicial`. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listImpersonateUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usuários ativos. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/json": {
+                        items: {
+                            /** Format: int64 */
+                            github_id: number;
+                            github_login: string;
+                            name?: string | null;
+                            role: components["schemas"]["Role"];
+                            can_approve: boolean;
+                        }[];
+                    };
                 };
             };
-            /** @description Login com GitHub ainda não implementado (só o modo dev existe no protótipo). */
-            501: {
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    startImpersonating: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    github_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Trocou. */
+            204: {
                 headers: {
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
+                content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    stopImpersonating: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Voltou. */
+            204: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     logout: {

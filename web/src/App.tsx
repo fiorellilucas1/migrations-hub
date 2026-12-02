@@ -1,6 +1,9 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
-import { UserSwitcher } from "./components/UserSwitcher";
+import { Logo } from "./components/Logo";
+import { ThemeToggle } from "./components/ThemeToggle";
+import { ImpersonationBanner, UserSwitcher } from "./components/UserSwitcher";
+import { Login } from "./pages/Login";
 import { EditRequest } from "./pages/EditRequest";
 import { GitTree } from "./pages/GitTree";
 import { NewRequest } from "./pages/NewRequest";
@@ -14,45 +17,48 @@ import { useSession } from "./session";
 
 export function App() {
   const { me, loading, reload } = useSession();
+  const { pathname } = useLocation();
+  if (loading) return <main><p className="muted">Carregando…</p></main>;
+  if (!me) return <Login />;
+  if (pathname === "/login") return <Navigate to="/" replace />;
   return (
     <>
       <header className="topbar">
-        <span className="brand"><span className="logo" aria-hidden="true" />Hub de migrations</span>
-        {me && (
-          <nav>
-            <NavLink to="/" end>Requisições</NavLink>
-            <NavLink to="/requests/new">Nova</NavLink>
-            {me.role === "dba" && <NavLink to="/review">Fila do DBA</NavLink>}
-            <NavLink to="/versions">Versões</NavLink>
-            <NavLink to="/databases">Bancos</NavLink>
-            <NavLink to="/matrix">Matriz</NavLink>
-          </nav>
-        )}
+        <span className="brand"><Logo size={26} />Hub de migrations</span>
+        <nav>
+          <NavLink to="/" end>Requisições</NavLink>
+          {me.role !== "viewer" && <NavLink to="/requests/new">Nova</NavLink>}
+          {me.role === "dba" && <NavLink to="/review">Fila do DBA</NavLink>}
+          <NavLink to="/versions">Versões</NavLink>
+          <NavLink to="/databases">Bancos</NavLink>
+          <NavLink to="/matrix">Matriz</NavLink>
+        </nav>
         <div className="who">
           <UserSwitcher />
-          {me && <button onClick={() => api.logout().finally(reload)}>Sair</button>}
+          {!me.impersonated_by && <span className="muted small">{me.github_login}</span>}
+          <ThemeToggle />
+          <button onClick={() => api.logout().finally(reload)}>Sair</button>
         </div>
       </header>
+      <ImpersonationBanner />
+      {me.role === "viewer" && (
+        <div className="readonly-note" role="note">
+          Você tem acesso só de leitura. Para pedir ou corrigir migrations, peça permissão a um DBA ou gestor.
+        </div>
+      )}
       <main>
-        {loading ? <p className="muted">Carregando…</p> : !me ? (
-          <section className="panel">
-            <h1>Entrar</h1>
-            <p>Escolha um usuário no topo. No modo dev, o login entra direto, sem GitHub.</p>
-          </section>
-        ) : (
-          <Routes>
-            <Route path="/" element={<RequestList />} />
-            <Route path="/requests/new" element={<NewRequest />} />
-            <Route path="/requests/:id" element={<RequestDetail />} />
-            <Route path="/requests/:id/edit" element={<EditRequest />} />
-            <Route path="/review" element={<ReviewQueue />} />
-            <Route path="/versions" element={<GitTree />} />
-            <Route path="/databases" element={<TargetList />} />
-            <Route path="/matrix" element={<VersionMatrix />} />
-            <Route path="/databases/:id" element={<TargetDetail />} />
-            <Route path="*" element={<p>Página não encontrada.</p>} />
-          </Routes>
-        )}
+        <Routes>
+          <Route path="/" element={<RequestList />} />
+          <Route path="/requests/new" element={me.role === "viewer" ? <Navigate to="/" replace /> : <NewRequest />} />
+          <Route path="/requests/:id" element={<RequestDetail />} />
+          <Route path="/requests/:id/edit" element={<EditRequest />} />
+          <Route path="/review" element={<ReviewQueue />} />
+          <Route path="/versions" element={<GitTree />} />
+          <Route path="/databases" element={<TargetList />} />
+          <Route path="/matrix" element={<VersionMatrix />} />
+          <Route path="/databases/:id" element={<TargetDetail />} />
+          <Route path="*" element={<p>Página não encontrada.</p>} />
+        </Routes>
       </main>
     </>
   );

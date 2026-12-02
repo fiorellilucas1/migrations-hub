@@ -5,3 +5,7 @@ __pycache__/
 
 # Bancos de destino locais (Backend: bancos de destino locais): tem senha, não vai para o Git
 targets.env
+
+# Chaves e segredos locais (ex.: a chave privada do GitHub App). Só o README vai para o Git.
+secrets/*
+!secrets/README.md

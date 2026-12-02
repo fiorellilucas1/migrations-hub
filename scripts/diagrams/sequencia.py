@@ -1,7 +1,11 @@
-"""Gera docs/img/sequencia.svg: o fluxo do hub em sequência, etapa por etapa.
+"""O fluxo do hub em sequência, etapa por etapa. As etapas (STEPS) são a fonte única das duas saídas:
 
-    python3 scripts/diagrams/sequencia.py > docs/img/sequencia.svg
+    python3 scripts/diagrams/sequencia.py > docs/img/sequencia.svg             # imagem (SVG)
+    python3 scripts/diagrams/sequencia.py --mermaid > docs/img/sequencia.mmd   # Mermaid: o Notion e o GitHub
+                                                                               # desenham como diagrama, com zoom
 """
+import re
+import sys
 from html import escape
 
 LANES = ["Pessoa / front", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "target-db"]
@@ -11,9 +15,11 @@ W = 120 + (len(LANES) - 1) * 205 + 120
 # (título, cor, mensagens). Mensagem: (de, para, texto); de == para desenha uma seta para o próprio serviço.
 STEPS = [
     ("1. Login", "#3b5bdb", [
-        ("Pessoa / front", "hub-api", "GET /auth/github/login?github_id=… (modo dev)"),
-        ("hub-api", "hub-db", "SELECT users (ativo?)"),
-        ("hub-api", "Pessoa / front", "302 + cookie hub_session (HMAC, 8 h)"),
+        ("Pessoa / front", "hub-api", "GET /auth/github/login → 302 para o GitHub (state em cookie)"),
+        ("Pessoa / front", "hub-api", "GET /auth/github/callback?code&state (volta do GitHub)"),
+        ("hub-api", "hub-api", "GitHub: troca o code, GET /user, membro ativo da org? (token descartado)"),
+        ("hub-api", "hub-db", "users por github_id: novo vira leitor; ativo?; atualiza login e nome"),
+        ("hub-api", "Pessoa / front", "302 + cookie hub_session (HMAC, 8 h) | /login?erro=<motivo>"),
     ]),
     ("2. Criar requisição", "#3b5bdb", [
         ("Pessoa / front", "hub-api", "POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar"),
@@ -67,55 +73,90 @@ STEPS = [
     ]),
 ]
 
-ROW, HEAD, PAD = 34, 32, 14
-out = []
-y = 96
-boxes = []
-for title, color, msgs in STEPS:
-    top = y
-    y += HEAD
-    rows = []
-    for m in msgs:
-        rows.append((y, m))
-        y += ROW + (10 if m[0] == m[1] else 0)
-    y += PAD
-    boxes.append((top, y, title, color, rows))
-    y += 16
-H = y + 20
+def svg() -> str:
+    ROW, HEAD, PAD = 34, 32, 14
+    out = []
+    y = 96
+    boxes = []
+    for title, color, msgs in STEPS:
+        top = y
+        y += HEAD
+        rows = []
+        for m in msgs:
+            rows.append((y, m))
+            y += ROW + (10 if m[0] == m[1] else 0)
+        y += PAD
+        boxes.append((top, y, title, color, rows))
+        y += 16
+    H = y + 20
 
-out.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
-           'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif">')
-out.append("<title>Fluxo do hub em sequência</title>")
-out.append("<desc>Mensagens entre a pessoa (front), os serviços do hub e os bancos, em nove etapas: login, criar a "
-           "requisição (com a prévia), publicar no Git, checar (com o lint e a captura do SQL de rollback), revisão "
-           "do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira "
-           "versão nova) e o rollback de emergência, só no banco.</desc>")
-out.append("""<style>
+    out.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
+               'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif">')
+    out.append("<title>Fluxo do hub em sequência</title>")
+    out.append("<desc>Mensagens entre a pessoa (front), os serviços do hub e os bancos, em nove etapas: login, criar a "
+               "requisição (com a prévia), publicar no Git, checar (com o lint e a captura do SQL de rollback), revisão "
+               "do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira "
+               "versão nova) e o rollback de emergência, só no banco.</desc>")
+    out.append("""<style>
 .bg{fill:#ffffff}.lane{fill:#eef2ff;stroke:#4c6ef5;stroke-width:1.5}.lname{fill:#1f2328;font-size:15px;font-weight:700}
 .life{stroke:#adb5bd;stroke-width:1;stroke-dasharray:4 4}.lbl{fill:#1f2328;font-size:12.5px}.arrow{stroke:#495057;stroke-width:1.4;fill:none}
 .head{fill:#495057}.stitle{font-size:14px;font-weight:700}
 @media (prefers-color-scheme: dark){.bg{fill:#0d1117}.lane{fill:#16223b;stroke:#6d8cff}.lname,.lbl{fill:#e6edf3}.life{stroke:#484f58}.arrow{stroke:#9198a1}.head{fill:#9198a1}}
 </style>""")
-out.append('<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">'
-           '<path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>')
-out.append(f'<rect class="bg" x="0" y="0" width="{W}" height="{H}"/>')
-for top, bottom, title, color, rows in boxes:
-    out.append(f'<rect x="14" y="{top}" width="{W - 28}" height="{bottom - top}" rx="10" fill="{color}" fill-opacity="0.05" '
-               f'stroke="{color}" stroke-opacity="0.45"/>')
-    out.append(f'<text class="stitle" x="30" y="{top + 21}" fill="{color}">{escape(title)}</text>')
-for name in LANES:
-    x = X[name]
-    out.append(f'<line class="life" x1="{x}" y1="70" x2="{x}" y2="{H - 10}"/>')
-    out.append(f'<rect class="lane" x="{x - 92}" y="24" width="184" height="46" rx="8"/>')
-    out.append(f'<text class="lname" x="{x}" y="53" text-anchor="middle">{escape(name)}</text>')
-for top, bottom, title, color, rows in boxes:
-    for ry, (a, b, text) in rows:
-        xa, xb = X[a], X[b]
-        if a == b:
-            out.append(f'<path class="arrow" d="M{xa},{ry + 10} h44 v16 h-40" marker-end="url(#a)"/>')
-            out.append(f'<text class="lbl" x="{xa + 52}" y="{ry + 22}">{escape(text)}</text>')
-            continue
-        out.append(f'<line class="arrow" x1="{xa}" y1="{ry + 14}" x2="{xb + (-4 if xb > xa else 4)}" y2="{ry + 14}" marker-end="url(#a)"/>')
-        out.append(f'<text class="lbl" x="{min(xa, xb) + 10}" y="{ry + 8}">{escape(text)}</text>')
-out.append("</svg>")
-print("\n".join(out))
+    out.append('<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">'
+               '<path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>')
+    out.append(f'<rect class="bg" x="0" y="0" width="{W}" height="{H}"/>')
+    for top, bottom, title, color, rows in boxes:
+        out.append(f'<rect x="14" y="{top}" width="{W - 28}" height="{bottom - top}" rx="10" fill="{color}" fill-opacity="0.05" '
+                   f'stroke="{color}" stroke-opacity="0.45"/>')
+        out.append(f'<text class="stitle" x="30" y="{top + 21}" fill="{color}">{escape(title)}</text>')
+    for name in LANES:
+        x = X[name]
+        out.append(f'<line class="life" x1="{x}" y1="70" x2="{x}" y2="{H - 10}"/>')
+        out.append(f'<rect class="lane" x="{x - 92}" y="24" width="184" height="46" rx="8"/>')
+        out.append(f'<text class="lname" x="{x}" y="53" text-anchor="middle">{escape(name)}</text>')
+    for top, bottom, title, color, rows in boxes:
+        for ry, (a, b, text) in rows:
+            xa, xb = X[a], X[b]
+            if a == b:
+                out.append(f'<path class="arrow" d="M{xa},{ry + 10} h44 v16 h-40" marker-end="url(#a)"/>')
+                out.append(f'<text class="lbl" x="{xa + 52}" y="{ry + 22}">{escape(text)}</text>')
+                continue
+            out.append(f'<line class="arrow" x1="{xa}" y1="{ry + 14}" x2="{xb + (-4 if xb > xa else 4)}" y2="{ry + 14}" marker-end="url(#a)"/>')
+            out.append(f'<text class="lbl" x="{min(xa, xb) + 10}" y="{ry + 8}">{escape(text)}</text>')
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+# Mermaid: um apelido curto por participante; cada etapa é um bloco colorido com o título numa nota.
+ALIAS = {"Pessoa / front": "P", "hub-api": "API", "hub-db": "DB", "hub-worker": "W", "hub-git": "GIT",
+         "hub-runner": "R", "check-db": "CDB", "hub-deployer": "D", "target-db": "TDB"}
+
+
+def _mm_text(t: str) -> str:
+    """Texto de mensagem seguro no Mermaid: sem ';' (separa comandos) e com <, >, # e chaves como entidades."""
+    t = t.replace(";", ",").replace("#", "#35;").replace("<", "#lt;").replace(">", "#gt;")
+    return t.replace("{", "#123;").replace("}", "#125;")
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r}, {g}, {b}, {alpha})"
+
+
+def mermaid() -> str:
+    out = ["sequenceDiagram", "    autonumber"]
+    for name, alias in ALIAS.items():
+        out.append(f"    participant {alias} as {name}")
+    first, last = ALIAS["Pessoa / front"], ALIAS["target-db"]
+    for title, color, msgs in STEPS:
+        out.append(f"    rect {_rgba(color, 0.12)}")
+        out.append(f"        Note over {first},{last}: {_mm_text(title)}")
+        for a, b, text in msgs:
+            out.append(f"        {ALIAS[a]}->>{ALIAS[b]}: {_mm_text(text)}")
+        out.append("    end")
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    print(mermaid() if "--mermaid" in sys.argv else svg())

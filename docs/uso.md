@@ -60,8 +60,8 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 
 ### Pelo front (navegador)
 
-1. Abra `http://127.0.0.1:8080` (serviço `hub-web`).
-2. No topo, escolha o usuário: por exemplo `dev-igor-matos` (dev) ou `dba-matheus-alves` (DBA que aprova). A troca é na hora, sem mexer no `.env`.
+1. Abra `http://127.0.0.1:8080` (serviço `hub-web`). Sem sessão, aparece a tela de login: a logo, **Entrar com GitHub** e, só no modo dev, **Entrar como (dev)**. O botão de tema (Sistema, Claro, Escuro) fica no canto da tela de login e no topo, ao lado do **Sair**; a escolha fica salva no navegador.
+2. No modo dev (o padrão do `.env.example`), escolha o usuário em **Entrar como (dev)** ou, depois de entrar, no topo: por exemplo `dev-igor-matos` (dev) ou `dba-matheus-alves` (DBA que aprova). A troca é na hora, sem mexer no `.env`. Para entrar pelo GitHub de verdade, veja [Login pelo GitHub](#login-pelo-github).
 3. **Requisições** lista tudo, com filtro por status e "só as minhas". **Nova** cria uma requisição. No **modo guiado**, a tela navega pelo schema do escopo (baseline + `main`, lido pelo runner):
    - **cascata à esquerda:** os schemas e, ao lado, as tabelas do schema escolhido (e as sequências), com **+ Criar tabela** e **+ Criar sequência**. A busca acha a tabela pelo nome dela ou de uma coluna;
    - **tabela aberta:** as ações da tabela (+ Coluna, + Índice, + Único, + Chave estrangeira, + Chave primária, Renomear tabela), as colunas com tipo, nulo e default, e os índices e FKs. Clicar numa coluna abre, na própria linha, a mesma grade do "+ Coluna", com o nome, a obrigatoriedade e o default atuais. O que você muda vira as operações guiadas (tornar obrigatória ou opcional, definir default e, por último, renomear), e a tela diz quais vai gerar antes de aplicar. O tipo só muda no modo SQL, e tirar um default também (não há operação guiada para isso). Nos índices e na FK, as colunas são caixas de seleção, e a tabela referenciada é um select com as tabelas do escopo;
@@ -88,6 +88,75 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), rodando (↻), falhou (✗) ou não se aplica (—, versão de outro cliente). Clicar numa célula abre o banco. No topo, cada banco fora de dev é comparado com o dev do mesmo cliente ("clientea/prod está 2 versões atrás de clientea/dev").
 
 O Swagger continua em `http://localhost:8000/docs`.
+
+### Login pelo GitHub
+
+Com `HUB_AUTH_MODE=github`, a tela de login só tem **Entrar com GitHub**. Entra quem é membro ativo da org de `HUB_GITHUB_ORG` **e** está ativo em `hub.users`. Para testar sem o app da FENG, use uma org de teste:
+
+1. No GitHub, crie uma organização gratuita (ex.: `feng-hub-teste`) com a sua conta. Para testar a recusa, deixe outra conta fora dela.
+2. Na org: **Settings → Developer settings → GitHub Apps → New GitHub App**:
+   - *Callback URL*: `http://127.0.0.1:8080/api/v1/auth/github/callback`;
+   - desmarque *Webhook → Active*;
+   - *Permissions → Organization permissions → Members*: **Read-only**;
+   - salve, gere um **client secret** e, em **Install App**, instale na própria org;
+   - ainda na página do app (**General**): anote o **App ID** e, em **Credentials → Key pairs**, clique em **New key**. O navegador baixa um `.pem`: salve como `secrets/github-app.pem` na raiz do repositório (a pasta fica fora do Git). A API usa essa chave para reconferir, durante a sessão, se a pessoa ainda é membro da org.
+
+   Precisa ser um **GitHub App**: a reconferência da org durante a sessão usa a credencial do app instalado na org.
+3. No `.env`:
+
+   ```bash
+   HUB_AUTH_MODE=github
+   HUB_GITHUB_CLIENT_ID=<Client ID do app>
+   HUB_GITHUB_CLIENT_SECRET=<o client secret>
+   HUB_GITHUB_ORG=feng-hub-teste
+   HUB_GITHUB_REDIRECT_URI=http://127.0.0.1:8080/api/v1/auth/github/callback
+   HUB_GITHUB_APP_ID=<App ID>
+   HUB_GITHUB_APP_PRIVATE_KEY_FILE=/run/hub-secrets/github-app.pem
+   ```
+
+4. `docker compose up -d hub-api` e entre em `http://127.0.0.1:8080`. No primeiro login você é criado como **leitor** (só vê). Para dar permissão, entre como o usuário inicial (abaixo) ou mude por SQL até existir o painel admin:
+
+   ```bash
+   docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+   UPDATE hub.users SET role = 'dba', can_approve = true WHERE github_login = '<seu-login>';
+   SQL
+   ```
+
+### Usuário inicial (configurar uma instalação nova)
+
+O hub nasce com o usuário `hub-inicial`, com todas as permissões (DBA que aprova, gestor e "entrar como"), para configurar o pessoal. Ele não tem conta no GitHub nem senha. Para entrar como ele, abra:
+
+```
+http://127.0.0.1:8080/api/v1/auth/bootstrap
+```
+
+Na FENG, é o mesmo caminho no endereço do hub. O caminho só funciona enquanto o `hub-inicial` existir e estiver ativo em `hub.users`, e cada uso vai para o log da `hub-api`.
+
+> **Atenção:** o caminho não tem segredo. Enquanto o `hub-inicial` existir, **qualquer pessoa que alcance o hub e conheça o caminho entra como superusuário**. Configure o pessoal e **exclua** o usuário logo em seguida:
+>
+> ```bash
+> docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM hub.users WHERE is_bootstrap"'
+> ```
+>
+> Se ele já fez alguma ação registrada (requisição, decisão, deploy), as chaves estrangeiras recusam o `DELETE`. Nesse caso, desative com `UPDATE hub.users SET is_active = false WHERE is_bootstrap`, que também fecha o caminho. Como ele vem de uma migration, não volta.
+
+| Na tela de login | Motivo |
+| --- | --- |
+| "não é membro da organização" | A conta não é membro ativo da org (ou o convite não foi aceito), ou o app não está instalado na org |
+| "O usuário inicial não existe mais" | `/auth/bootstrap` depois que o `hub-inicial` foi excluído ou desativado |
+| "Seu acesso ao hub está desativado" | `is_active = false` em `hub.users` |
+| "O login expirou ou foi interrompido" | O `state` não bateu: login aberto há mais de 10 min, ou o callback chamado direto |
+| "Não deu para falar com o GitHub" | Client id/secret errado, callback diferente do cadastrado no app, ou o GitHub fora do ar. O motivo fica no log da `hub-api` |
+
+**Entrar como (modo github):** quem tem `can_impersonate` vê no topo o seletor **Entrar como** e usa o hub como outra pessoa, com as permissões dela; uma faixa âmbar mostra "Você está como X" e o botão **Voltar para <você>**. Para dar ou tirar a permissão (até existir o painel admin):
+
+```bash
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE hub.users SET can_impersonate = true WHERE github_login = '"'"'<login>'"'"'"'
+```
+
+Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5): a tela volta para o login com "não é mais membro da organização". Quem é desativado em `hub.users` perde na requisição seguinte.
+
+Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`.
 
 ### Pelo terminal (`curl`)
 

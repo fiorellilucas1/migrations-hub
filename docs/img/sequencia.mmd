@@ -1,0 +1,77 @@
+sequenceDiagram
+    autonumber
+    participant P as Pessoa / front
+    participant API as hub-api
+    participant DB as hub-db
+    participant W as hub-worker
+    participant GIT as hub-git
+    participant R as hub-runner
+    participant CDB as check-db
+    participant D as hub-deployer
+    participant TDB as target-db
+    rect rgba(59, 91, 219, 0.12)
+        Note over P,TDB: 1. Login
+        P->>API: GET /auth/github/login → 302 para o GitHub (state em cookie)
+        P->>API: GET /auth/github/callback?code&state (volta do GitHub)
+        API->>API: GitHub: troca o code, GET /user, membro ativo da org? (token descartado)
+        API->>DB: users por github_id: novo vira leitor, ativo?, atualiza login e nome
+        API->>P: 302 + cookie hub_session (HMAC, 8 h) | /login?erro=#lt;motivo#gt;
+    end
+    rect rgba(59, 91, 219, 0.12)
+        Note over P,TDB: 2. Criar requisição
+        P->>API: POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar
+        P->>API: POST /requests (guiado: 13 operações | SQL + rollback)
+        API->>API: generate(): YAML ou SQL do changeset
+        API->>DB: INSERT requests (awaiting_publish | generation_failed)
+    end
+    rect rgba(47, 158, 68, 0.12)
+        Note over P,TDB: 3. Publicar no Git
+        W->>DB: pega requests awaiting_publish (SKIP LOCKED)
+        W->>GIT: push branch migration/#lt;id#gt;-#lt;slug#gt; (commit da pessoa)
+        W->>DB: INSERT migrations + check_runs queued, status awaiting_checks
+    end
+    rect rgba(232, 89, 12, 0.12)
+        Note over P,TDB: 4. Checar
+        R->>DB: pega check_runs queued (SKIP LOCKED), status checking
+        R->>GIT: git show: arquivos da main + do PR
+        R->>CDB: CREATE DATABASE run_#lt;id#gt; TEMPLATE baseline (por escopo)
+        R->>CDB: Liquibase: update (main), update-sql → lint (Squawk + irreversible)
+        R->>CDB: update, rollback-count-sql (guarda), rollback-count, update
+        R->>DB: result + status: awaiting_dba | rejected (+ decisão automática)
+    end
+    rect rgba(156, 54, 181, 0.12)
+        Note over P,TDB: 5. Revisão do DBA
+        P->>API: POST /migrations/#123;id#125;/decisions (quatro olhos, irreversível pede confirmação)
+        API->>DB: INSERT decisions, status approved | rejected
+    end
+    rect rgba(201, 42, 42, 0.12)
+        Note over P,TDB: 6. Merge
+        P->>API: POST /requests/#123;id#125;/merge
+        API->>DB: nextval(migration_version_seq) → versão N
+        API->>GIT: push main: merge --no-ff + changelogs/changelog.yaml
+        API->>DB: version_number, merge_commit_sha, status merged
+    end
+    rect rgba(12, 133, 153, 0.12)
+        Note over P,TDB: 7. Deploy (linear: até a versão N)
+        P->>API: GET /target-databases/#123;id#125;/pending (prévia, SQL do check)
+        P->>API: POST /deployments #123;target_database_id, to_version#125;
+        API->>DB: regras (fora de dev, exige dev), INSERT deployments queued, um por versão
+        D->>DB: pega deployments queued (SKIP LOCKED + lock do banco), running
+        D->>TDB: databasechangelog: já aplicada?
+        D->>GIT: git show #lt;merge_commit_sha#gt;:#lt;arquivo#gt;
+        D->>TDB: liquibase update (filtro do cliente, lock_timeout)
+        D->>DB: succeeded | failed (+ canceled nas seguintes), log
+    end
+    rect rgba(95, 61, 196, 0.12)
+        Note over P,TDB: 8. Reverter uma versão (para a frente)
+        P->>API: POST /versions/#123;n#125;/revert
+        API->>DB: INSERT requests 'Reverte vN' (SQL = rollback da versão, reverts_version = N)
+        API->>API: segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem
+    end
+    rect rgba(134, 142, 150, 0.12)
+        Note over P,TDB: 9. Rollback de emergência (só o banco, sem requisição)
+        P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125;
+        API->>DB: INSERT deployments rollback, da maior para a menor
+        D->>TDB: liquibase rollback-count --count=1
+        D->>DB: succeeded | failed, log: a versão volta a ser pendente
+    end

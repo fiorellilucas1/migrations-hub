@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hub de migrations</title>
+    <link rel="icon" type="image/svg+xml" href="/logo-data-team.svg" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Aplica o tema salvo antes de pintar, para não piscar claro no modo escuro (ver src/theme.ts).
+      try {
+        var t = localStorage.getItem("hub-theme");
+        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   </head>

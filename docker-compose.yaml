@@ -65,6 +65,15 @@ services:
       HUB_DEV_USER_GITHUB_ID: ${HUB_DEV_USER_GITHUB_ID:-}
       HUB_COOKIE_SECURE: ${HUB_COOKIE_SECURE:-true}
       HUB_FRONT_URL: ${HUB_FRONT_URL:-/}
+      # Login pelo GitHub (HUB_AUTH_MODE=github): app do GitHub e a org exigida. Ver docs/uso.md.
+      HUB_GITHUB_CLIENT_ID: ${HUB_GITHUB_CLIENT_ID:-}
+      HUB_GITHUB_CLIENT_SECRET: ${HUB_GITHUB_CLIENT_SECRET:-}
+      HUB_GITHUB_ORG: ${HUB_GITHUB_ORG:-}
+      HUB_GITHUB_REDIRECT_URI: ${HUB_GITHUB_REDIRECT_URI:-}
+      # Reconferência da org durante a sessão, com a chave do GitHub App (pasta secrets/, fora do Git).
+      HUB_GITHUB_APP_ID: ${HUB_GITHUB_APP_ID:-}
+      HUB_GITHUB_APP_PRIVATE_KEY_FILE: ${HUB_GITHUB_APP_PRIVATE_KEY_FILE:-}
+      HUB_GITHUB_ORG_RECHECK_MINUTES: ${HUB_GITHUB_ORG_RECHECK_MINUTES:-5}
       # O merge (POST /requests/{id}/merge) escreve na main do repositório de changelogs.
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
@@ -72,6 +81,7 @@ services:
       - "127.0.0.1:${HUB_API_PORT:-8000}:8000"
     volumes:
       - hub-git:/var/lib/hub-git
+      - ./secrets:/run/hub-secrets:ro
 
   # Front (build do Vite no nginx). Repassa /api para a hub-api, no mesmo endereço.
   hub-web:

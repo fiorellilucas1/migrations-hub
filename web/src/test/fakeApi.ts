@@ -23,8 +23,8 @@ export function fakeApi(routes: Route[]) {
   return calls;
 }
 
-export const ANA: User = { id: 1, github_id: 1001, github_login: "dev-ana", name: "Ana", role: "dev", can_approve: false, is_active: true };
-export const BIA: User = { id: 2, github_id: 1002, github_login: "dba-bia", name: "Bia", role: "dba", can_approve: true, is_active: true };
+export const ANA: User = { id: 1, github_id: 1001, github_login: "dev-ana", name: "Ana", role: "dev", can_approve: false, is_active: true, can_impersonate: false, impersonated_by: null, can_manage_users: false };
+export const BIA: User = { id: 2, github_id: 1002, github_login: "dba-bia", name: "Bia", role: "dba", can_approve: true, is_active: true, can_impersonate: false, impersonated_by: null, can_manage_users: false };
 export const DEV_USERS = { items: [ANA, BIA].map(({ github_id, github_login, name, role, can_approve }) => ({ github_id, github_login, name, role, can_approve })) };
 
 const NOW = "2026-11-28T12:00:00Z";

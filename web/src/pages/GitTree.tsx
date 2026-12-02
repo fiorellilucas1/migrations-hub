@@ -34,12 +34,12 @@ function CheckChip({ c }: { c: GitCommit }) {
 /** O pedaço do grafo de uma linha: a main sempre passa; a branch sai da main, desce pelos commits e volta. */
 function Graph({ row, open }: { row: Row; open: boolean }) {
   const mid = ROW / 2;
-  const color = open ? "var(--brand-2)" : "#9b7cc4";
+  const color = open ? "var(--brand-2)" : "var(--tree-branch)";
   const parts: JSX.Element[] = [<line key="main" x1={X_MAIN} y1={0} x2={X_MAIN} y2={ROW} stroke="var(--accent)" strokeWidth={3} />];
   if (row.kind === "merge") {
     if (row.withCommits) parts.push(<path key="out" d={`M${X_MAIN} ${mid} C ${X_MAIN} ${ROW}, ${X_BRANCH} ${mid}, ${X_BRANCH} ${ROW}`} fill="none" stroke={color} strokeWidth={2.5} />);
     parts.push(<circle key="v" cx={X_MAIN} cy={mid} r={10} fill="var(--accent)" />);
-    parts.push(<text key="t" x={X_MAIN} y={mid + 3.5} fill="#fff" fontSize={row.branch.version_number! >= 100 ? 7.5 : 9} fontWeight={700} textAnchor="middle" fontFamily="var(--mono)">{row.branch.version_number}</text>);
+    parts.push(<text key="t" x={X_MAIN} y={mid + 3.5} fill="var(--accent-fg)" fontSize={row.branch.version_number! >= 100 ? 7.5 : 9} fontWeight={700} textAnchor="middle" fontFamily="var(--mono)">{row.branch.version_number}</text>);
   } else if (row.kind === "more") {
     parts.push(<line key="b" x1={X_BRANCH} y1={0} x2={X_BRANCH} y2={ROW} stroke={color} strokeWidth={2.5} strokeDasharray="3 4" />);
   } else {
@@ -48,7 +48,7 @@ function Graph({ row, open }: { row: Row; open: boolean }) {
     parts.push(row.last
       ? <path key="base" d={`M${X_BRANCH} ${mid} C ${X_BRANCH} ${ROW}, ${X_MAIN} ${mid}, ${X_MAIN} ${ROW}`} fill="none" stroke={color} strokeWidth={2.5} />
       : <line key="down" x1={X_BRANCH} y1={mid} x2={X_BRANCH} y2={ROW} stroke={color} strokeWidth={2.5} />);
-    parts.push(<circle key="c" cx={X_BRANCH} cy={mid} r={5.5} fill="#fff" stroke={color} strokeWidth={2.5} />);
+    parts.push(<circle key="c" cx={X_BRANCH} cy={mid} r={5.5} fill="var(--panel)" stroke={color} strokeWidth={2.5} />);
   }
   return <svg width={64} height={ROW} aria-hidden="true" className="tree-graph">{parts}</svg>;
 }

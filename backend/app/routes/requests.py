@@ -9,7 +9,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from .. import views
-from ..auth import current_user
+from ..auth import current_user, require_writer
 from ..db import get_conn
 from ..generation import GenerationError, generate
 from ..git import GitError
@@ -128,7 +128,7 @@ def preview_request(body: RequestCreate, user=Depends(current_user),
 
 
 @router.post("", status_code=201)
-def create_request(body: RequestCreate, user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
+def create_request(body: RequestCreate, user=Depends(require_writer), conn: Connection = Depends(get_conn, scope="function")):
     new_id = conn.execute(
         """INSERT INTO requests (requester_id, title, mode, scope, input)
            VALUES (%s, %s, %s, %s, %s) RETURNING id""",
@@ -173,7 +173,7 @@ def get_request(request_id: int, user=Depends(current_user), conn: Connection = 
 
 
 @router.patch("/{request_id}")
-def update_request(request_id: int, body: RequestUpdate, user=Depends(current_user),
+def update_request(request_id: int, body: RequestUpdate, user=Depends(require_writer),
                    conn: Connection = Depends(get_conn, scope="function")):
     row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()
     if row is None:

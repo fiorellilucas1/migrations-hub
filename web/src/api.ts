@@ -1,8 +1,11 @@
 import type {
-  AppliedMigration, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeItem, ScopeSchema, TargetDatabase, User, VersionMatrix,
+  AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeItem, ScopeSchema, TargetDatabase, User, VersionMatrix,
 } from "./types";
 
 export const API = "/api/v1";
+
+/** Disparado em todo 401/403 (menos o do próprio /me): a sessão confere de novo se a pessoa ainda tem acesso. */
+export const AUTH_CHECK_EVENT = "hub:auth-check";
 
 /** Erro da API no formato problem+json, com a mensagem pronta para mostrar. */
 export class ApiError extends Error {
@@ -21,6 +24,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     let problem: Problem | null = null;
     try { problem = await res.json(); } catch { /* corpo vazio */ }
+    if ((res.status === 401 || res.status === 403) && path !== "/me") window.dispatchEvent(new Event(AUTH_CHECK_EVENT));
     throw new ApiError(res.status, problem);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
@@ -35,9 +39,15 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
 
 export const api = {
   me: () => call<User>("/me"),
+  authConfig: () => call<AuthConfig>("/auth/config"),
+  githubLoginUrl: `${API}/auth/github/login`,
   devUsers: () => call<{ items: DevUser[] }>("/auth/dev-users"),
   loginUrl: (githubId: number) => `${API}/auth/github/login?github_id=${githubId}`,
   logout: () => call<void>("/auth/logout", { method: "POST" }),
+  impersonateUsers: () => call<{ items: DevUser[] }>("/auth/impersonate/users"),
+  impersonate: (githubId: number) =>
+    call<void>("/auth/impersonate", { method: "POST", body: JSON.stringify({ github_id: githubId }) }),
+  stopImpersonating: () => call<void>("/auth/impersonate/stop", { method: "POST" }),
 
   listRequests: (f: { status?: string; mine?: boolean; cursor?: string | null; limit?: number }) =>
     call<Page<Request>>(`/requests${qs({ ...f, limit: f.limit ?? 20 })}`),

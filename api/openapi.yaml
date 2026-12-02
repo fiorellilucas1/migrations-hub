@@ -8,10 +8,14 @@ info:
     - JSON em snake_case, com os mesmos nomes das tabelas do schema `hub`.
     - Erros no formato `application/problem+json` (RFC 9457).
     - Listas paginadas por cursor: `limit` e `cursor`, resposta com `items` e `next_cursor`.
-    - Autenticação: login com GitHub (GitHub App), só para saber quem é a pessoa. O hub não guarda
-      token do GitHub de ninguém. Depois do login, o hub emite a própria sessão num cookie
-      `hub_session` (HttpOnly, Secure, SameSite=Strict, 8 h). Quem não está em `hub.users` (ou está
-      inativo) não entra: o cadastro é feito pelo DBA.
+    - Autenticação: login com GitHub (GitHub App), só para saber quem é a pessoa. O hub
+      não guarda token do GitHub de ninguém. Depois do login, o hub emite a própria sessão num cookie
+      `hub_session` (HttpOnly, Secure, SameSite=Strict, 8 h). Só entra quem é membro ativo da org do
+      GitHub (`HUB_GITHUB_ORG`) e está ativo em `hub.users`: o cadastro é feito pelo DBA. Durante a
+      sessão, a filiação é reconferida a cada poucos minutos com a credencial do próprio GitHub App;
+      quem sai da org ou é desativado passa a receber 403. Não há
+      usuário e senha nem cadastro pelo login. Em `HUB_AUTH_MODE=dev` (local e testes), o login entra
+      direto, sem GitHub.
     - Papéis: `dev` e `dba`. Só um `dba` com `can_approve` aprova ou reprova.
     - Commits e PRs no repositório de changelogs: o app abre o PR (`hub[bot]`) e o commit sai com a
       pessoa como autora (`<github_id>+<github_login>@users.noreply.github.com`).
@@ -44,12 +48,34 @@ tags:
     description: Eventos recebidos do GitHub.
 
 paths:
+  /auth/config:
+    get:
+      tags: [auth]
+      operationId: getAuthConfig
+      summary: Modo de login
+      description: Público. Diz ao front como é o login, para a tela de entrada mostrar o botão do GitHub e, só no modo dev, o seletor de usuário.
+      security: []
+      responses:
+        "200":
+          description: Modo de login.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, org]
+                properties:
+                  mode: { type: string, enum: [dev, github], description: "`HUB_AUTH_MODE`." }
+                  org: { type: [string, "null"], description: "Org do GitHub exigida no login (`HUB_GITHUB_ORG`)." }
+
   /auth/github/login:
     get:
       tags: [auth]
       operationId: startGithubLogin
       summary: Começar o login com GitHub
-      description: Redireciona para a autorização do GitHub App, com um `state` aleatório guardado num cookie de curta duração.
+      description: |
+        Em `HUB_AUTH_MODE=github`, redireciona para a autorização do GitHub App, com um
+        `state` aleatório guardado no cookie `hub_oauth_state` (HttpOnly, SameSite=Lax, 10 min, só no caminho
+        do callback). O parâmetro `github_id` é ignorado nesse modo.
       security: []
       parameters:
         - name: github_id
@@ -66,11 +92,6 @@ paths:
               schema: { type: string, format: uri }
         "403":
           description: "Modo dev: o usuário configurado não está cadastrado em `hub.users` ou está inativo."
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-        "501":
-          description: Login com GitHub ainda não implementado (só o modo dev existe no protótipo).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -100,7 +121,7 @@ paths:
                         github_id: { type: integer, format: int64 }
                         github_login: { type: string }
                         name: { type: [string, "null"] }
-                        role: { type: string, enum: [dev, dba] }
+                        role: { $ref: "#/components/schemas/Role" }
                         can_approve: { type: boolean }
         "404": { $ref: "#/components/responses/NotFound" }
 
@@ -110,40 +131,126 @@ paths:
       operationId: finishGithubLogin
       summary: Retorno do GitHub depois do login
       description: |
-        Confere o `state`, troca o `code` pela identidade da pessoa (id e login do GitHub) e descarta
-        o token do GitHub. Procura o usuário por `github_id` em `hub.users` e atualiza `github_login`
-        e `name` se mudaram. Se o usuário existe e está ativo, cria a sessão e redireciona para o
-        front; senão, redireciona para a tela de "peça acesso ao DBA".
+        Só em `HUB_AUTH_MODE=github`. Confere o `state` contra o cookie `hub_oauth_state`, troca o `code`
+        pelo token do GitHub, lê a identidade da pessoa (`GET /user`) e confere se ela é membro ativo da
+        org `HUB_GITHUB_ORG` (`GET /user/memberships/orgs/{org}`). O token é descartado. Procura o
+        usuário por `github_id` em `hub.users` e atualiza `github_login` e `name` se mudaram. Se tudo
+        confere, cria a sessão e redireciona para o front. Senão, redireciona para
+        `/login?erro=<motivo>`: `state` (state ausente ou diferente), `github` (o GitHub recusou ou não
+        respondeu), `fora_da_org` ou `inativo`. Quem é membro da org e ainda não está em `hub.users` é
+        criado como leitor (`role: viewer`) e entra.
       security: []
       parameters:
         - name: code
           in: query
-          required: true
           schema: { type: string }
         - name: state
           in: query
-          required: true
           schema: { type: string }
       responses:
         "302":
           description: |
-            Para o front. No login com sucesso, vem o cookie de sessão.
+            Para o front (`HUB_FRONT_URL`) no sucesso, com o cookie de sessão; para `/login?erro=<motivo>`
+            na recusa.
           headers:
             Location:
               schema: { type: string, format: uri }
             Set-Cookie:
               description: "`hub_session=...; HttpOnly; Secure; SameSite=Strict; Max-Age=28800`, só no sucesso."
               schema: { type: string }
-        "400":
-          description: "`state` inválido ou `code` recusado pelo GitHub."
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /auth/bootstrap:
+    get:
+      tags: [auth]
+      operationId: bootstrapLogin
+      summary: Entrar como o usuário inicial
+      description: |
+        O usuário inicial (`hub-inicial`, todas as permissões) não tem conta no GitHub nem senha: entra por este
+        caminho, que só funciona enquanto ele existir e estiver ativo em `hub.users`. Não tem segredo: enquanto
+        ele existir, quem conhece o caminho entra como ele. Serve para configurar o pessoal numa instalação nova;
+        depois, exclua o usuário. Sem ele (ou desativado): redireciona para `/login?erro=inicial`. Cada uso vai
+        para o log da API. Funciona nos dois modos de login.
+      security: []
+      responses:
+        "302":
+          description: Para o front, com o cookie de sessão; ou para `/login?erro=inicial`.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+
+  /auth/impersonate/users:
+    get:
+      tags: [auth]
+      operationId: listImpersonateUsers
+      summary: Usuários para o "entrar como"
+      description: Só para quem tem `can_impersonate` (a pessoa de verdade da sessão). Os usuários ativos, para o seletor do topo.
+      responses:
+        "200":
+          description: Usuários ativos.
           content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-        "501":
-          description: Login com GitHub ainda não implementado (só o modo dev existe no protótipo).
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [github_id, github_login, role, can_approve]
+                      properties:
+                        github_id: { type: integer, format: int64 }
+                        github_login: { type: string }
+                        name: { type: [string, "null"] }
+                        role: { $ref: "#/components/schemas/Role" }
+                        can_approve: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /auth/impersonate:
+    post:
+      tags: [auth]
+      operationId: startImpersonating
+      summary: Usar o hub como outra pessoa
+      description: |
+        Só para quem tem `can_impersonate`. Grava o cookie `hub_as` (assinado, HttpOnly, SameSite=Strict) e, a
+        partir daí, as rotas agem como a pessoa escolhida, com as permissões dela; `/me` traz `impersonated_by`.
+        O próprio `github_id` volta a ser você. Cada troca fica no log da API.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [github_id]
+              properties:
+                github_id: { type: integer, format: int64 }
+      responses:
+        "204":
+          description: Trocou.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /auth/impersonate/stop:
+    post:
+      tags: [auth]
+      operationId: stopImpersonating
+      summary: Voltar a ser você
+      description: Apaga o cookie `hub_as`.
+      responses:
+        "204":
+          description: Voltou.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /auth/logout:
     post:
@@ -879,7 +986,10 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Forbidden:
-      description: O usuário está inativo, ou não tem o papel ou a permissão necessária.
+      description: |
+        O usuário está inativo, deixou de ser membro da org do GitHub (modo github: reconferido a cada
+        `HUB_GITHUB_ORG_RECHECK_MINUTES` com a credencial do GitHub App), ou não tem o papel ou a permissão
+        necessária. Nos dois primeiros casos, o `detail` diz o motivo e o front volta para a tela de login.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -938,7 +1048,10 @@ components:
 
     Role:
       type: string
-      enum: [dev, dba]
+      description: |
+        `viewer` (leitor): só vê; é o papel de quem entra pela primeira vez (membro da org, sem cadastro).
+        `dev`: pede e corrige migrations. `dba`: revisa, faz merge, deploy e reverte.
+      enum: [viewer, dev, dba]
 
     RequestStatus:
       type: string
@@ -968,12 +1081,23 @@ components:
       allOf:
         - $ref: "#/components/schemas/UserSummary"
         - type: object
-          required: [github_id, role, can_approve, is_active]
+          required: [github_id, role, can_approve, is_active, can_impersonate, impersonated_by, can_manage_users]
           properties:
             github_id: { type: integer, format: int64 }
             role: { $ref: "#/components/schemas/Role" }
             can_approve: { type: boolean }
             is_active: { type: boolean }
+            can_impersonate:
+              type: boolean
+              description: A pessoa de verdade da sessão pode usar o hub como outra pessoa (seletor no topo).
+            can_manage_users:
+              type: boolean
+              description: Gestor, pode mudar as permissões dos outros (painel admin).
+            impersonated_by:
+              type: [string, "null"]
+              description: |
+                Com "entrar como": o login de quem está por trás. Os outros campos são da pessoa simulada,
+                que age com as permissões dela. Sem "entrar como", null.
 
     GuidedInput:
       type: object
