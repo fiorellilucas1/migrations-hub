@@ -49,7 +49,7 @@ describe("nova requisição", () => {
     await userEvent.click(screen.getByRole("button", { name: "+ Adicionar coluna" }));
     await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "iam.member");
     await userEvent.type(screen.getByLabelText("Nome da coluna"), "email");
-    await userEvent.type(screen.getByLabelText("Tipo da coluna"), "varchar(255)");
+    await userEvent.selectOptions(screen.getByLabelText("Tipo da coluna"), "varchar");
     await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
     await screen.findByRole("heading", { name: /#7/ });
     const post = calls.find((c) => c.method === "POST" && c.path === "/requests")!;

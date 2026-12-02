@@ -288,6 +288,36 @@ def test_coluna_fora_do_estado_fica_no_automatico():
     assert "rollback" not in changeset_of([DEFAULT_OP], {})
 
 
+PK_OP = {"type": "add_primary_key", "table": "public.bi", "columns": ["idpessoa"], "name": "pk_bi"}
+
+
+def test_pk_em_coluna_que_aceita_nulo_volta_a_aceitar_nulo_no_rollback():
+    # Req. 42: o Postgres torna a coluna da PK NOT NULL; o automático (DROP CONSTRAINT) não voltava o nulo.
+    cs = changeset_of([PK_OP], {"public.bi.idpessoa": {"default": None, "nullable": True}})
+    assert cs["rollback"] == [
+        {"dropPrimaryKey": {"schemaName": "public", "tableName": "bi", "constraintName": "pk_bi"}},
+        {"dropNotNullConstraint": {"schemaName": "public", "tableName": "bi", "columnName": "idpessoa"}},
+    ]
+
+
+def test_pk_em_coluna_ja_not_null_fica_no_automatico():
+    assert "rollback" not in changeset_of([PK_OP], {"public.bi.idpessoa": {"default": None, "nullable": False}})
+    # tornada obrigatória antes, na própria requisição: o inverso do set_not_null já devolve o nulo
+    not_null = {"type": "set_not_null", "table": "public.bi", "column": "idpessoa"}
+    assert "rollback" not in changeset_of([not_null, PK_OP], {"public.bi.idpessoa": {"default": None, "nullable": True}})
+
+
+def test_pk_numa_coluna_criada_na_requisicao_usa_a_nulabilidade_dela():
+    ops = [{"type": "add_column", "table": "public.bi", "column": {"name": "code", "data_type": "text"}},
+           {**PK_OP, "columns": ["code"]}]
+    cs = changeset_of(ops, {})
+    assert cs["rollback"] == [
+        {"dropPrimaryKey": {"schemaName": "public", "tableName": "bi", "constraintName": "pk_bi"}},
+        {"dropNotNullConstraint": {"schemaName": "public", "tableName": "bi", "columnName": "code"}},
+        {"dropColumn": {"schemaName": "public", "tableName": "bi", "columnName": "code"}},
+    ]
+
+
 def test_rollback_explicito_desfaz_todas_as_operacoes_na_ordem_reversa():
     ops = [
         {"type": "create_table", "table": "iam.tag", "columns": [{"name": "id", "data_type": "bigint"}]},
@@ -317,6 +347,7 @@ def test_rollback_explicito_desfaz_todas_as_operacoes_na_ordem_reversa():
         {"addNotNullConstraint": {**t, "columnName": "code"}},
         {"dropNotNullConstraint": {**t, "columnName": "code"}},
         {"dropPrimaryKey": {**t, "constraintName": "pk_tag"}},
+        {"dropNotNullConstraint": {**t, "columnName": "id"}},  # id nasceu aceitando nulo; a PK o tornou NOT NULL
         {"dropUniqueConstraint": {**t, "constraintName": "uq_tag_code"}},
         {"dropForeignKeyConstraint": {"baseTableSchemaName": "iam", "baseTableName": "tag",
                                       "constraintName": "fk_tag_member"}},

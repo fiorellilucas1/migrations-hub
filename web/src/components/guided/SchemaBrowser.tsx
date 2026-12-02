@@ -1,0 +1,222 @@
+import { Fragment, useEffect, useState, type PointerEvent as RPointerEvent } from "react";
+import type { GuidedOp } from "../../types";
+import { newOp, type OpType } from "./catalog";
+import { ColumnEdit } from "./ColumnEdit";
+import { OpEditor } from "./OpEditor";
+import { key, tableOps, type Eff, type Mark, type Table } from "./schema";
+
+type Where = "schema" | "table" | "column" | "sequence" | "free";
+type Draft = { op: GuidedOp; where: Where; index?: number };  // index: operação da requisição sendo editada
+const COLUMN_OPS = ["rename_column", "set_not_null", "drop_not_null", "set_default"];
+const SCHEMA_OPS = ["create_table", "create_sequence"];
+const MAX_MATCHES = 50;
+const TABLES_MIN = 210;  // largura padrão (e mínima) da coluna de tabelas
+const TABLES_MAX = 560;
+const tag = (m: Mark) => (m === "new" ? <span className="mark-tag new">nova</span> : m === "changed" ? <span className="mark-tag changed">alterada</span> : null);
+
+/**
+ * Modo guiado pelo schema do escopo (layout AB1): schemas e tabelas em cascata à esquerda; a tabela escolhida
+ * aberta ao lado com as ações da tabela, as colunas e os índices. Clicar numa coluna abre, na própria linha,
+ * as operações dela. Tabela e coluna vêm preenchidas; o formulário pede só o resto.
+ */
+export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCancelEdit }: {
+  eff: Eff; count: number; onAdd: (ops: GuidedOp[]) => void;
+  editing?: { index: number; op: GuidedOp } | null;
+  onSave?: (index: number, op: GuidedOp) => void; onCancelEdit?: () => void;
+}) {
+  const [schema, setSchema] = useState<string>(eff.schemas[0] ?? "");
+  const [tableKey, setTableKey] = useState<string | null>(null);
+  const [column, setColumn] = useState<string | null>(null);
+  const [sequence, setSequence] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [tablesWidth, setTablesWidth] = useState(TABLES_MIN);
+  const clampWidth = (w: number) => Math.min(TABLES_MAX, Math.max(TABLES_MIN, Math.round(w)));
+
+  // Arrastar a borda da coluna de tabelas estica a coluna (nunca abaixo da largura padrão).
+  function startResize(e: RPointerEvent<HTMLDivElement>) {
+    const startX = e.clientX, startW = tablesWidth;
+    const move = (ev: PointerEvent) => setTablesWidth(clampWidth(startW + ev.clientX - startX));
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    e.preventDefault();
+  }
+
+  // Clicar numa operação da requisição (na lateral) a abre aqui, no lugar dela: a tabela e a coluna da
+  // operação ficam escolhidas, e o editor é o mesmo da criação.
+  useEffect(() => {
+    if (!editing) { setDraft((d) => (d?.index !== undefined ? null : d)); return; }
+    const o = editing.op as any;
+    let where: Where = "free";
+    setQ(""); setSequence(null); setColumn(null); setTableKey(null);
+    if (SCHEMA_OPS.includes(o.type)) {
+      const prefix = String(o.table ?? o.sequence ?? "").split(".")[0];
+      if (eff.schemas.includes(prefix)) { setSchema(prefix); where = "schema"; }
+    } else if (o.type === "rename_sequence") {
+      setSequence(o.sequence); setSchema(String(o.sequence).split(".")[0]); where = "sequence";
+    } else {
+      const t = eff.tables.find((x) => key(x) === o.table || (!String(o.table).includes(".") && key(x) === `public.${o.table}`));
+      if (t) {
+        setTableKey(key(t)); setSchema(t.schema);
+        if (COLUMN_OPS.includes(o.type) && t.columns.some((c) => c.name === o.column)) { setColumn(o.column); where = "column"; }
+        else where = "table";
+      }
+    }
+    setDraft({ op: editing.op, where, index: editing.index });
+  }, [editing?.index]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const table = eff.tables.find((t) => key(t) === tableKey) ?? null;
+  const query = q.trim().toLowerCase();
+  const tables = query
+    ? eff.tables.filter((t) => key(t).toLowerCase().includes(query) || t.columns.some((c) => `${key(t)}.${c.name}`.toLowerCase().includes(query))).slice(0, MAX_MATCHES)
+    : eff.tables.filter((t) => t.schema === schema);
+  const sequences = query ? [] : eff.sequences.filter((s) => s.schema === schema);
+  const n = draft?.index ?? count; // índice (0-based) da operação editada ou da nova
+  const options = {
+    columns: table?.columns.map((c) => c.name) ?? [],
+    tables: eff.tables.map(key),
+    columnsOf: (t: string) => eff.tables.find((x) => key(x) === t)?.columns.map((c) => c.name) ?? [],
+    ...(draft?.where === "column" ? { columnType: table?.columns.find((c) => c.name === column)?.type ?? null } : {}),
+  };
+
+  // Fechar o editor de uma operação da requisição avisa a lateral (que tira o destaque dela).
+  function clearDraft() { if (draft?.index !== undefined) onCancelEdit?.(); setDraft(null); }
+  function pickTable(t: Table) { setTableKey(key(t)); setSchema(t.schema); setColumn(null); setSequence(null); clearDraft(); }
+  function start(type: OpType, where: Where, fill: Record<string, unknown>) {
+    if (draft?.index !== undefined) onCancelEdit?.();
+    setDraft({ op: { ...newOp(type), ...fill } as GuidedOp, where });
+  }
+  function add(op: GuidedOp) {
+    if (draft?.index !== undefined) onSave?.(draft.index, op); else onAdd([op]);
+    setDraft(null);
+  }
+
+  const draftEditor = (hide: string[]) => draft && (
+    <div className="draft panel" aria-label={draft.index !== undefined ? `Editar operação ${draft.index + 1}` : "Nova operação"}>
+      {draft.index !== undefined && <span className="eyebrow">Editando a operação {draft.index + 1}</span>}
+      <OpEditor op={draft.op} index={n} hide={hide} options={options} onChange={(op) => setDraft({ ...draft, op })}
+        schemaLock={draft.where === "schema" ? schema : undefined} />
+      <div className="row">
+        <button type="button" className="primary" onClick={() => add(draft.op)}>
+          {draft.index !== undefined ? "Salvar alteração" : "Adicionar à requisição"}
+        </button>
+        <button type="button" onClick={clearDraft}>Cancelar</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <section className="panel schema-browser" aria-label="Schema do escopo"
+      style={{ gridTemplateColumns: `160px ${tablesWidth}px 6px minmax(0, 1fr)` }}>
+      <div className="sb-col" aria-label="Schemas">
+        <input aria-label="Buscar no schema" placeholder="Buscar tabela ou coluna" value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="eyebrow">Schemas</span>
+        {eff.schemas.map((s) => (
+          <button key={s} type="button" className={`sb-item mono ${!query && s === schema ? "on" : ""}`} aria-pressed={!query && s === schema}
+            onClick={() => { setQ(""); setSchema(s); setTableKey(null); setSequence(null); clearDraft(); }}>{s} ›</button>
+        ))}
+      </div>
+
+      <div className="sb-col" aria-label="Tabelas">
+        <span className="eyebrow">{query ? `Encontradas · ${tables.length}` : `Tabelas em ${schema} · ${tables.length}`}</span>
+        {tables.map((t) => (
+          <button key={key(t)} type="button" className={`sb-item mono mark-${t.mark} ${key(t) === tableKey ? "on" : ""}`}
+            aria-pressed={key(t) === tableKey} title={key(t)} onClick={() => pickTable(t)}>{query ? key(t) : t.name}</button>
+        ))}
+        {!tables.length && <span className="muted small">Nenhuma tabela.</span>}
+        {!query && (
+          <>
+            <button type="button" className="sb-new" onClick={() => { setTableKey(null); setSequence(null); start("create_table", "schema", { table: `${schema}.` }); }}>+ Criar tabela</button>
+            {sequences.length > 0 && <span className="eyebrow" style={{ marginTop: 8 }}>Sequências</span>}
+            {sequences.map((s) => (
+              <button key={s.name} type="button" className={`sb-item mono mark-${s.mark} ${sequence === `${s.schema}.${s.name}` ? "on" : ""}`}
+                onClick={() => { setTableKey(null); setSequence(`${s.schema}.${s.name}`); clearDraft(); }}>{s.name}</button>
+            ))}
+            <button type="button" className="sb-new" onClick={() => { setTableKey(null); setSequence(null); start("create_sequence", "schema", { sequence: `${schema}.` }); }}>+ Criar sequência</button>
+          </>
+        )}
+      </div>
+
+      <div className="sb-resize" role="separator" aria-orientation="vertical" aria-label="Largura da coluna de tabelas"
+        aria-valuenow={tablesWidth} aria-valuemin={TABLES_MIN} aria-valuemax={TABLES_MAX} tabIndex={0}
+        onPointerDown={startResize} onDoubleClick={() => setTablesWidth(TABLES_MIN)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight") setTablesWidth((w) => clampWidth(w + 20));
+          else if (e.key === "ArrowLeft") setTablesWidth((w) => clampWidth(w - 20));
+          else return;
+          e.preventDefault();
+        }} />
+
+      <div className="sb-detail" aria-label="Detalhe">
+        {sequence && (
+          <>
+            <h2 className="mono">{sequence}</h2>
+            <div className="row"><button type="button" onClick={() => start("rename_sequence", "sequence", { sequence })}>Renomear sequência</button></div>
+            {draft?.where === "sequence" && draftEditor(["sequence"])}
+          </>
+        )}
+        {!table && !sequence && (draft?.where === "schema" || draft?.where === "free" ? draftEditor([]) : <p className="muted">Escolha uma tabela para ver as colunas e as operações.</p>)}
+        {table && (
+          <>
+            <div className="row" style={{ alignItems: "baseline" }}>
+              <h2 className="mono" style={{ margin: 0 }}>{key(table)}</h2>{tag(table.mark)}
+              <span className="muted small">{table.columns.length} colunas</span>
+            </div>
+            <div className="row sb-actions" aria-label="Operações da tabela">
+              {tableOps(table).map((a) => (
+                <button key={a.type} type="button" disabled={!!a.off} title={a.off}
+                  onClick={() => { setColumn(null); start(a.type, "table", { table: key(table) }); }}>
+                  {a.label}{a.off ? ` · ${a.off}` : ""}
+                </button>
+              ))}
+            </div>
+            {draft?.where === "table" && draftEditor(["table"])}
+            <table className="sb-table">
+              <thead><tr><th>Coluna</th><th>Tipo</th><th>Nulo</th><th>Default</th></tr></thead>
+              <tbody>
+                {table.columns.map((c) => {
+                  const open = column === c.name;
+                  return (
+                    <Fragment key={c.name}>
+                      <tr className={`sb-row mark-${c.mark} ${open ? "on" : ""}`} onClick={() => { setColumn(open ? null : c.name); clearDraft(); }}>
+                        <td><button type="button" className="linklike mono" aria-expanded={open}>{open ? "▾" : "▸"} {c.name}</button> {tag(c.mark)}</td>
+                        <td className="mono">{c.type ?? "?"}</td>
+                        <td>{c.primary_key ? "não · PK" : c.nullable ? "sim" : "não"}</td>
+                        <td className="mono">{c.identity ? "identity" : c.default ?? "—"}</td>
+                      </tr>
+                      {open && (
+                        <tr className="sb-col-ops"><td colSpan={4}>
+                          {draft?.where !== "column" && (
+                            <ColumnEdit key={`${key(table)}.${c.name}`} table={key(table)} col={c}
+                              onApply={(ops) => { onAdd(ops); setColumn(null); }} onCancel={() => setColumn(null)} />
+                          )}
+                          {draft?.where === "column" && draftEditor(["table", "column"])}
+                        </td></tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+            {(table.indexes.length > 0 || table.foreign_keys.length > 0) && (
+              <div className="stack small" aria-label="Índices e restrições">
+                <span className="eyebrow">Índices e restrições</span>
+                {table.indexes.map((i) => (
+                  <span key={i.name} className={`mono mark-${i.mark}`}>
+                    {i.primary ? "PK" : i.unique ? "único" : "índice"} {i.name} ({i.columns.join(", ")}) {tag(i.mark)}
+                  </span>
+                ))}
+                {table.foreign_keys.map((f) => (
+                  <span key={f.name} className={`mono mark-${f.mark}`}>
+                    FK {f.name} ({f.columns.join(", ")}) → {f.references_table} ({f.references_columns.join(", ")}) {tag(f.mark)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

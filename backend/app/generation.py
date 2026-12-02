@@ -148,16 +148,23 @@ def _default(value: Any, where: str, errors: list[str]) -> str:
     return default
 
 
-# Operações cujo rollback depende do estado anterior da coluna.
-FACT_OPS = {"set_default", "set_not_null", "drop_not_null"}
+# Operações cujo rollback depende do estado anterior da coluna. add_primary_key: o Postgres torna as colunas da
+# PK NOT NULL sozinho, e o rollback automático (DROP CONSTRAINT) não volta a nulabilidade.
+FACT_OPS = {"set_default", "set_not_null", "drop_not_null", "add_primary_key"}
 FACTS_MISSING = ("estado do schema do escopo ainda não foi lido pelo runner (precisa dele para {ops}); "
                  "tente de novo em instantes")
 
 
 def fact_keys(operations: list[dict[str, Any]]) -> list[str]:
     """As colunas (schema.tabela.coluna) que a geração precisa conhecer."""
-    return sorted({f"{op.get('table', '')}.{op.get('column', '')}" for op in operations
-                   if op.get("type") in FACT_OPS})
+    keys = set()
+    for op in operations:
+        if op.get("type") == "add_primary_key":
+            cols = op.get("columns") if isinstance(op.get("columns"), list) else []
+            keys |= {f"{op.get('table', '')}.{str(c).strip()}" for c in cols if str(c).strip()}
+        elif op.get("type") in FACT_OPS:
+            keys.add(f"{op.get('table', '')}.{op.get('column', '')}")
+    return sorted(keys)
 
 
 def _check_fact(op: dict[str, Any], fact: dict[str, Any] | None, where: str, errors: list[str]) -> None:
@@ -282,6 +289,10 @@ def _guided_changes(operations: list[dict[str, Any]], facts: dict[str, Any] | No
     Sem necessidade, o rollback é None e vale o automático do Liquibase."""
     changes: list[dict[str, Any]] = []
     previous: list[str | None] = []  # default anterior de cada change (só addDefaultValue usa)
+    implied: list[list[str]] = []    # colunas que a PK tornou NOT NULL (só addPrimaryKey usa)
+    # Nulabilidade de cada coluna ("schema.tabela.coluna") no ponto atual da requisição: começa nos fatos e
+    # segue as operações. Coluna desconhecida (fora dos fatos e não criada aqui) fica de fora.
+    nullable: dict[str, bool] = {k: v["nullable"] for k, v in (facts or {}).items() if "nullable" in v}
     seen_columns: set[tuple[str, str]] = set()
     needed = [op["type"] for op in operations if op.get("type") in FACT_OPS]
     if needed and facts is None:
@@ -298,10 +309,28 @@ def _guided_changes(operations: list[dict[str, Any]], facts: dict[str, Any] | No
         prev = fact["default"] if fact and op.get("type") == "set_default" else None
         if prev is not None:
             explicit = True
+        made_not_null: list[str] = []
+        t, tbl_name = op.get("type"), op.get("table", "")
+        if t == "add_primary_key" and isinstance(op.get("columns"), list):
+            cols = [str(c).strip() for c in op["columns"] if str(c).strip()]
+            made_not_null = [c for c in cols if nullable.get(f"{tbl_name}.{c}") is True]
+            if made_not_null:
+                explicit = True
+            for c in cols:
+                nullable[f"{tbl_name}.{c}"] = False
+        elif t in ("set_not_null", "drop_not_null"):
+            nullable[f"{tbl_name}.{op.get('column', '')}"] = t == "drop_not_null"
+        elif t == "add_column":
+            col = op.get("column") or {}
+            nullable[f"{tbl_name}.{col.get('name', '')}"] = bool(col.get("nullable", True))
+        elif t == "create_table":
+            for c in op.get("columns") or []:
+                nullable[f"{tbl_name}.{c.get('name', '')}"] = bool(c.get("nullable", True)) and not c.get("primary_key")
         before = len(changes)
         if op.get("type") in SEQUENCE_OPS:
             changes.append(_sequence_change(op, where, errors))
             previous.append(None)
+            implied.append([])
             continue
         table = _table(op.get("table", ""), where, errors)
         schema_name, table_name = table if table else ("", "")
@@ -334,9 +363,17 @@ def _guided_changes(operations: list[dict[str, Any]], facts: dict[str, Any] | No
             else:
                 changes.append(other)
         previous.extend([prev] * (len(changes) - before))
+        implied.extend([made_not_null] * (len(changes) - before))
     if not explicit or errors:
         return changes, None
-    return changes, [_inverse(c, p) for c, p in reversed(list(zip(changes, previous)))]
+    rollback: list[dict[str, Any]] = []
+    for c, p, imp in reversed(list(zip(changes, previous, implied))):
+        rollback.append(_inverse(c, p))
+        if imp:  # depois do DROP CONSTRAINT, as colunas voltam a aceitar nulo, como antes da PK
+            tbl = next(iter(c.values()))
+            rollback.extend({"dropNotNullConstraint": {"schemaName": tbl["schemaName"], "tableName": tbl["tableName"],
+                                                       "columnName": col}} for col in imp)
+    return changes, rollback
 
 
 def generate(*, request_id: int, title: str, mode: str, scope: str, input: dict[str, Any],

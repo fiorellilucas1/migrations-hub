@@ -48,8 +48,14 @@ Algumas operações do modo guiado precisam saber como a coluna está antes da m
 
 - `set_default`: o rollback automático do `addDefaultValue` é sempre `dropDefaultValue`. Se a coluna já tinha default, o desfazer a deixaria sem default.
 - `set_not_null` / `drop_not_null`: se a coluna já está no estado pedido, a operação não muda nada e o rollback inverteria um estado que a migration não criou.
+- `add_primary_key`: o Postgres torna NOT NULL as colunas da PK, e o rollback automático (`dropPrimaryKey`) não devolve a nulabilidade. Se alguma coluna aceitava nulo no ponto da requisição (pelos fatos, ou por uma operação anterior que a criou ou mudou), o rollback explícito ganha um `dropNotNullConstraint` dela logo depois do `dropPrimaryKey`.
 
-Com a fila de checks vazia, o runner monta, para cada escopo (`whitelabel` e os de requisições), um banco `state_*` com a baseline + a `main`, lê `information_schema.columns` e grava em `hub.scope_schema` (`{"schema.tabela.coluna": {"default", "nullable"}}`, com a versão da `main`). Refaz quando a `main` muda; se falhar, tenta de novo em 60 s.
+Com a fila de checks vazia, o runner monta, para cada escopo (`whitelabel` e os de requisições), um banco `state_*` com a baseline + a `main`, lê o `pg_catalog` e grava em `hub.scope_schema`, com a versão da `main`:
+
+- `columns`: `{"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}}`;
+- `objects`: `{indexes, foreign_keys, sequences}`.
+
+Refaz quando a `main` muda; se falhar, tenta de novo em 60 s. O mesmo estado alimenta o modo guiado do front (`GET /scopes/{escopo}/schema`), que navega por schemas, tabelas e colunas e aplica por cima as operações da própria requisição.
 
 Na criação e na correção, a API pega desse estado só as colunas que as operações citam e guarda em `requests.schema_facts` (com `schema_version`). A geração continua pura: recebe os fatos. O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo da criação.
 

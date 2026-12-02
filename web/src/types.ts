@@ -33,6 +33,8 @@ export type VersionMatrix = S["VersionMatrix"];
 export type MatrixTarget = VersionMatrix["targets"][number];
 export type MatrixState = MatrixTarget["cells"][number]["state"];
 export type GitTree = S["GitTree"];
+export type ScopeSchema = S["ScopeSchema"];
+export type ScopeItem = S["ScopeList"]["items"][number];
 export type GitBranch = GitTree["branches"][number];
 export type GitCommit = GitBranch["commits"][number];
 

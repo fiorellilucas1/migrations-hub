@@ -291,6 +291,19 @@ A árvore do Git (é o que a tela Versões mostra), lida do banco do hub (cada c
 
 As branches são desenhadas uma depois da outra, sem cruzar: uma branch que saiu antes de um merge e foi mergeada depois aparece inteira acima dele. Sem paginação no protótipo.
 
+## `GET /scopes`
+
+Os escopos: `whitelabel`, um `client:<nome>` por cliente com banco ativo e os escopos já usados em requisições. Cada item tem `scope` e `schema_ready` (o runner já leu o schema do escopo).
+
+## `GET /scopes/{escopo}/schema`
+
+O schema do escopo na versão atual da `main` (baseline + `main`), lido pelo runner em `hub.scope_schema`. O modo guiado do front navega por aqui.
+
+- `scope`, `main_version`, `baseline`, `taken_at`;
+- `schemas`: em ordem alfabética, cada um com `tables` e `sequences`. Cada tabela tem `columns` (na ordem da tabela, com `type`, `nullable`, `default`, `primary_key`, `identity`), `indexes` (`name`, `columns`, `unique`, `primary`) e `foreign_keys` (`name`, `columns`, `references_table`, `references_columns`).
+
+404 enquanto o runner ainda não leu o escopo (ele lê com a fila de checks vazia). Escopo fora do formato (`whitelabel` ou `client:<nome>`): 400.
+
 ## `GET /target-databases/{id}/applied-migrations`
 
 As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`). Cada uma traz `request_id` e `title`, `reverted_by` (a versão que a reverteu, já mergeada) e `revert_request_id` (a requisição de reversão aberta ou mergeada).

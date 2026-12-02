@@ -361,6 +361,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Escopos disponíveis
+         * @description `whitelabel`, um `client:<nome>` por cliente com banco ativo e os escopos já usados em requisições.
+         *     `schema_ready` diz se o runner já leu o schema do escopo.
+         *
+         */
+        get: operations["listScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scopes/{scope}/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Schema do escopo (baseline + main)
+         * @description Schemas, tabelas (colunas, índices e chaves estrangeiras) e sequências do escopo na versão atual da `main`,
+         *     lidos pelo runner. O modo guiado navega por aqui. 404 enquanto o runner ainda não leu o escopo.
+         *
+         */
+        get: operations["getScopeSchema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/versions/{version_number}/revert": {
         parameters: {
             query?: never;
@@ -944,6 +988,48 @@ export interface components {
             current_version: number | null;
             /** @description Versões mergeadas que se aplicam ao banco (whitelabel + as do cliente) e ainda não foram aplicadas. */
             pending_count: number;
+        };
+        ScopeList: {
+            items: {
+                scope: components["schemas"]["Scope"];
+                schema_ready: boolean;
+            }[];
+        };
+        ScopeSchema: {
+            scope: components["schemas"]["Scope"];
+            /** @description Versão da main aplicada sobre a baseline. */
+            main_version: number;
+            baseline: string;
+            /** Format: date-time */
+            taken_at: string;
+            schemas: {
+                name: string;
+                sequences: string[];
+                tables: components["schemas"]["SchemaTable"][];
+            }[];
+        };
+        SchemaTable: {
+            name: string;
+            columns: {
+                name: string;
+                type: string | null;
+                nullable: boolean;
+                default: string | null;
+                primary_key: boolean;
+                identity: boolean;
+            }[];
+            indexes: {
+                name: string;
+                columns: string[];
+                unique: boolean;
+                primary: boolean;
+            }[];
+            foreign_keys: {
+                name: string;
+                columns: string[];
+                references_table: string;
+                references_columns: string[];
+            }[];
         };
         GitTree: {
             /** @description Maior versão mergeada. Nulo se nada foi mergeado. */
@@ -1672,6 +1758,54 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listScopes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Os escopos, `whitelabel` primeiro. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getScopeSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: components["schemas"]["Scope"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O schema do escopo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeSchema"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     revertVersion: {

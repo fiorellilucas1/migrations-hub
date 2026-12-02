@@ -26,6 +26,7 @@ from typing import Any
 
 import psycopg
 from psycopg import Connection, sql
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from ..generation import scope_label
@@ -310,19 +311,80 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
 
 # --- estado do schema por escopo -------------------------------------------
 
-COLUMNS_QUERY = """
-    SELECT table_schema || '.' || table_name || '.' || column_name AS key, column_default, is_nullable = 'YES'
-    FROM information_schema.columns
-    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
-      AND table_name NOT IN ('databasechangelog', 'databasechangeloglock')
+_USER_TABLES = """
+    n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%%'
+    AND c.relname NOT IN ('databasechangelog', 'databasechangeloglock')
+"""
+
+COLUMNS_QUERY = f"""
+    SELECT n.nspname || '.' || c.relname || '.' || a.attname AS key,
+           format_type(a.atttypid, a.atttypmod) AS type,
+           pg_get_expr(d.adbin, d.adrelid) AS "default",
+           NOT a.attnotnull AS nullable,
+           a.attidentity <> '' AS identity,
+           EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary
+                   AND a.attnum = ANY (i.indkey)) AS pk,
+           a.attnum AS pos
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND {_USER_TABLES}
+"""
+
+INDEXES_QUERY = f"""
+    SELECT n.nspname AS schema, c.relname AS "table", ic.relname AS name, i.indisunique AS unique,
+           i.indisprimary AS primary,
+           ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, true)
+                 FROM generate_series(1, i.indnkeyatts) k) AS columns
+    FROM pg_index i
+    JOIN pg_class ic ON ic.oid = i.indexrelid
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE {_USER_TABLES}
+    ORDER BY 1, 2, 3
+"""
+
+FOREIGN_KEYS_QUERY = f"""
+    SELECT n.nspname AS schema, c.relname AS "table", con.conname AS name,
+           ARRAY(SELECT a.attname FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
+                 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum ORDER BY k.ord) AS columns,
+           rn.nspname || '.' || rc.relname AS references_table,
+           ARRAY(SELECT a.attname FROM unnest(con.confkey) WITH ORDINALITY k(attnum, ord)
+                 JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum ORDER BY k.ord)
+             AS references_columns
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_class rc ON rc.oid = con.confrelid
+    JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+    WHERE con.contype = 'f' AND {_USER_TABLES}
+    ORDER BY 1, 2, 3
+"""
+
+SEQUENCES_QUERY = f"""
+    SELECT n.nspname || '.' || c.relname AS name
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'S' AND {_USER_TABLES}
+    ORDER BY 1
 """
 
 
-def read_columns(cfg: RunnerConfig, database: str) -> dict[str, dict[str, Any]]:
+def read_schema(cfg: RunnerConfig, database: str) -> tuple[dict[str, dict[str, Any]], dict[str, list]]:
+    """(colunas, objetos) do banco montado.
+
+    colunas: {"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}} (a geração usa default e
+    nullable). objetos: {"indexes": [...], "foreign_keys": [...], "sequences": [...]}.
+    """
     with psycopg.connect(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user,
-                         password=cfg.check_password, dbname=database) as conn:
-        return {key: {"default": default, "nullable": nullable}
-                for key, default, nullable in conn.execute(COLUMNS_QUERY).fetchall()}
+                         password=cfg.check_password, dbname=database, row_factory=dict_row) as conn:
+        columns = {r.pop("key"): r for r in conn.execute(COLUMNS_QUERY).fetchall()}
+        objects = {
+            "indexes": conn.execute(INDEXES_QUERY).fetchall(),
+            "foreign_keys": conn.execute(FOREIGN_KEYS_QUERY).fetchall(),
+            "sequences": [r["name"] for r in conn.execute(SEQUENCES_QUERY).fetchall()],
+        }
+    return columns, objects
 
 
 def stale_scopes(hub: Connection) -> tuple[list[str], int]:
@@ -365,13 +427,14 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
             r = lb.run(database, workdir, master_main, ["update"], label_filter=_labels(scope))
             if not r.ok:
                 raise InfraError(f"a main não aplicou: {_last_error(r.output)}")
-            columns = read_columns(cfg, database)
+            columns, objects = read_schema(cfg, database)
         hub.execute(
-            """INSERT INTO scope_schema (scope, main_version, baseline, columns, taken_at)
-               VALUES (%s, %s, %s, %s, now())
+            """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
+               VALUES (%s, %s, %s, %s, %s, now())
                ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version,
-                 baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, taken_at = now()""",
-            (scope, current, baseline_name, Jsonb(columns)))
+                 baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, objects = EXCLUDED.objects,
+                 taken_at = now()""",
+            (scope, current, baseline_name, Jsonb(columns), Jsonb(objects)))
         log.info("estado do escopo %s lido (main v%s, %s colunas)", scope, current, len(columns))
     except (InfraError, GitError, psycopg.Error, RuntimeError, OSError) as e:
         log.warning("não consegui ler o estado do escopo %s: %s: %s", scope, type(e).__name__, e)

@@ -38,6 +38,8 @@ tags:
     description: Versões e estado dos bancos de destino.
   - name: deployments
     description: Aplicar e desfazer versões, banco a banco.
+  - name: scopes
+    description: Escopos e o schema de cada um (baseline + main), para o modo guiado.
   - name: webhooks
     description: Eventos recebidos do GitHub.
 
@@ -507,6 +509,47 @@ paths:
               schema: { $ref: "#/components/schemas/GitTree" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /scopes:
+    get:
+      tags: [scopes]
+      operationId: listScopes
+      summary: Escopos disponíveis
+      description: |
+        `whitelabel`, um `client:<nome>` por cliente com banco ativo e os escopos já usados em requisições.
+        `schema_ready` diz se o runner já leu o schema do escopo.
+      responses:
+        "200":
+          description: Os escopos, `whitelabel` primeiro.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScopeList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /scopes/{scope}/schema:
+    get:
+      tags: [scopes]
+      operationId: getScopeSchema
+      summary: Schema do escopo (baseline + main)
+      description: |
+        Schemas, tabelas (colunas, índices e chaves estrangeiras) e sequências do escopo na versão atual da `main`,
+        lidos pelo runner. O modo guiado navega por aqui. 404 enquanto o runner ainda não leu o escopo.
+      parameters:
+        - name: scope
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Scope" }
+      responses:
+        "200":
+          description: O schema do escopo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScopeSchema" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /versions/{version_number}/revert:
     post:
@@ -1420,6 +1463,77 @@ components:
         pending_count:
           type: integer
           description: Versões mergeadas que se aplicam ao banco (whitelabel + as do cliente) e ainda não foram aplicadas.
+
+    ScopeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [scope, schema_ready]
+            properties:
+              scope: { $ref: "#/components/schemas/Scope" }
+              schema_ready: { type: boolean }
+
+    ScopeSchema:
+      type: object
+      required: [scope, main_version, baseline, taken_at, schemas]
+      properties:
+        scope: { $ref: "#/components/schemas/Scope" }
+        main_version: { type: integer, description: Versão da main aplicada sobre a baseline. }
+        baseline: { type: string, examples: [whitelabel.dump] }
+        taken_at: { type: string, format: date-time }
+        schemas:
+          type: array
+          items:
+            type: object
+            required: [name, tables, sequences]
+            properties:
+              name: { type: string }
+              sequences: { type: array, items: { type: string } }
+              tables:
+                type: array
+                items: { $ref: "#/components/schemas/SchemaTable" }
+
+    SchemaTable:
+      type: object
+      required: [name, columns, indexes, foreign_keys]
+      properties:
+        name: { type: string }
+        columns:
+          type: array
+          items:
+            type: object
+            required: [name, type, nullable, default, primary_key, identity]
+            properties:
+              name: { type: string }
+              type: { type: [string, "null"], examples: ["character varying(255)"] }
+              nullable: { type: boolean }
+              default: { type: [string, "null"] }
+              primary_key: { type: boolean }
+              identity: { type: boolean }
+        indexes:
+          type: array
+          items:
+            type: object
+            required: [name, columns, unique, primary]
+            properties:
+              name: { type: string }
+              columns: { type: array, items: { type: string } }
+              unique: { type: boolean }
+              primary: { type: boolean }
+        foreign_keys:
+          type: array
+          items:
+            type: object
+            required: [name, columns, references_table, references_columns]
+            properties:
+              name: { type: string }
+              columns: { type: array, items: { type: string } }
+              references_table: { type: string, examples: [iam.member] }
+              references_columns: { type: array, items: { type: string } }
 
     GitTree:
       type: object

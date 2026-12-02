@@ -314,6 +314,17 @@ def test_operacoes_com_rollback_automatico_aplicam_desfazem_e_reaplicam(hub, pro
     assert req["status"] == "awaiting_dba"
 
 
+def test_pk_em_coluna_que_aceita_nulo_desfaz(hub, provider, cfg):
+    # Req. 42: a PK torna a coluna NOT NULL; o desfazer precisa devolver o nulo, senão o diff reprova.
+    ops = {"operations": [
+        {"type": "create_table", "table": "iam.pk_nula", "columns": [{"name": "codigo", "data_type": "text"}]},
+        {"type": "add_primary_key", "table": "iam.pk_nula", "columns": ["codigo"], "name": "pk_pk_nula"}]}
+    req, run, _ = checked(hub, provider, cfg, mode="guided", inp=ops, title="PK em coluna nula")
+    assert run["status"] == "succeeded", run["result"]
+    assert steps(run)["desfazer"] == "passed" and steps(run)["reaplicar"] == "passed"
+    assert "drop not null" in run["result"]["rollback_sql"].lower()
+
+
 def test_rollback_com_funcao_dollar_quote_desfaz(hub, provider, cfg):
     # Como na reversão de uma versão que criou uma função: o corpo entre $$ (com ";" dentro) fica no rollback.
     # No SQL formatado do Liquibase, as linhas --rollback eram cortadas em ";" e o desfazer falhava.
@@ -332,7 +343,14 @@ def test_estado_do_escopo_e_lido_e_refeito_quando_a_main_muda(hub, provider, cfg
     while refresh_scope_schema(cfg, hub, provider):
         pass
     row = hub.execute("SELECT * FROM scope_schema WHERE scope = 'whitelabel'").fetchone()
-    assert row["columns"]["iam.member.created_at"] == {"default": "now()", "nullable": False}
+    created = row["columns"]["iam.member.created_at"]
+    assert (created["default"], created["nullable"], created["type"]) == ("now()", False, "timestamp with time zone")
+    member_id = row["columns"]["iam.member.id"]
+    assert member_id["pk"] and not member_id["nullable"]
+    idx = {(i["schema"], i["table"], i["name"]): i for i in row["objects"]["indexes"]}
+    assert any(i["primary"] and i["columns"] == ["id"] for (s, t, _), i in idx.items() if (s, t) == ("iam", "member"))
+    [fk] = [f for f in row["objects"]["foreign_keys"] if f["table"] == "member_login"]
+    assert (fk["columns"], fk["references_table"], fk["references_columns"]) == (["member_id"], "iam.member", ["id"])
     assert not refresh_scope_schema(cfg, hub, provider)  # em dia: nada a refazer
     hub.execute("UPDATE scope_schema SET main_version = main_version - 1 WHERE scope = 'whitelabel'")
     assert refresh_scope_schema(cfg, hub, provider)

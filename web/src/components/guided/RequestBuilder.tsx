@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../../api";
 import { CodeEditor } from "../CodeEditor";
-import type { ColumnDef, GuidedOp, RequestCreate, RequestPreview, SqlInput } from "../../types";
-import { CATEGORIES, cleanOp, newColumn, newOp, OPS, opDef, type Field, type OpType } from "./catalog";
+import type { GuidedOp, RequestCreate, RequestPreview, ScopeItem, ScopeSchema, SqlInput } from "../../types";
+import { CATEGORIES, cleanOp, newOp, OPS, opDef, type OpType } from "./catalog";
+import { OpEditor } from "./OpEditor";
+import { SchemaBrowser } from "./SchemaBrowser";
+import { effective } from "./schema";
 
 export type FormValue = { title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput };
 export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided", input: { operations: [] } };
 
 const PREVIEW_DELAY_MS = 400;
+const SCOPE_RE = /^(whitelabel|client:[a-z0-9_-]+)$/;
 
 function toBody(v: FormValue): RequestCreate {
   const input = v.mode === "sql" ? v.input as SqlInput : { operations: (v.input as { operations: GuidedOp[] }).operations.map(cleanOp) };
@@ -32,6 +36,8 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<RequestPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [scopes, setScopes] = useState<ScopeItem[] | null>(null);
+  const [schema, setSchema] = useState<{ scope: string; data: ScopeSchema | null; error: string | null } | null>(null);
 
   const guided = v.mode === "guided" ? (v.input as { operations: GuidedOp[] }).operations : null;
   const sql = v.mode === "sql" ? (v.input as SqlInput) : null;
@@ -49,6 +55,21 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(t);
   }, [bodyKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Escopos para o select (sem a lista, o escopo vira campo de texto) e o schema do escopo para navegar.
+  useEffect(() => { api.listScopes().then((r) => setScopes(r.items)).catch(() => setScopes(null)); }, []);
+  const guidedMode = v.mode === "guided";
+  useEffect(() => {
+    if (!guidedMode || !SCOPE_RE.test(v.scope)) return;
+    let alive = true;
+    api.scopeSchema(v.scope)
+      .then((data) => alive && setSchema({ scope: v.scope, data, error: null }))
+      .catch((e) => alive && setSchema({ scope: v.scope, data: null, error: (e as Error).message }));
+    return () => { alive = false; };
+  }, [v.scope, guidedMode]);
+  const ready = guided && schema?.scope === v.scope && schema.data ? schema.data : null;
+  // A operação em edição fica fora do schema mostrado: o editor parte do estado de antes dela.
+  const eff = useMemo(() => (ready && guided ? effective(ready, guided.filter((_, i) => i !== active)) : null), [ready, guided, active]);
 
   function add(type: OpType) {
     if (!guided) return;
@@ -86,9 +107,41 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   const q = search.trim().toLowerCase();
   const matches = q ? OPS.filter((o) => o.label.toLowerCase().includes(q) || o.category.toLowerCase().includes(q) || o.type.includes(q)) : [];
 
+  const opList = guided && (
+    <>
+      {guided.map((op, i) => {
+        const def = opDef(op.type)!;
+        const open = active === i;
+        return (
+          <div key={i} className={`panel op-card ${open ? "open" : ""}`}>
+            <div className="op-row">
+              <span className="mono muted">{i + 1}</span>
+              <button type="button" className="linklike op-summary" aria-expanded={open} onClick={() => setActive(open ? null : i)}>
+                {def.summary(op)}
+              </button>
+              <span className="row" style={{ gap: 4, marginLeft: "auto" }}>
+                <button type="button" aria-label={`Subir operação ${i + 1}`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                <button type="button" aria-label={`Descer operação ${i + 1}`} disabled={i === guided.length - 1} onClick={() => move(i, 1)}>↓</button>
+                <button type="button" aria-label={`Remover operação ${i + 1}`} onClick={() => remove(i)}>✕</button>
+              </span>
+            </div>
+            {open && !eff && <OpEditor op={op} index={i} onChange={(o) => setOps(guided.map((x, k) => (k === i ? o : x)))} />}
+          </div>
+        );
+      })}
+    </>
+  );
+
+  const modeSwitch = !editing && (
+    <div className="segmented" role="radiogroup" aria-label="Modo">
+      <label className={guided ? "on" : ""}><input type="radio" name="mode" checked={!!guided} onChange={() => switchMode("guided")} /> Guiado</label>
+      <label className={sql ? "on" : ""}><input type="radio" name="mode" checked={!!sql} onChange={() => switchMode("sql")} /> SQL</label>
+    </div>
+  );
+
   return (
-    <form className={`builder ${sql ? "sql" : ""}`} onSubmit={submit}>
-      {guided && (
+    <form className={`builder ${sql ? "sql" : ""} ${eff ? "schema" : ""}`} onSubmit={submit}>
+      {guided && !eff && (
         <aside className="panel palette" aria-label="Operações disponíveis">
           <label className="eyebrow">Adicionar operação
             <input aria-label="Buscar operação" value={search} placeholder="Buscar: índice, renomear…" onChange={(e) => setSearch(e.target.value)} />
@@ -113,36 +166,20 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
       )}
 
       <section className="stack" style={{ gap: 10 }} aria-label="Conteúdo da requisição">
-        {!editing && (
-          <div className="segmented" role="radiogroup" aria-label="Modo">
-            <label className={guided ? "on" : ""}><input type="radio" name="mode" checked={!!guided} onChange={() => switchMode("guided")} /> Guiado</label>
-            <label className={sql ? "on" : ""}><input type="radio" name="mode" checked={!!sql} onChange={() => switchMode("sql")} /> SQL</label>
-          </div>
+        {modeSwitch}
+        {guided && eff && (
+          <SchemaBrowser key={v.scope} eff={eff} count={guided.length} onAdd={(ops) => { setOps([...guided, ...ops]); setActive(null); }}
+            editing={active !== null && guided[active] ? { index: active, op: guided[active] } : null}
+            onSave={(i, op) => { setOps(guided.map((x, k) => (k === i ? op : x))); setActive(null); }}
+            onCancelEdit={() => setActive(null)} />
         )}
-
-        {guided && (
+        {guided && !eff && (
           <>
+            {schema?.scope === v.scope && schema.error && (
+              <div className="alert warn small" role="status">{schema.error} Enquanto isso, monte as operações pela lista à esquerda.</div>
+            )}
             <div className="row"><h2 style={{ margin: 0 }}>Operações</h2><span className="muted small">aplicadas nesta ordem, num changeset só</span></div>
-            {guided.map((op, i) => {
-              const def = opDef(op.type)!;
-              const open = active === i;
-              return (
-                <div key={i} className={`panel op-card ${open ? "open" : ""}`}>
-                  <div className="op-row">
-                    <span className="mono muted">{i + 1}</span>
-                    <button type="button" className="linklike op-summary" aria-expanded={open} onClick={() => setActive(open ? null : i)}>
-                      {def.summary(op)}
-                    </button>
-                    <span className="row" style={{ gap: 4, marginLeft: "auto" }}>
-                      <button type="button" aria-label={`Subir operação ${i + 1}`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-                      <button type="button" aria-label={`Descer operação ${i + 1}`} disabled={i === guided.length - 1} onClick={() => move(i, 1)}>↓</button>
-                      <button type="button" aria-label={`Remover operação ${i + 1}`} onClick={() => remove(i)}>✕</button>
-                    </span>
-                  </div>
-                  {open && <OpEditor op={op} index={i} onChange={(o) => setOps(guided.map((x, k) => (k === i ? o : x)))} />}
-                </div>
-              );
-            })}
+            {opList}
             {!guided.length && <div className="drop-hint">Escolha uma operação na lista à esquerda.</div>}
           </>
         )}
@@ -153,9 +190,24 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
       <aside className="actions">
         <section className="panel">
           <label>Título<input id="title" value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} required /></label>
-          <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="whitelabel ou client:nome"
-            onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
+          {scopes ? (
+            <label>Escopo<select id="scope" className="mono" value={v.scope} onChange={(e) => setV({ ...v, scope: e.target.value })}>
+              {!scopes.some((s) => s.scope === v.scope) && <option value={v.scope}>{v.scope}</option>}
+              {scopes.map((s) => <option key={s.scope} value={s.scope}>{s.scope}</option>)}
+            </select></label>
+          ) : (
+            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="whitelabel ou client:nome"
+              onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
+          )}
+          {eff && ready && <span className="muted small">Schema da <code>main</code> v{ready.main_version} · {ready.baseline}</span>}
         </section>
+        {guided && eff && (
+          <section className="panel ops-aside" aria-label="Nesta requisição">
+            <span className="eyebrow">Nesta requisição · {guided.length}</span>
+            {opList}
+            {!guided.length && <span className="muted small">Escolha uma tabela ou coluna e uma operação. Elas aparecem aqui, na ordem em que serão aplicadas.</span>}
+          </section>
+        )}
         {preview && !preview.file && (
           <div className="alert warn small" aria-label="Problemas na requisição">{preview.errors.map((e, i) => <div key={i}>{e}</div>)}</div>
         )}
@@ -165,59 +217,6 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
       </aside>
     </form>
   );
-}
-
-function OpEditor({ op, index, onChange }: { op: GuidedOp; index: number; onChange: (o: GuidedOp) => void }) {
-  const n = index + 1;
-  if (op.type === "create_table" || op.type === "add_column") {
-    const columns = op.type === "create_table" ? op.columns : [op.column];
-    const setColumns = (cs: ColumnDef[]) => onChange(op.type === "create_table" ? { ...op, columns: cs } : { ...op, column: cs[0] });
-    const setCol = (i: number, patch: Partial<ColumnDef>) => setColumns(columns.map((c, j) => (j === i ? { ...c, ...patch } : c)));
-    return (
-      <div className="stack">
-        <label>Tabela (schema.tabela)
-          <input aria-label={`Tabela da operação ${n}`} value={op.table} placeholder="iam.member" onChange={(e) => onChange({ ...op, table: e.target.value })} />
-        </label>
-        {columns.map((c, i) => (
-          <div className="cols" key={i}>
-            <label>Coluna<input aria-label="Nome da coluna" value={c.name} onChange={(e) => setCol(i, { name: e.target.value })} /></label>
-            <label>Tipo<input aria-label="Tipo da coluna" value={c.data_type} placeholder="varchar(255)" onChange={(e) => setCol(i, { data_type: e.target.value })} /></label>
-            <label className="inline"><input type="checkbox" checked={c.nullable} onChange={(e) => setCol(i, { nullable: e.target.checked })} /> nulo</label>
-            <label>Default<input aria-label="Default da coluna" value={c.default ?? ""} placeholder="'texto', 0, now()" onChange={(e) => setCol(i, { default: e.target.value || null })} /></label>
-            {op.type === "create_table" ? <label className="inline"><input type="checkbox" checked={c.primary_key} onChange={(e) => setCol(i, { primary_key: e.target.checked })} /> PK</label> : <span />}
-            {op.type === "create_table" && columns.length > 1
-              ? <button type="button" aria-label={`Remover coluna ${c.name || i + 1}`} onClick={() => setColumns(columns.filter((_, j) => j !== i))}>×</button>
-              : <span />}
-          </div>
-        ))}
-        {op.type === "create_table" && <div><button type="button" onClick={() => setColumns([...columns, newColumn()])}>+ Coluna</button></div>}
-      </div>
-    );
-  }
-  const def = opDef(op.type)!;
-  const o = op as any;
-  const set = (key: string, value: unknown) => onChange({ ...o, [key]: value });
-  return (
-    <div className="field-grid">
-      {def.fields.map((f) => <FieldInput key={f.key} f={f} n={n} value={o[f.key]} set={(x) => set(f.key, x)}
-        placeholder={f.key === "name" && def.suggestName ? def.suggestName(o) : f.placeholder} />)}
-      {def.suggestName && <span className="muted small" style={{ gridColumn: "1 / -1" }}>Nome em branco usa a sugestão (o rollback automático precisa do nome).</span>}
-    </div>
-  );
-}
-
-function FieldInput({ f, n, value, set, placeholder }: { f: Field; n: number; value: any; set: (v: unknown) => void; placeholder?: string }) {
-  const aria = f.key === "table" ? `Tabela da operação ${n}` : `${f.label} da operação ${n}`;
-  if (f.kind === "bool") return <label className="inline"><input type="checkbox" aria-label={aria} checked={!!value} onChange={(e) => set(e.target.checked)} /> {f.label}</label>;
-  if (f.kind === "int") return (
-    <label>{f.label}<input type="number" aria-label={aria} value={value ?? ""} onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value))} /></label>
-  );
-  if (f.kind === "columns") return (
-    <label>{f.label}<input aria-label={aria} className="mono" value={(value ?? []).join(", ")} placeholder={placeholder}
-      onChange={(e) => set(e.target.value.split(",").map((s) => s.trimStart()))} /></label>
-  );
-  return <label>{f.label}<input aria-label={aria} className={f.kind === "default" ? "" : "mono"} value={value ?? ""} placeholder={placeholder}
-    onChange={(e) => set(e.target.value)} /></label>;
 }
 
 /** Modo SQL: um editor grande com abas SQL e Rollback; "Lado a lado" mostra os dois juntos para revisar. */
