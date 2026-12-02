@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useSession } from "../session";
 import { STATUS_OPTIONS, StatusBadge, statusLabel } from "../components/StatusBadge";
 import { fmtTime } from "../components/CheckRunView";
 import type { Request } from "../types";
 
 export function RequestList() {
+  const { me } = useSession();
   const [status, setStatus] = useState("");
   const [mine, setMine] = useState(false);
   const [items, setItems] = useState<Request[]>([]);
@@ -28,7 +30,7 @@ export function RequestList() {
     <section className="panel">
       <div className="row spread">
         <h1>Requisições</h1>
-        <Link className="button primary" to="/requests/new">Nova requisição</Link>
+        {me?.role !== "viewer" && <Link className="button primary" to="/requests/new">Nova requisição</Link>}
       </div>
       <div className="row">
         <label className="inline">

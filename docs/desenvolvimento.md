@@ -52,7 +52,13 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_API_PORT` | Porta da API em `127.0.0.1` | `8000` |
 | `HUB_WEB_PORT` | Porta do front (`hub-web`) em `127.0.0.1` | `8080` |
 | `HUB_SESSION_SECRET` | Segredo que assina o cookie (pelo menos 32 caracteres) | — |
-| `HUB_AUTH_MODE` | `dev` (login sem GitHub). O modo GitHub ainda não existe. | `dev` |
+| `HUB_AUTH_MODE` | `github` (login pelo GitHub, o de produção) ou `dev` (login sem GitHub, com seletor de usuário; local e testes) | `dev` no compose |
+| `HUB_GITHUB_CLIENT_ID`, `HUB_GITHUB_CLIENT_SECRET` | Do GitHub App do login. Obrigatórias no modo github | — |
+| `HUB_GITHUB_ORG` | Org do GitHub exigida no login (membro ativo). Obrigatória no modo github | — |
+| `HUB_GITHUB_REDIRECT_URI` | Callback cadastrado no app, ex.: `http://127.0.0.1:8080/api/v1/auth/github/callback`. Obrigatória no modo github | — |
+| `HUB_GITHUB_APP_ID` | App ID do GitHub App (página do app, *General*). Obrigatória no modo github | — |
+| `HUB_GITHUB_APP_PRIVATE_KEY_FILE` | Caminho, dentro da `hub-api`, da chave privada do app. O compose monta a pasta `secrets/` (fora do Git) em `/run/hub-secrets`: `/run/hub-secrets/github-app.pem`. Obrigatória no modo github | — |
+| `HUB_GITHUB_ORG_RECHECK_MINUTES` | De quanto em quanto tempo a API reconfere, durante a sessão, se a pessoa ainda é membro da org | `5` |
 | `HUB_DEV_USER_GITHUB_ID` | Usuário do login no modo dev | `1008` |
 | `HUB_COOKIE_SECURE` | Flag `Secure` do cookie (`false` só em teste por http) | `true` |
 | `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
@@ -149,5 +155,5 @@ docker run --rm -it -v "$PWD/..:/repo" -w /repo/web -u "$(id -u):$(id -g)" -p 12
 - Mudou o `api/openapi.yaml`? Rode `npm run types` para gerar `src/api-types.ts` de novo. O `test.sh` falha se eles estiverem diferentes.
 - `npm run check` roda o `tsc` e o Vitest.
 - Botões de segurar (`HoldButton`): nos testes de tela, `src/test/setup.ts` baixa a duração (`holdConfig.scale`) e o helper `hold(botão)` de `src/test/hold.ts` segura até confirmar. Um clique só não dispara. O próprio `HoldButton` é testado com timers falsos e a duração real.
-- Tema: só claro, com as cores da marca nas variáveis do topo de `src/styles.css` (`--accent` roxo, `--brand-2` laranja). As fontes (Inter e JetBrains Mono) vêm do Google Fonts no `index.html`.
+- Tema: claro e escuro, com paleta mono e um destaque só, o azul-marinho da logo DATA TEAM. As cores são variáveis no topo de `src/styles.css`: o claro em `:root`; o escuro em `:root[data-theme="dark"]` e em `@media (prefers-color-scheme: dark)`, que vale quando não há escolha salva. Uma cor nova entra nos três blocos. O botão de tema (Sistema, Claro, Escuro) fica em `src/components/ThemeToggle.tsx` e salva a escolha no `localStorage` (`src/theme.ts`). Um script no `index.html` aplica o tema antes da primeira pintura, para a tela não piscar em claro. As fontes (Inter e JetBrains Mono) vêm do Google Fonts no `index.html`.
 - Depois de mudar o front, `docker compose up -d --build hub-web` atualiza o serviço.

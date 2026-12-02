@@ -12,6 +12,14 @@ const SCHEMA_OPS = ["create_table", "create_sequence"];
 const MAX_MATCHES = 50;
 const TABLES_MIN = 210;  // largura padrão (e mínima) da coluna de tabelas
 const TABLES_MAX = 560;
+type Tab = "columns" | "indexes" | "sequences";
+/** Sequências que a tabela usa: as do default `nextval('schema.seq')` das colunas. */
+const usedSequences = (t: Table) => t.columns.flatMap((c) => {
+  const m = /nextval\('([^']+)'/.exec(c.default ?? "");
+  if (!m) return [];
+  const name = m[1].includes(".") ? m[1] : `${t.schema}.${m[1]}`;
+  return [{ sequence: name, column: c.name }];
+});
 const tag = (m: Mark) => (m === "new" ? <span className="mark-tag new">nova</span> : m === "changed" ? <span className="mark-tag changed">alterada</span> : null);
 
 /**
@@ -31,6 +39,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
   const [q, setQ] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tablesWidth, setTablesWidth] = useState(TABLES_MIN);
+  const [tab, setTab] = useState<Tab>("columns");
   const clampWidth = (w: number) => Math.min(TABLES_MAX, Math.max(TABLES_MIN, Math.round(w)));
 
   // Arrastar a borda da coluna de tabelas estica a coluna (nunca abaixo da largura padrão).
@@ -82,7 +91,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
 
   // Fechar o editor de uma operação da requisição avisa a lateral (que tira o destaque dela).
   function clearDraft() { if (draft?.index !== undefined) onCancelEdit?.(); setDraft(null); }
-  function pickTable(t: Table) { setTableKey(key(t)); setSchema(t.schema); setColumn(null); setSequence(null); clearDraft(); }
+  function pickTable(t: Table) { setTableKey(key(t)); setSchema(t.schema); setColumn(null); setSequence(null); setTab("columns"); clearDraft(); }
   function start(type: OpType, where: Where, fill: Record<string, unknown>) {
     if (draft?.index !== undefined) onCancelEdit?.();
     setDraft({ op: { ...newOp(type), ...fill } as GuidedOp, where });
@@ -119,7 +128,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
       </div>
 
       <div className="sb-col" aria-label="Tabelas">
-        <span className="eyebrow">{query ? `Encontradas · ${tables.length}` : `Tabelas em ${schema} · ${tables.length}`}</span>
+        <div className="sb-head">{query ? <>Encontradas <span className="muted">· {tables.length}</span></> : <>Tabelas em <span className="mono sb-head-accent">{schema}</span> <span className="muted">· {tables.length}</span></>}</div>
         {tables.map((t) => (
           <button key={key(t)} type="button" className={`sb-item mono mark-${t.mark} ${key(t) === tableKey ? "on" : ""}`}
             aria-pressed={key(t) === tableKey} title={key(t)} onClick={() => pickTable(t)}>{query ? key(t) : t.name}</button>
@@ -128,7 +137,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
         {!query && (
           <>
             <button type="button" className="sb-new" onClick={() => { setTableKey(null); setSequence(null); start("create_table", "schema", { table: `${schema}.` }); }}>+ Criar tabela</button>
-            {sequences.length > 0 && <span className="eyebrow" style={{ marginTop: 8 }}>Sequências</span>}
+            <div className="sb-head sb-head-mid">Sequências <span className="muted">· {sequences.length}</span></div>
             {sequences.map((s) => (
               <button key={s.name} type="button" className={`sb-item mono mark-${s.mark} ${sequence === `${s.schema}.${s.name}` ? "on" : ""}`}
                 onClick={() => { setTableKey(null); setSequence(`${s.schema}.${s.name}`); clearDraft(); }}>{s.name}</button>
@@ -159,19 +168,30 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
         {!table && !sequence && (draft?.where === "schema" || draft?.where === "free" ? draftEditor([]) : <p className="muted">Escolha uma tabela para ver as colunas e as operações.</p>)}
         {table && (
           <>
-            <div className="row" style={{ alignItems: "baseline" }}>
-              <h2 className="mono" style={{ margin: 0 }}>{key(table)}</h2>{tag(table.mark)}
-              <span className="muted small">{table.columns.length} colunas</span>
+            <div className="sb-detail-head">
+              <div className="row" style={{ alignItems: "baseline" }}>
+                <h2 className="mono" style={{ margin: 0 }}>{key(table)}</h2>{tag(table.mark)}
+              </div>
+              <div className="row sb-actions" aria-label="Operações da tabela">
+                {tableOps(table).map((a) => (
+                  <button key={a.type} type="button" disabled={!!a.off} title={a.off}
+                    className={a.type === "add_column" ? "primary" : undefined}
+                    onClick={() => { setColumn(null); start(a.type, "table", { table: key(table) }); }}>
+                    {a.label}{a.off ? ` · ${a.off}` : ""}
+                  </button>
+                ))}
+              </div>
+              <div className="sb-tabs" role="tablist" aria-label="Partes da tabela">
+                {([["columns", "Colunas", table.columns.length], ["indexes", "Índices e restrições", table.indexes.length + table.foreign_keys.length],
+                  ["sequences", "Sequências", usedSequences(table).length]] as const).map(([id, label, n]) => (
+                  <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+                    {label} <span className="muted">{n}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="row sb-actions" aria-label="Operações da tabela">
-              {tableOps(table).map((a) => (
-                <button key={a.type} type="button" disabled={!!a.off} title={a.off}
-                  onClick={() => { setColumn(null); start(a.type, "table", { table: key(table) }); }}>
-                  {a.label}{a.off ? ` · ${a.off}` : ""}
-                </button>
-              ))}
-            </div>
-            {draft?.where === "table" && draftEditor(["table"])}
+            {draft?.where === "table" && <div className="sb-detail-draft">{draftEditor(["table"])}</div>}
+            {tab === "columns" && (
             <table className="sb-table">
               <thead><tr><th>Coluna</th><th>Tipo</th><th>Nulo</th><th>Default</th></tr></thead>
               <tbody>
@@ -199,20 +219,45 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
                 })}
               </tbody>
             </table>
-            {(table.indexes.length > 0 || table.foreign_keys.length > 0) && (
-              <div className="stack small" aria-label="Índices e restrições">
-                <span className="eyebrow">Índices e restrições</span>
-                {table.indexes.map((i) => (
-                  <span key={i.name} className={`mono mark-${i.mark}`}>
-                    {i.primary ? "PK" : i.unique ? "único" : "índice"} {i.name} ({i.columns.join(", ")}) {tag(i.mark)}
-                  </span>
-                ))}
-                {table.foreign_keys.map((f) => (
-                  <span key={f.name} className={`mono mark-${f.mark}`}>
-                    FK {f.name} ({f.columns.join(", ")}) → {f.references_table} ({f.references_columns.join(", ")}) {tag(f.mark)}
-                  </span>
-                ))}
-              </div>
+            )}
+            {tab === "indexes" && (
+              table.indexes.length + table.foreign_keys.length === 0 ? <p className="muted small sb-empty">Nenhum índice ou restrição. Use + Índice, + Único ou + Chave estrangeira acima.</p> : (
+                <table className="sb-table" aria-label="Índices e restrições">
+                  <thead><tr><th>Tipo</th><th>Nome</th><th>Colunas</th></tr></thead>
+                  <tbody>
+                    {table.indexes.map((i) => (
+                      <tr key={i.name} className={`mark-${i.mark}`}>
+                        <td><span className={`badge ${i.primary ? "scope" : i.unique ? "ok" : ""}`}>{i.primary ? "chave primária" : i.unique ? "único" : "índice"}</span></td>
+                        <td className="mono">{i.name} {tag(i.mark)}</td>
+                        <td className="mono">{i.columns.join(", ")}</td>
+                      </tr>
+                    ))}
+                    {table.foreign_keys.map((f) => (
+                      <tr key={f.name} className={`mark-${f.mark}`}>
+                        <td><span className="badge warn">chave estrangeira</span></td>
+                        <td className="mono">{f.name} {tag(f.mark)}</td>
+                        <td className="mono">{f.columns.join(", ")} → {f.references_table} ({f.references_columns.join(", ")})</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
+            )}
+            {tab === "sequences" && (
+              !usedSequences(table).length ? <p className="muted small sb-empty">Nenhuma coluna desta tabela usa sequência. As de {table.schema} estão no painel do meio.</p> : (
+                <table className="sb-table" aria-label="Sequências da tabela">
+                  <thead><tr><th>Sequência</th><th>Usada por</th><th></th></tr></thead>
+                  <tbody>
+                    {usedSequences(table).map((u) => (
+                      <tr key={u.sequence + u.column}>
+                        <td className="mono">{u.sequence}</td>
+                        <td className="mono">coluna {u.column}</td>
+                        <td><button type="button" onClick={() => { setTableKey(null); setSequence(u.sequence); start("rename_sequence", "sequence", { sequence: u.sequence }); }}>Renomear</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
             )}
           </>
         )}

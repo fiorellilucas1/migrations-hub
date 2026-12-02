@@ -5,3 +5,8 @@ api/openapi.yaml:
   operation-2xx-response:
     - '#/paths/~1auth~1github~1login/get/responses'
     - '#/paths/~1auth~1github~1callback/get/responses'
+    - '#/paths/~1auth~1bootstrap/get/responses'
+  # /auth/config é público e sempre responde 200 (não tem erro de cliente).
+  operation-4xx-response:
+    - '#/paths/~1auth~1config/get/responses'
+    - '#/paths/~1auth~1bootstrap/get/responses'

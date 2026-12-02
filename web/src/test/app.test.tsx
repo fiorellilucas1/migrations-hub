@@ -1,22 +1,140 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request } from "./fakeApi";
 import { hold } from "./hold";
 import { renderAt } from "./render";
 
-const base = (me: unknown) => [
+const base = (me: unknown, mode: "dev" | "github" = "dev") => [
   { path: "/me", body: me, status: me ? 200 : 401 },
+  { path: "/auth/config", body: { mode, org: mode === "github" ? "org-x" : null } },
   { path: "/auth/dev-users", body: DEV_USERS },
 ];
 
-describe("sessão e troca de usuário", () => {
-  it("sem sessão pede para escolher um usuário", async () => {
+describe("login e troca de usuário", () => {
+  it("sem sessão mostra o login só com o GitHub (modo github)", async () => {
+    fakeApi(base(null, "github"));
+    renderAt("/requests/7");
+    expect(await screen.findByRole("heading", { name: "Hub de migrations" })).toBeInTheDocument();
+    expect(screen.getByText("Pedir, checar, aprovar e aplicar migrations.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Entrar com GitHub" })).toHaveAttribute("href", "/api/v1/auth/github/login");
+    expect(screen.getByText(/Sem acesso\?/)).toHaveTextContent("Sem acesso? Fale com um DBA");
+    expect(screen.queryByRole("combobox", { name: "Trocar de usuário" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();   // sem usuário e senha
+  });
+
+  it("no modo dev o login também tem o seletor de usuário", async () => {
     fakeApi(base(null));
     renderAt("/");
-    expect(await screen.findByRole("heading", { name: "Entrar" })).toBeInTheDocument();
+    await screen.findByRole("link", { name: "Entrar com GitHub" });
     const select = await screen.findByRole("combobox", { name: "Trocar de usuário" });
-    expect(within(select).getByText(/dba-bia/)).toBeInTheDocument();
+    expect(await within(select).findByText(/dba-bia/)).toBeInTheDocument();
+  });
+
+  it("mostra o motivo quando o GitHub recusou o login", async () => {
+    fakeApi(base(null, "github"));
+    renderAt("/login?erro=fora_da_org");
+    expect(await screen.findByRole("alert")).toHaveTextContent("não é membro da organização");
+  });
+
+  it("sessão aberta de quem foi desativado volta para o login com o motivo", async () => {
+    fakeApi([{ path: "/me", status: 403, body: { title: "Sem permissão", status: 403, detail: "Seu acesso ao hub está desativado. Fale com um DBA." } },
+      { path: "/auth/config", body: { mode: "github", org: "org-x" } }]);
+    renderAt("/requests/7");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seu acesso ao hub está desativado");
+    expect(screen.getByRole("link", { name: "Entrar com GitHub" })).toBeInTheDocument();
+  });
+
+  it("perder o acesso no meio do uso (saiu da org) leva ao login com o motivo", async () => {
+    const out = { title: "Sem permissão", status: 403, detail: "Sua conta do GitHub não é mais membro da organização org-x. Peça acesso a um DBA." };
+    let gone = false;
+    fakeApi([
+      { path: "/auth/config", body: { mode: "github", org: "org-x" } },
+      { path: /^\/requests/, body: { items: [], next_cursor: null } },
+    ]);
+    const fetchSpy = vi.mocked(globalThis.fetch);
+    const original = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), "http://localhost").pathname.replace("/api/v1", "");
+      if (path === "/me") return new Response(JSON.stringify(gone ? out : ANA), { status: gone ? 403 : 200 });
+      if (gone) return new Response(JSON.stringify(out), { status: 403 });
+      return original(input, init);
+    });
+    renderAt("/");
+    await screen.findByRole("heading", { name: "Requisições" });
+    gone = true;
+    await userEvent.click(screen.getByRole("checkbox", { name: "Só as minhas" }));   // próxima chamada dá 403
+    expect(await screen.findByRole("alert")).toHaveTextContent("não é mais membro da organização org-x");
+  });
+
+  it("leitor vê o aviso e não tem como criar requisição", async () => {
+    fakeApi([...base({ ...ANA, role: "viewer" }, "github"), { path: /^\/requests/, body: { items: [], next_cursor: null } }]);
+    renderAt("/requests/new");
+    expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();   // /requests/new volta para a lista
+    expect(screen.getByRole("note")).toHaveTextContent("acesso só de leitura");
+    expect(screen.queryByRole("link", { name: "Nova" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Nova requisição" })).not.toBeInTheDocument();
+  });
+
+  it("sem o usuário inicial, /auth/bootstrap volta com o motivo", async () => {
+    fakeApi(base(null, "github"));
+    renderAt("/login?erro=inicial");
+    expect(await screen.findByRole("alert")).toHaveTextContent("O usuário inicial não existe mais");
+  });
+
+  it("logado, /login volta para as requisições", async () => {
+    fakeApi([...base(ANA, "github"), { path: /^\/requests/, body: { items: [] } }]);
+    renderAt("/login");
+    expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();
+  });
+
+  it("no modo github o topo não tem seletor de usuário", async () => {
+    fakeApi([...base(ANA, "github"), { path: /^\/requests/, body: { items: [] } }]);
+    renderAt("/");
+    await screen.findByRole("heading", { name: "Requisições" });
+    expect(screen.getByRole("img", { name: "Data Team" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Trocar de usuário" })).not.toBeInTheDocument();
+  });
+
+  it("no modo github, quem tem can_impersonate vê o seletor e entra como outra pessoa", async () => {
+    const calls = fakeApi([...base({ ...BIA, can_impersonate: true }, "github"), { path: /^\/requests/, body: { items: [] } },
+      { path: "/auth/impersonate/users", body: DEV_USERS },
+      { method: "POST", path: "/auth/impersonate", status: 204 }]);
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign } as Location);
+    renderAt("/");
+    const select = await screen.findByRole("combobox", { name: "Trocar de usuário" });
+    await within(select).findByText(/dev-ana/);
+    await userEvent.selectOptions(select, "1001");
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ github_id: 1001 });
+  });
+
+  it("como outra pessoa, mostra a faixa e volta", async () => {
+    const calls = fakeApi([...base({ ...ANA, can_impersonate: true, impersonated_by: "dba-bia" }, "github"),
+      { path: /^\/requests/, body: { items: [] } }, { path: "/auth/impersonate/users", body: DEV_USERS },
+      { method: "POST", path: "/auth/impersonate/stop", status: 204 }]);
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign } as Location);
+    renderAt("/");
+    expect(await screen.findByRole("status")).toHaveTextContent("Você está como dev-ana (dev)");
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para dba-bia" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+    expect(calls.some((c) => c.method === "POST" && c.path === "/auth/impersonate/stop")).toBe(true);
+  });
+
+  it("o botão de tema alterna Sistema, Claro e Escuro e salva a escolha", async () => {
+    fakeApi(base(null, "github"));
+    renderAt("/");
+    const btn = await screen.findByRole("button", { name: /^Tema: Sistema/ });
+    await userEvent.click(btn);
+    expect(document.documentElement).toHaveAttribute("data-theme", "light");
+    await userEvent.click(screen.getByRole("button", { name: /^Tema: Claro/ }));
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+    expect(localStorage.getItem("hub-theme")).toBe("dark");
+    await userEvent.click(screen.getByRole("button", { name: /^Tema: Escuro/ }));
+    expect(document.documentElement).not.toHaveAttribute("data-theme");
+    expect(localStorage.getItem("hub-theme")).toBeNull();
   });
 
   it("o menu do DBA só aparece para DBA", async () => {
@@ -132,13 +250,27 @@ describe("detalhe da requisição", () => {
 describe("fila do DBA", () => {
   const warning = { rule: "irreversible", level: "warning" as const, message: "apaga dados", statement: "ALTER TABLE iam.member DROP COLUMN name" };
 
-  it("lista as requisições com os avisos e leva ao detalhe", async () => {
+  it("lista à esquerda e o resumo da escolhida à direita, com SQL, checks e o caminho para decidir", async () => {
     const mig = { ...detail().migrations[0], warnings: [warning] };
-    fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: mig }] } }]);
+    const other = { request: request({ id: 8, title: "Índice em fin.feng_antifraud", scope: "client:feng" }),
+      migration: { ...detail().migrations[0], id: 6, warnings: [], generated_sql: "CREATE INDEX ix ON fin.feng_antifraud (id);" } };
+    fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: mig }, other] } },
+      { path: "/requests/7", body: detail({ migrations: [mig] }) },
+      { path: "/requests/8", body: detail({ id: 8, migrations: [{ ...other.migration, check_runs: [] }] }) }]);
     renderAt("/review");
-    expect(await screen.findByRole("link", { name: "#7 Adicionar email em member" })).toHaveAttribute("href", "/requests/7");
-    expect(screen.getByText("irreversível")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Motivo da decisão")).not.toBeInTheDocument();
+    const list = await screen.findByRole("navigation", { name: "Requisições aguardando decisão" });
+    expect(within(list).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    expect(within(list).getByText("irreversível")).toBeInTheDocument();
+    const preview = screen.getByRole("region", { name: "Resumo da requisição 7" });
+    expect(within(preview).getByRole("link", { name: "Abrir para decidir" })).toHaveAttribute("href", "/requests/7");
+    expect(within(preview).getByText("operação irreversível")).toBeInTheDocument();
+    expect(await within(preview).findByText("preparar")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Motivo da decisão")).not.toBeInTheDocument();   // a decisão é no detalhe
+
+    await userEvent.click(within(list).getByRole("button", { name: /#8 Índice em fin.feng_antifraud/ }));
+    const second = screen.getByRole("region", { name: "Resumo da requisição 8" });
+    expect(within(second).getByRole("link", { name: "Abrir para decidir" })).toHaveAttribute("href", "/requests/8");
+    expect(second).toHaveTextContent("CREATE INDEX ix ON fin.feng_antifraud");
   });
 
   it("irreversível: aprovar fica vermelho e só libera depois da confirmação", async () => {

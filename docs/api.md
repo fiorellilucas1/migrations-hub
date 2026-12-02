@@ -12,12 +12,23 @@ A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse co
 
 | Rota | O que faz |
 | --- | --- |
-| `GET /auth/github/login` | Em `HUB_AUTH_MODE=dev`, entra direto como o usuário de `?github_id=` (ou, sem ele, de `HUB_DEV_USER_GITHUB_ID`), grava o cookie e redireciona para `HUB_FRONT_URL` (padrão `/`, a raiz do front). Fora do modo dev, responde 501. |
+| `GET /auth/config` | Público: `{ "mode": "dev" \| "github", "org": "<HUB_GITHUB_ORG>" \| null }`. O front usa para montar a tela de login. |
+| `GET /auth/github/login` | Em `HUB_AUTH_MODE=github`, redireciona para a autorização do GitHub com um `state` aleatório (cookie `hub_oauth_state`, HttpOnly, SameSite=Lax, 10 min); o `?github_id=` é ignorado. Em `HUB_AUTH_MODE=dev`, entra direto como o usuário de `?github_id=` (ou de `HUB_DEV_USER_GITHUB_ID`), grava o cookie e redireciona para `HUB_FRONT_URL`. |
+| `GET /auth/github/callback` | Só no modo github. Confere o `state`, troca o `code` pelo token, lê `GET /user` e confere se a pessoa é membro ativo da org (`GET /user/memberships/orgs/{org}`). O token é descartado. Procura a pessoa por `github_id` em `hub.users` (e atualiza `github_login` e `name` se mudaram); quem é da org e não está lá é **criado como leitor** (`role: viewer`). Sucesso: cookie de sessão e 302 para o front. Recusa: 302 para `/login?erro=<motivo>`, com `state`, `github`, `fora_da_org` ou `inativo`. No modo dev, 404. |
+| `GET /auth/bootstrap` | Login do **usuário inicial** (`hub-inicial`), sem GitHub e sem senha. Só funciona enquanto ele existir e estiver ativo; senão, `/login?erro=inicial`. **Sem segredo**: enquanto ele existir, quem conhece o caminho entra como ele. Cada uso vai para o log. |
 | `GET /auth/dev-users` | Só em `HUB_AUTH_MODE=dev`: os usuários ativos, para o seletor do front. Fora do modo dev, 404. |
-| `GET /auth/github/callback` | Responde 501 até o GitHub App existir. |
-| `POST /auth/logout` | Apaga o cookie. Responde 204. |
+| `GET /auth/impersonate/users` | Só para quem tem `can_impersonate`: os usuários ativos, para o seletor "Entrar como" do topo. Sem a permissão, 403. |
+| `POST /auth/impersonate` | `{ "github_id": N }`. Só para quem tem `can_impersonate`: grava o cookie assinado `hub_as` e, daí em diante, a API age como essa pessoa, **com as permissões dela**. O `/me` traz `impersonated_by` (o login de quem está por trás). O próprio `github_id` volta a ser você. Cada troca vai para o log da API. |
+| `POST /auth/impersonate/stop` | Apaga o `hub_as`: volta a ser você. |
+| `POST /auth/logout` | Apaga os cookies `hub_session` e `hub_as`. Responde 204. |
 
-O usuário precisa existir e estar ativo em `hub.users`. Senão, a resposta é 403.
+**Quem entra:** no modo github, quem é **membro ativo da org** `HUB_GITHUB_ORG` e não está desativado em `hub.users`. No primeiro login a pessoa é criada como **leitor** (`viewer`): vê tudo, mas criar ou corrigir requisição responde 403 ("acesso só de leitura") e o resto já pede DBA. Permissão a mais é dada por um DBA ou gestor (`can_manage_users`; a tela é o futuro painel admin, até lá por SQL). Não há usuário e senha. A sessão dura 8 h.
+
+**Usuário inicial:** `hub-inicial` (`is_bootstrap`, todas as permissões), criado pela migration `0015`, para configurar o pessoal numa instalação nova. Não tem conta no GitHub: entra por `GET /auth/bootstrap` e não passa pela checagem da org. Enquanto existir, quem conhece o caminho entra como ele: depois de configurar o pessoal, **exclua**.
+
+**Quem perde o acesso no meio da sessão** recebe 403 em toda rota, com o motivo no `detail`, e o front volta para a tela de login mostrando esse texto:
+- desativado em `hub.users`: na requisição seguinte;
+- fora da org (modo github): em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5). A API reconfere a filiação com a credencial do próprio GitHub App (JWT da chave privada → token da instalação na org → `GET /orgs/{org}/members/{login}`), sem guardar token de ninguém. Se o GitHub não responder, a sessão segue e a API tenta de novo em 1 minuto.
 
 ## Papéis
 

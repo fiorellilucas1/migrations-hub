@@ -16,7 +16,6 @@ from app.auth import COOKIE, make_session
 from app.main import create_app
 from tests.contract import check
 
-
 class CheckedClient(TestClient):
     """TestClient que confere toda resposta contra api/openapi.yaml."""
 
@@ -31,20 +30,17 @@ API = "/api/v1"
 GUIDED_OK = {"operations": [{"type": "add_column", "table": "iam.member",
                              "column": {"name": "email", "data_type": "varchar(255)"}}]}
 
-
 @pytest.fixture()
 def client():
     assert os.environ.get("HUB_COOKIE_SECURE") == "false", "rode com HUB_COOKIE_SECURE=false"
     with CheckedClient(create_app()) as c:
         yield c
 
-
 def login(c):
     r = c.get(f"{API}/auth/github/login", follow_redirects=False)
     assert r.status_code == 302
     assert COOKIE in r.cookies
     return c
-
 
 def client_as(c, github_id):
     """Outro cliente HTTP, logado como outro usuário (sessão assinada com o mesmo segredo)."""
@@ -55,24 +51,20 @@ def client_as(c, github_id):
     other.cookies.set(COOKIE, make_session(s.session_secret, uid, 1))
     return other
 
-
 def new_request(c, **overrides):
     body = {"title": f"Adicionar email {uuid.uuid4().hex[:6]}", "mode": "guided", "scope": "whitelabel",
             "input": GUIDED_OK, **overrides}
     return c.post(f"{API}/requests", json=body)
-
 
 def test_sem_sessao_401(client):
     r = client.get(f"{API}/me")
     assert r.status_code == 401
     assert r.headers["content-type"].startswith("application/problem+json")
 
-
 def test_login_e_me(client):
     me = login(client).get(f"{API}/me").json()
     assert me["github_login"] == "dev-ana"
     assert me["role"] == "dev"
-
 
 def test_criar_guiado_ok(client):
     r = new_request(login(client))
@@ -85,12 +77,10 @@ def test_criar_guiado_ok(client):
     assert f"id: r{body['id']}-adicionar-email-" in f["content"]
     assert body["migrations"] == []
 
-
 def test_json_mal_formado_400(client):
     r = new_request(login(client), mode="sql")  # input guiado com mode sql
     assert r.status_code == 400
     assert r.json()["errors"]
-
 
 def test_falha_de_geracao_e_correcao(client):
     login(client)
@@ -112,7 +102,6 @@ def test_falha_de_geracao_e_correcao(client):
     r = client.patch(f"{API}/requests/{body['id']}", json={"title": "outro"})
     assert r.status_code == 409
 
-
 def test_correcao_por_outro_usuario_403(client):
     login(client)
     bad = {"sql": "SELECT 1;", "rollback_sql": "   "}
@@ -120,7 +109,6 @@ def test_correcao_por_outro_usuario_403(client):
     assert body["status"] == "generation_failed"
     r = client_as(client, 1002).patch(f"{API}/requests/{body['id']}", json={"title": "x"})
     assert r.status_code == 403
-
 
 def test_lista_filtros_e_cursor(client):
     login(client)
@@ -134,26 +122,21 @@ def test_lista_filtros_e_cursor(client):
     assert seen == sorted(seen, reverse=True)
     assert seen[:3] == sorted(ids, reverse=True)  # os 3 mais novos vêm primeiro, sem repetir
 
-
 def test_logout(client):
     login(client)
     assert client.post(f"{API}/auth/logout").status_code == 204
     client.cookies.clear()
     assert client.get(f"{API}/me").status_code == 401
 
-
 BAD_GUIDED = {"operations": [{"type": "add_column", "table": "Member",
                               "column": {"name": "email", "data_type": "varchar(255)"}}]}
-
 
 def user_id(c, github_id):
     with c.app.state.pool.connection() as conn:
         return conn.execute("SELECT id FROM users WHERE github_id = %s", (github_id,)).fetchone()["id"]
 
-
 def test_detalhe_404(client):
     assert login(client).get(f"{API}/requests/999999999").status_code == 404
-
 
 def test_detalhe_com_migrations_checks_e_decisoes(client):
     req = new_request(login(client)).json()
@@ -179,7 +162,6 @@ def test_detalhe_com_migrations_checks_e_decisoes(client):
     assert ms[1]["decisions"][0]["check_run_id"] == cr1
     assert [c["status"] for c in ms[1]["check_runs"]] == ["failed"]
 
-
 def test_filtros_status_e_requester(client):
     login(client)
     new_request(client, input=BAD_GUIDED)
@@ -190,26 +172,22 @@ def test_filtros_status_e_requester(client):
     other = client.get(f"{API}/requests", params={"requester_id": dba}).json()["items"]
     assert all(i["requester"]["id"] == dba for i in other)
 
-
 def test_cursor_e_limit_invalidos_400(client):
     login(client)
     assert client.get(f"{API}/requests", params={"cursor": "nao-e-cursor"}).status_code == 400
     assert client.get(f"{API}/requests", params={"limit": 0}).status_code == 400
     assert client.get(f"{API}/requests", params={"limit": 101}).status_code == 400
 
-
 def test_patch_input_de_outro_modo_400(client):
     body = new_request(login(client), input=BAD_GUIDED).json()
     r = client.patch(f"{API}/requests/{body['id']}", json={"input": {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}})
     assert r.status_code == 400
-
 
 def test_patch_troca_scope_muda_a_pasta(client):
     body = new_request(login(client), input=BAD_GUIDED).json()
     r = client.patch(f"{API}/requests/{body['id']}", json={"scope": "client:clientea", "input": GUIDED_OK}).json()
     assert r["scope"] == "client:clientea"
     assert r["generated_file"]["file_path"].startswith("changelogs/client-clientea/")
-
 
 def test_default_com_injecao_vira_generation_failed(client):
     bad = {"operations": [{"type": "add_column", "table": "iam.member",
@@ -218,18 +196,12 @@ def test_default_com_injecao_vira_generation_failed(client):
     assert body["status"] == "generation_failed"
     assert "não aceito" in body["generation_error"]
 
-
 def test_usuario_inativo_403(client):
     gid = int(uuid.uuid4().int % 10**9) + 10**9
     with client.app.state.pool.connection() as conn:
         conn.execute("INSERT INTO users (github_id, github_login, role, is_active) VALUES (%s, 'inativo', 'dev', false)",
                      (gid,))
     assert client_as(client, gid).get(f"{API}/me").status_code == 403
-
-
-def test_callback_501(client):
-    assert client.get(f"{API}/auth/github/callback", params={"code": "x", "state": "y"}).status_code == 501
-
 
 def test_patch_concorrente_espera_o_lock(client):
     body = new_request(login(client), input=BAD_GUIDED).json()
@@ -249,7 +221,6 @@ def test_patch_concorrente_espera_o_lock(client):
     # o segundo PATCH já encontra a requisição corrigida
     assert client.patch(f"{API}/requests/{body['id']}", json={"input": GUIDED_OK}).status_code == 409
 
-
 def test_titulo_sem_letras_ou_numeros_400(client):
     c = login(client)
     for title in [".", "???", " - "]:
@@ -260,28 +231,29 @@ def test_titulo_sem_letras_ou_numeros_400(client):
     assert ok.status_code == 201
     assert c.patch(f"{API}/requests/{ok.json()['id']}", json={"title": "..."}).status_code == 400
 
-
 def test_login_dev_com_github_id(client):
     r = client.get(f"{API}/auth/github/login?github_id=1002", follow_redirects=False)
     assert r.status_code == 302
     assert client.get(f"{API}/me").json()["github_login"] == "dba-bia"
     assert client.get(f"{API}/auth/github/login?github_id=999999", follow_redirects=False).status_code == 403
 
-
 def test_dev_users(client):
     users = client.get(f"{API}/auth/dev-users").json()["items"]
     assert {"dev-ana", "dba-bia"} <= {u["github_login"] for u in users}
 
-
 def test_fora_do_modo_dev_nao_tem_login_por_github_id(client):
     s = client.app.state.settings
-    client.app.state.settings = replace(s, auth_mode="github")
+    client.app.state.settings = replace(s, auth_mode="github", github_client_id="cid", github_org="org-x",
+                                        github_redirect_uri="http://hub.test/api/v1/auth/github/callback")
     try:
-        assert client.get(f"{API}/auth/github/login?github_id=1002", follow_redirects=False).status_code == 501
+        # O github_id é ignorado: vai para o GitHub, sem sessão.
+        r = client.get(f"{API}/auth/github/login?github_id=1002", follow_redirects=False)
+        assert r.status_code == 302 and r.headers["location"].startswith("https://github.com/login/oauth/authorize")
+        assert "hub_session" not in r.cookies
+        assert client.get(f"{API}/me").status_code == 401
         assert client.get(f"{API}/auth/dev-users").status_code == 404
     finally:
         client.app.state.settings = s
-
 
 def test_conexao_faz_commit_antes_da_resposta():
     """get_conn precisa de scope="function": no escopo padrão o commit sai depois da resposta, e o front,

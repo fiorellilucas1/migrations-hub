@@ -1,8 +1,9 @@
-import type { components } from "./api-types";
+import type { components, paths } from "./api-types";
 
 type S = components["schemas"];
 
 export type User = S["User"];
+export type AuthConfig = paths["/auth/config"]["get"]["responses"]["200"]["content"]["application/json"];
 export type UserSummary = S["UserSummary"];
 export type Request = S["Request"];
 export type RequestStatus = S["RequestStatus"];
@@ -38,7 +39,7 @@ export type ScopeItem = S["ScopeList"]["items"][number];
 export type GitBranch = GitTree["branches"][number];
 export type GitCommit = GitBranch["commits"][number];
 
-export type DevUser = { github_id: number; github_login: string; name?: string | null; role: "dev" | "dba"; can_approve: boolean };
+export type DevUser = { github_id: number; github_login: string; name?: string | null; role: S["Role"]; can_approve: boolean };
 
 /** `CheckRun.result` vem como objeto livre no contrato; este é o formato que o runner grava. */
 export type CheckStep = { name: string; status: "passed" | "failed" | "skipped"; seconds: number; detail: string | null };

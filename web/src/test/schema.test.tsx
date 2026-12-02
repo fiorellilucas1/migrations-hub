@@ -37,6 +37,24 @@ async function openTable(schema: string, table: string) {
 }
 
 describe("modo guiado pelo schema (AB1)", () => {
+  it("o detalhe da tabela separa colunas, índices e restrições e sequências em abas", async () => {
+    fakeApi(base);
+    const browser = await openTable("iam", "member");
+    const tabs = within(browser).getByRole("tablist", { name: "Partes da tabela" });
+    expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Colunas 4", "Índices e restrições 1", "Sequências 0"]);
+    expect(within(browser).getByRole("button", { name: "▸ email" })).toBeInTheDocument();
+    await userEvent.click(within(tabs).getByRole("tab", { name: /Índices e restrições/ }));
+    const idx = within(browser).getByRole("table", { name: "Índices e restrições" });
+    expect(idx).toHaveTextContent("chave primária");
+    expect(idx).toHaveTextContent("pk_member");
+    expect(within(browser).queryByRole("button", { name: "▸ email" })).not.toBeInTheDocument();
+    await userEvent.click(within(tabs).getByRole("tab", { name: /Sequências/ }));
+    expect(within(browser).getByText(/Nenhuma coluna desta tabela usa sequência/)).toBeInTheDocument();
+    // o painel do meio continua com as sequências do schema e os botões de criar logo abaixo de cada lista
+    expect(within(browser).getByRole("button", { name: "member_code_seq" })).toBeInTheDocument();
+    expect(within(browser).getByRole("button", { name: "+ Criar sequência" })).toBeInTheDocument();
+  });
+
   it("escolhe a tabela e a coluna; operações sem sentido ficam desabilitadas com o motivo", async () => {
     const calls = fakeApi([...base, { method: "POST", path: "/requests", status: 201, body: detail() }, { path: "/requests/7", body: detail() }]);
     const browser = await openTable("iam", "member");

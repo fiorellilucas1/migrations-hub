@@ -7,4 +7,6 @@ router = APIRouter(tags=["users"])
 
 @router.get("/me")
 def get_me(user=Depends(current_user)):
-    return {k: user[k] for k in ("id", "github_id", "github_login", "name", "role", "can_approve", "is_active")}
+    """Quem age agora. Com "entrar como", é a pessoa simulada e `impersonated_by` diz quem está por trás."""
+    return {k: user[k] for k in ("id", "github_id", "github_login", "name", "role", "can_approve", "is_active",
+                                 "can_impersonate", "impersonated_by", "can_manage_users")}

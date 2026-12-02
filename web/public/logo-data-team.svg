@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Data Team">
+  <!-- Recriação provisória da logo DATA TEAM. Trocar pelo arquivo oficial quando houver. -->
+  <rect x="4" y="4" width="248" height="248" rx="36" fill="#2b2f7e"/>
+  <rect x="4" y="4" width="248" height="248" rx="36" fill="none" stroke="#4a4fa0" stroke-width="4"/>
+  <g fill="#ffffff">
+    <circle cx="26" cy="22" r="4"/><circle cx="40" cy="22" r="4"/>
+    <circle cx="26" cy="36" r="4"/><circle cx="40" cy="36" r="4"/>
+    <circle cx="26" cy="50" r="4"/>
+  </g>
+  <text x="128" y="128" text-anchor="middle" fill="#ffffff" font-family="'Arial Black', 'Helvetica Neue', Arial, sans-serif"
+        font-weight="900" font-size="84" letter-spacing="-3">DATA</text>
+  <text x="128" y="200" text-anchor="middle" fill="#9ea3d9" font-family="Arial, 'Helvetica Neue', sans-serif"
+        font-weight="400" font-size="46" letter-spacing="14">TEAM</text>
+</svg>

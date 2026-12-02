@@ -1,6 +1,7 @@
 """API do hub de migrations. Contrato: api/openapi.yaml."""
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, Request
@@ -8,13 +9,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import auth
+from . import auth, org_check
 from .db import make_pool
 from .git import make_provider
 from .routes import deployments, me, requests, review, scopes, tree, versions
 from .settings import load_settings
 
 PROBLEM = "application/problem+json"
+
+# Logs do próprio hub (hub.*: login, "entrar como", reconferência da org) no log do container.
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 def _problem(status: int, title: str, detail: str | None = None, errors: list | None = None) -> JSONResponse:
@@ -33,6 +37,7 @@ TITLES = {400: "Requisição inválida", 401: "Não autenticado", 403: "Sem perm
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.settings = load_settings()
+    app.state.org_checker = org_check.make_checker(app.state.settings)  # só no modo github
     app.state.pool = make_pool(app.state.settings.database_url)
     app.state.git = make_provider()  # o merge (POST /requests/{id}/merge) escreve na main
     yield

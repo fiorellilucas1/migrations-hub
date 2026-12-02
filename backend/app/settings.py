@@ -9,23 +9,60 @@ from dataclasses import dataclass
 class Settings:
     database_url: str
     session_secret: str
-    auth_mode: str  # "dev": login sem GitHub, com o usuário de HUB_DEV_USER_GITHUB_ID
+    auth_mode: str  # "dev": login sem GitHub, com o usuário de HUB_DEV_USER_GITHUB_ID; "github": login pelo GitHub
     dev_user_github_id: int | None
     cookie_secure: bool
     front_url: str
     session_hours: int = 8
+    # Login pelo GitHub (só em auth_mode="github"): o GitHub App e a org exigida.
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_org: str = ""
+    github_redirect_uri: str = ""
+    # Reconferência da org durante a sessão, com a credencial do próprio GitHub App (ver app/org_check.py).
+    github_app_id: str = ""
+    github_app_private_key: str = ""
+    org_recheck_minutes: int = 5
+
+
+GITHUB_VARS = ("HUB_GITHUB_CLIENT_ID", "HUB_GITHUB_CLIENT_SECRET", "HUB_GITHUB_ORG", "HUB_GITHUB_REDIRECT_URI",
+               "HUB_GITHUB_APP_ID", "HUB_GITHUB_APP_PRIVATE_KEY_FILE")
 
 
 def load_settings() -> Settings:
     secret = os.environ.get("HUB_SESSION_SECRET", "")
     if len(secret) < 32:
         raise RuntimeError("HUB_SESSION_SECRET precisa ter pelo menos 32 caracteres")
+    auth_mode = os.environ.get("HUB_AUTH_MODE", "github")
+    if auth_mode not in ("dev", "github"):
+        raise RuntimeError("HUB_AUTH_MODE precisa ser 'dev' ou 'github'")
+    if auth_mode == "github":
+        missing = [k for k in GITHUB_VARS if not os.environ.get(k)]
+        if missing:
+            raise RuntimeError(f"HUB_AUTH_MODE=github precisa de {', '.join(missing)}")
+    private_key = ""
+    if auth_mode == "github":
+        key_file = os.environ["HUB_GITHUB_APP_PRIVATE_KEY_FILE"]
+        try:
+            with open(key_file, encoding="utf-8") as f:
+                private_key = f.read()
+        except OSError as e:
+            raise RuntimeError(f"HUB_GITHUB_APP_PRIVATE_KEY_FILE: não deu para ler {key_file} ({e.strerror})") from e
+        if "PRIVATE KEY" not in private_key:
+            raise RuntimeError(f"HUB_GITHUB_APP_PRIVATE_KEY_FILE: {key_file} não é uma chave privada (.pem) do GitHub App")
     dev_user = os.environ.get("HUB_DEV_USER_GITHUB_ID")
     return Settings(
         database_url=os.environ["HUB_DATABASE_URL"],
         session_secret=secret,
-        auth_mode=os.environ.get("HUB_AUTH_MODE", "github"),
+        auth_mode=auth_mode,
         dev_user_github_id=int(dev_user) if dev_user else None,
         cookie_secure=os.environ.get("HUB_COOKIE_SECURE", "true").lower() != "false",
         front_url=os.environ.get("HUB_FRONT_URL", "/"),
+        github_client_id=os.environ.get("HUB_GITHUB_CLIENT_ID", ""),
+        github_client_secret=os.environ.get("HUB_GITHUB_CLIENT_SECRET", ""),
+        github_org=os.environ.get("HUB_GITHUB_ORG", ""),
+        github_redirect_uri=os.environ.get("HUB_GITHUB_REDIRECT_URI", ""),
+        github_app_id=os.environ.get("HUB_GITHUB_APP_ID", ""),
+        github_app_private_key=private_key,
+        org_recheck_minutes=int(os.environ.get("HUB_GITHUB_ORG_RECHECK_MINUTES", "5")),
     )
