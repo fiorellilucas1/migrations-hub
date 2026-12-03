@@ -8,7 +8,7 @@ import re
 import sys
 from html import escape
 
-LANES = ["Pessoa / front", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "target-db"]
+LANES = ["Pessoa / front", "Claude (MCP)", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "target-db"]
 X = {name: 120 + i * 205 for i, name in enumerate(LANES)}
 W = 120 + (len(LANES) - 1) * 205 + 120
 
@@ -23,10 +23,21 @@ STEPS = [
         ("Pessoa / front", "hub-api", "GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)"),
     ]),
     ("2. Criar requisição", "#3b5bdb", [
+        ("Pessoa / front", "hub-api", "GET /scopes, /scopes/{escopo}/schema: navega pelo schema (lido pelo runner, 4b)"),
+        ("hub-api", "hub-db", "scope_schema (colunas, índices, FKs, sequências)"),
         ("Pessoa / front", "hub-api", "POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar"),
         ("Pessoa / front", "hub-api", "POST /requests (pede can_create; guiado: 13 operações | SQL + rollback)"),
-        ("hub-api", "hub-api", "generate(): YAML ou SQL do changeset"),
-        ("hub-api", "hub-db", "INSERT requests (awaiting_publish | generation_failed)"),
+        ("hub-api", "hub-api", "generate(): YAML do changeset, com os fatos das colunas (rollback do default e da PK)"),
+        ("hub-api", "hub-db", "INSERT requests (created_via = web; awaiting_publish | generation_failed)"),
+    ]),
+    ("2b. Criar pelo MCP (Claude Code, Cursor, VS Code)", "#1971c2", [
+        ("Pessoa / front", "hub-api", "Integrar ao Claude: POST /me/tokens → chave hub_... (aparece uma vez)"),
+        ("hub-api", "hub-db", "INSERT api_tokens (só o SHA-256)"),
+        ("Claude (MCP)", "hub-api", "POST /api/v1/mcp (Bearer hub_...): listar_escopos, descrever_schema"),
+        ("hub-api", "hub-db", "a cada ferramenta: chave válida, dono ativo (e na org); last_used_at"),
+        ("Claude (MCP)", "hub-api", "previa_requisicao → erros | preview_id (HMAC do conteúdo)"),
+        ("Claude (MCP)", "hub-api", "criar_requisicao(requisicao, preview_id), depois da confirmação da pessoa"),
+        ("hub-api", "hub-db", "INSERT requests (created_via = mcp); segue na etapa 3"),
     ]),
     ("3. Publicar no Git", "#2f9e44", [
         ("hub-worker", "hub-db", "pega requests awaiting_publish (SKIP LOCKED)"),
@@ -40,6 +51,12 @@ STEPS = [
         ("hub-runner", "check-db", "Liquibase: update (main), update-sql → lint (Squawk + irreversible)"),
         ("hub-runner", "check-db", "update, rollback-count-sql (guarda), rollback-count, update"),
         ("hub-runner", "hub-db", "result + status: awaiting_dba | rejected (+ decisão automática)"),
+    ]),
+    ("4b. Estado do schema por escopo (runner com a fila vazia)", "#e8590c", [
+        ("hub-runner", "hub-db", "escopos sem estado ou com a main mudada"),
+        ("hub-runner", "check-db", "CREATE DATABASE state_<escopo> TEMPLATE baseline; liquibase update (main)"),
+        ("hub-runner", "check-db", "lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências"),
+        ("hub-runner", "hub-db", "UPSERT scope_schema (columns, objects, main_version); DROP state_<escopo>"),
     ]),
     ("5. Revisão do DBA", "#9c36b5", [
         ("Pessoa / front", "hub-api", "POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)"),
@@ -100,8 +117,9 @@ def svg() -> str:
     out.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
                'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif">')
     out.append("<title>Fluxo do hub em sequência</title>")
-    out.append("<desc>Mensagens entre a pessoa (front), os serviços do hub e os bancos, em dez etapas: login, criar a "
-               "requisição (com a prévia), publicar no Git, checar (com o lint e a captura do SQL de rollback), revisão "
+    out.append("<desc>Mensagens entre a pessoa (front), um cliente de IA pelo MCP, os serviços do hub e os bancos: login, "
+               "criar a requisição pela tela (navegando pelo schema, com a prévia) ou pelo MCP (chave pessoal e prévia "
+               "obrigatória), publicar no Git, o estado do schema por escopo, checar (com o lint e a captura do SQL de rollback), revisão "
                "do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira "
                "versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões.</desc>")
     out.append("""<style>
@@ -136,7 +154,7 @@ def svg() -> str:
 
 
 # Mermaid: um apelido curto por participante; cada etapa é um bloco colorido com o título numa nota.
-ALIAS = {"Pessoa / front": "P", "hub-api": "API", "hub-db": "DB", "hub-worker": "W", "hub-git": "GIT",
+ALIAS = {"Pessoa / front": "P", "Claude (MCP)": "AI", "hub-api": "API", "hub-db": "DB", "hub-worker": "W", "hub-git": "GIT",
          "hub-runner": "R", "check-db": "CDB", "hub-deployer": "D", "target-db": "TDB"}
 
 

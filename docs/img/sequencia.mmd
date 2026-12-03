@@ -1,6 +1,7 @@
 sequenceDiagram
     autonumber
     participant P as Pessoa / front
+    participant AI as Claude (MCP)
     participant API as hub-api
     participant DB as hub-db
     participant W as hub-worker
@@ -20,10 +21,22 @@ sequenceDiagram
     end
     rect rgba(59, 91, 219, 0.12)
         Note over P,TDB: 2. Criar requisição
+        P->>API: GET /scopes, /scopes/#123;escopo#125;/schema: navega pelo schema (lido pelo runner, 4b)
+        API->>DB: scope_schema (colunas, índices, FKs, sequências)
         P->>API: POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar
         P->>API: POST /requests (pede can_create, guiado: 13 operações | SQL + rollback)
-        API->>API: generate(): YAML ou SQL do changeset
-        API->>DB: INSERT requests (awaiting_publish | generation_failed)
+        API->>API: generate(): YAML do changeset, com os fatos das colunas (rollback do default e da PK)
+        API->>DB: INSERT requests (created_via = web, awaiting_publish | generation_failed)
+    end
+    rect rgba(25, 113, 194, 0.12)
+        Note over P,TDB: 2b. Criar pelo MCP (Claude Code, Cursor, VS Code)
+        P->>API: Integrar ao Claude: POST /me/tokens → chave hub_... (aparece uma vez)
+        API->>DB: INSERT api_tokens (só o SHA-256)
+        AI->>API: POST /api/v1/mcp (Bearer hub_...): listar_escopos, descrever_schema
+        API->>DB: a cada ferramenta: chave válida, dono ativo (e na org), last_used_at
+        AI->>API: previa_requisicao → erros | preview_id (HMAC do conteúdo)
+        AI->>API: criar_requisicao(requisicao, preview_id), depois da confirmação da pessoa
+        API->>DB: INSERT requests (created_via = mcp), segue na etapa 3
     end
     rect rgba(47, 158, 68, 0.12)
         Note over P,TDB: 3. Publicar no Git
@@ -39,6 +52,13 @@ sequenceDiagram
         R->>CDB: Liquibase: update (main), update-sql → lint (Squawk + irreversible)
         R->>CDB: update, rollback-count-sql (guarda), rollback-count, update
         R->>DB: result + status: awaiting_dba | rejected (+ decisão automática)
+    end
+    rect rgba(232, 89, 12, 0.12)
+        Note over P,TDB: 4b. Estado do schema por escopo (runner com a fila vazia)
+        R->>DB: escopos sem estado ou com a main mudada
+        R->>CDB: CREATE DATABASE state_#lt;escopo#gt; TEMPLATE baseline, liquibase update (main)
+        R->>CDB: lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências
+        R->>DB: UPSERT scope_schema (columns, objects, main_version), DROP state_#lt;escopo#gt;
     end
     rect rgba(156, 54, 181, 0.12)
         Note over P,TDB: 5. Revisão do DBA
