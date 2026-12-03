@@ -184,3 +184,24 @@ class DeploymentCreate(Strict):
 class RollbackCreate(Strict):
     """Voltar o banco até a versão `to_version`: desfaz as aplicadas acima dela, da maior para a menor."""
     to_version: int = Field(ge=0)
+
+
+class UserChange(Strict):
+    """Mudança de um usuário na tela Gestão. Só os campos enviados mudam.
+
+    Trocar `role` aplica as permissões padrão do papel; os campos enviados junto valem por cima delas.
+    """
+    id: int
+    role: Literal["viewer", "dev", "dba"] | None = None
+    can_create: bool | None = None
+    can_merge: bool | None = None
+    can_approve: bool | None = None
+    can_deploy_dev: bool | None = None
+    can_deploy_stg: bool | None = None
+    can_deploy_prod: bool | None = None
+    can_manage_users: bool | None = None
+    is_active: bool | None = None
+
+
+class UsersPatch(Strict):
+    changes: list[UserChange] = Field(min_length=1, max_length=200)

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1880 2030" width="1880" height="2030" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1880 2272" width="1880" height="2272" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Fluxo do hub em sequência</title>
-<desc>Mensagens entre a pessoa (front), os serviços do hub e os bancos, em nove etapas: login, criar a requisição (com a prévia), publicar no Git, checar (com o lint e a captura do SQL de rollback), revisão do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira versão nova) e o rollback de emergência, só no banco.</desc>
+<desc>Mensagens entre a pessoa (front), os serviços do hub e os bancos, em dez etapas: login, criar a requisição (com a prévia), publicar no Git, checar (com o lint e a captura do SQL de rollback), revisão do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões.</desc>
 <style>
 .bg{fill:#ffffff}.lane{fill:#eef2ff;stroke:#4c6ef5;stroke-width:1.5}.lname{fill:#1f2328;font-size:15px;font-weight:700}
 .life{stroke:#adb5bd;stroke-width:1;stroke-dasharray:4 4}.lbl{fill:#1f2328;font-size:12.5px}.arrow{stroke:#495057;stroke-width:1.4;fill:none}
@@ -8,50 +8,52 @@
 @media (prefers-color-scheme: dark){.bg{fill:#0d1117}.lane{fill:#16223b;stroke:#6d8cff}.lname,.lbl{fill:#e6edf3}.life{stroke:#484f58}.arrow{stroke:#9198a1}.head{fill:#9198a1}}
 </style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
-<rect class="bg" x="0" y="0" width="1880" height="2030"/>
-<rect x="14" y="96" width="1852" height="226" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
+<rect class="bg" x="0" y="0" width="1880" height="2272"/>
+<rect x="14" y="96" width="1852" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="117" fill="#3b5bdb">1. Login</text>
-<rect x="14" y="338" width="1852" height="192" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="359" fill="#3b5bdb">2. Criar requisição</text>
-<rect x="14" y="546" width="1852" height="148" rx="10" fill="#2f9e44" fill-opacity="0.05" stroke="#2f9e44" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="567" fill="#2f9e44">3. Publicar no Git</text>
-<rect x="14" y="710" width="1852" height="250" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="731" fill="#e8590c">4. Checar</text>
-<rect x="14" y="976" width="1852" height="114" rx="10" fill="#9c36b5" fill-opacity="0.05" stroke="#9c36b5" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="997" fill="#9c36b5">5. Revisão do DBA</text>
-<rect x="14" y="1106" width="1852" height="182" rx="10" fill="#c92a2a" fill-opacity="0.05" stroke="#c92a2a" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1127" fill="#c92a2a">6. Merge</text>
-<rect x="14" y="1304" width="1852" height="318" rx="10" fill="#0c8599" fill-opacity="0.05" stroke="#0c8599" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1325" fill="#0c8599">7. Deploy (linear: até a versão N)</text>
-<rect x="14" y="1638" width="1852" height="158" rx="10" fill="#5f3dc4" fill-opacity="0.05" stroke="#5f3dc4" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1659" fill="#5f3dc4">8. Reverter uma versão (para a frente)</text>
-<rect x="14" y="1812" width="1852" height="182" rx="10" fill="#868e96" fill-opacity="0.05" stroke="#868e96" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1833" fill="#868e96">9. Rollback de emergência (só o banco, sem requisição)</text>
-<line class="life" x1="120" y1="70" x2="120" y2="2020"/>
+<rect x="14" y="372" width="1852" height="192" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="393" fill="#3b5bdb">2. Criar requisição</text>
+<rect x="14" y="580" width="1852" height="148" rx="10" fill="#2f9e44" fill-opacity="0.05" stroke="#2f9e44" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="601" fill="#2f9e44">3. Publicar no Git</text>
+<rect x="14" y="744" width="1852" height="250" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="765" fill="#e8590c">4. Checar</text>
+<rect x="14" y="1010" width="1852" height="114" rx="10" fill="#9c36b5" fill-opacity="0.05" stroke="#9c36b5" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1031" fill="#9c36b5">5. Revisão do DBA</text>
+<rect x="14" y="1140" width="1852" height="182" rx="10" fill="#c92a2a" fill-opacity="0.05" stroke="#c92a2a" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1161" fill="#c92a2a">6. Merge</text>
+<rect x="14" y="1338" width="1852" height="318" rx="10" fill="#0c8599" fill-opacity="0.05" stroke="#0c8599" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1359" fill="#0c8599">7. Deploy (linear: até a versão N)</text>
+<rect x="14" y="1672" width="1852" height="158" rx="10" fill="#5f3dc4" fill-opacity="0.05" stroke="#5f3dc4" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1693" fill="#5f3dc4">8. Reverter uma versão (para a frente)</text>
+<rect x="14" y="1846" width="1852" height="182" rx="10" fill="#868e96" fill-opacity="0.05" stroke="#868e96" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1867" fill="#868e96">9. Rollback de emergência (só o banco, sem requisição)</text>
+<rect x="14" y="2044" width="1852" height="192" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="2065" fill="#e67700">10. Gestão (só gestor: can_manage_users)</text>
+<line class="life" x1="120" y1="70" x2="120" y2="2262"/>
 <rect class="lane" x="28" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="120" y="53" text-anchor="middle">Pessoa / front</text>
-<line class="life" x1="325" y1="70" x2="325" y2="2020"/>
+<line class="life" x1="325" y1="70" x2="325" y2="2262"/>
 <rect class="lane" x="233" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="325" y="53" text-anchor="middle">hub-api</text>
-<line class="life" x1="530" y1="70" x2="530" y2="2020"/>
+<line class="life" x1="530" y1="70" x2="530" y2="2262"/>
 <rect class="lane" x="438" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="530" y="53" text-anchor="middle">hub-db</text>
-<line class="life" x1="735" y1="70" x2="735" y2="2020"/>
+<line class="life" x1="735" y1="70" x2="735" y2="2262"/>
 <rect class="lane" x="643" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="735" y="53" text-anchor="middle">hub-worker</text>
-<line class="life" x1="940" y1="70" x2="940" y2="2020"/>
+<line class="life" x1="940" y1="70" x2="940" y2="2262"/>
 <rect class="lane" x="848" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="940" y="53" text-anchor="middle">hub-git</text>
-<line class="life" x1="1145" y1="70" x2="1145" y2="2020"/>
+<line class="life" x1="1145" y1="70" x2="1145" y2="2262"/>
 <rect class="lane" x="1053" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1145" y="53" text-anchor="middle">hub-runner</text>
-<line class="life" x1="1350" y1="70" x2="1350" y2="2020"/>
+<line class="life" x1="1350" y1="70" x2="1350" y2="2262"/>
 <rect class="lane" x="1258" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1350" y="53" text-anchor="middle">check-db</text>
-<line class="life" x1="1555" y1="70" x2="1555" y2="2020"/>
+<line class="life" x1="1555" y1="70" x2="1555" y2="2262"/>
 <rect class="lane" x="1463" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1555" y="53" text-anchor="middle">hub-deployer</text>
-<line class="life" x1="1760" y1="70" x2="1760" y2="2020"/>
+<line class="life" x1="1760" y1="70" x2="1760" y2="2262"/>
 <rect class="lane" x="1668" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1760" y="53" text-anchor="middle">target-db</text>
 <line class="arrow" x1="120" y1="142" x2="321" y2="142" marker-end="url(#a)"/>
@@ -64,72 +66,82 @@
 <text class="lbl" x="335" y="248">users por github_id: novo vira leitor; ativo?; atualiza login e nome</text>
 <line class="arrow" x1="325" y1="288" x2="124" y2="288" marker-end="url(#a)"/>
 <text class="lbl" x="130" y="282">302 + cookie hub_session (HMAC, 8 h) | /login?erro=&lt;motivo&gt;</text>
-<line class="arrow" x1="120" y1="384" x2="321" y2="384" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="378">POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar</text>
+<line class="arrow" x1="120" y1="322" x2="321" y2="322" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="316">GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)</text>
 <line class="arrow" x1="120" y1="418" x2="321" y2="418" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="412">POST /requests (guiado: 13 operações | SQL + rollback)</text>
-<path class="arrow" d="M325,448 h44 v16 h-40" marker-end="url(#a)"/>
-<text class="lbl" x="377" y="460">generate(): YAML ou SQL do changeset</text>
-<line class="arrow" x1="325" y1="496" x2="526" y2="496" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="490">INSERT requests (awaiting_publish | generation_failed)</text>
-<line class="arrow" x1="735" y1="592" x2="534" y2="592" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="586">pega requests awaiting_publish (SKIP LOCKED)</text>
-<line class="arrow" x1="735" y1="626" x2="936" y2="626" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="620">push branch migration/&lt;id&gt;-&lt;slug&gt; (commit da pessoa)</text>
-<line class="arrow" x1="735" y1="660" x2="534" y2="660" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="654">INSERT migrations + check_runs queued; status awaiting_checks</text>
-<line class="arrow" x1="1145" y1="756" x2="534" y2="756" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="750">pega check_runs queued (SKIP LOCKED); status checking</text>
-<line class="arrow" x1="1145" y1="790" x2="944" y2="790" marker-end="url(#a)"/>
-<text class="lbl" x="950" y="784">git show: arquivos da main + do PR</text>
-<line class="arrow" x1="1145" y1="824" x2="1346" y2="824" marker-end="url(#a)"/>
-<text class="lbl" x="1155" y="818">CREATE DATABASE run_&lt;id&gt; TEMPLATE baseline (por escopo)</text>
+<text class="lbl" x="130" y="412">POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar</text>
+<line class="arrow" x1="120" y1="452" x2="321" y2="452" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="446">POST /requests (pede can_create; guiado: 13 operações | SQL + rollback)</text>
+<path class="arrow" d="M325,482 h44 v16 h-40" marker-end="url(#a)"/>
+<text class="lbl" x="377" y="494">generate(): YAML ou SQL do changeset</text>
+<line class="arrow" x1="325" y1="530" x2="526" y2="530" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="524">INSERT requests (awaiting_publish | generation_failed)</text>
+<line class="arrow" x1="735" y1="626" x2="534" y2="626" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="620">pega requests awaiting_publish (SKIP LOCKED)</text>
+<line class="arrow" x1="735" y1="660" x2="936" y2="660" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="654">push branch migration/&lt;id&gt;-&lt;slug&gt; (commit da pessoa)</text>
+<line class="arrow" x1="735" y1="694" x2="534" y2="694" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="688">INSERT migrations + check_runs queued; status awaiting_checks</text>
+<line class="arrow" x1="1145" y1="790" x2="534" y2="790" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="784">pega check_runs queued (SKIP LOCKED); status checking</text>
+<line class="arrow" x1="1145" y1="824" x2="944" y2="824" marker-end="url(#a)"/>
+<text class="lbl" x="950" y="818">git show: arquivos da main + do PR</text>
 <line class="arrow" x1="1145" y1="858" x2="1346" y2="858" marker-end="url(#a)"/>
-<text class="lbl" x="1155" y="852">Liquibase: update (main), update-sql → lint (Squawk + irreversible)</text>
+<text class="lbl" x="1155" y="852">CREATE DATABASE run_&lt;id&gt; TEMPLATE baseline (por escopo)</text>
 <line class="arrow" x1="1145" y1="892" x2="1346" y2="892" marker-end="url(#a)"/>
-<text class="lbl" x="1155" y="886">update, rollback-count-sql (guarda), rollback-count, update</text>
-<line class="arrow" x1="1145" y1="926" x2="534" y2="926" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="920">result + status: awaiting_dba | rejected (+ decisão automática)</text>
-<line class="arrow" x1="120" y1="1022" x2="321" y2="1022" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1016">POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)</text>
-<line class="arrow" x1="325" y1="1056" x2="526" y2="1056" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="1050">INSERT decisions; status approved | rejected</text>
-<line class="arrow" x1="120" y1="1152" x2="321" y2="1152" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1146">POST /requests/{id}/merge</text>
-<line class="arrow" x1="325" y1="1186" x2="526" y2="1186" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="1180">nextval(migration_version_seq) → versão N</text>
-<line class="arrow" x1="325" y1="1220" x2="936" y2="1220" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="1214">push main: merge --no-ff + changelogs/changelog.yaml</text>
-<line class="arrow" x1="325" y1="1254" x2="526" y2="1254" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="1248">version_number, merge_commit_sha; status merged</text>
-<line class="arrow" x1="120" y1="1350" x2="321" y2="1350" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1344">GET /target-databases/{id}/pending (prévia, SQL do check)</text>
+<text class="lbl" x="1155" y="886">Liquibase: update (main), update-sql → lint (Squawk + irreversible)</text>
+<line class="arrow" x1="1145" y1="926" x2="1346" y2="926" marker-end="url(#a)"/>
+<text class="lbl" x="1155" y="920">update, rollback-count-sql (guarda), rollback-count, update</text>
+<line class="arrow" x1="1145" y1="960" x2="534" y2="960" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="954">result + status: awaiting_dba | rejected (+ decisão automática)</text>
+<line class="arrow" x1="120" y1="1056" x2="321" y2="1056" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="1050">POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)</text>
+<line class="arrow" x1="325" y1="1090" x2="526" y2="1090" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="1084">INSERT decisions; status approved | rejected</text>
+<line class="arrow" x1="120" y1="1186" x2="321" y2="1186" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="1180">POST /requests/{id}/merge (pede can_merge)</text>
+<line class="arrow" x1="325" y1="1220" x2="526" y2="1220" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="1214">nextval(migration_version_seq) → versão N</text>
+<line class="arrow" x1="325" y1="1254" x2="936" y2="1254" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="1248">push main: merge --no-ff + changelogs/changelog.yaml</text>
+<line class="arrow" x1="325" y1="1288" x2="526" y2="1288" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="1282">version_number, merge_commit_sha; status merged</text>
 <line class="arrow" x1="120" y1="1384" x2="321" y2="1384" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1378">POST /deployments {target_database_id, to_version}</text>
-<line class="arrow" x1="325" y1="1418" x2="526" y2="1418" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="1412">regras (fora de dev, exige dev); INSERT deployments queued, um por versão</text>
-<line class="arrow" x1="1555" y1="1452" x2="534" y2="1452" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="1446">pega deployments queued (SKIP LOCKED + lock do banco); running</text>
-<line class="arrow" x1="1555" y1="1486" x2="1756" y2="1486" marker-end="url(#a)"/>
-<text class="lbl" x="1565" y="1480">databasechangelog: já aplicada?</text>
-<line class="arrow" x1="1555" y1="1520" x2="944" y2="1520" marker-end="url(#a)"/>
-<text class="lbl" x="950" y="1514">git show &lt;merge_commit_sha&gt;:&lt;arquivo&gt;</text>
-<line class="arrow" x1="1555" y1="1554" x2="1756" y2="1554" marker-end="url(#a)"/>
-<text class="lbl" x="1565" y="1548">liquibase update (filtro do cliente, lock_timeout)</text>
-<line class="arrow" x1="1555" y1="1588" x2="534" y2="1588" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="1582">succeeded | failed (+ canceled nas seguintes), log</text>
-<line class="arrow" x1="120" y1="1684" x2="321" y2="1684" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1678">POST /versions/{n}/revert</text>
-<line class="arrow" x1="325" y1="1718" x2="526" y2="1718" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="1712">INSERT requests &#x27;Reverte vN&#x27; (SQL = rollback da versão, reverts_version = N)</text>
-<path class="arrow" d="M325,1748 h44 v16 h-40" marker-end="url(#a)"/>
-<text class="lbl" x="377" y="1760">segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem</text>
-<line class="arrow" x1="120" y1="1858" x2="321" y2="1858" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1852">POST /target-databases/{id}/rollback {to_version}</text>
-<line class="arrow" x1="325" y1="1892" x2="526" y2="1892" marker-end="url(#a)"/>
-<text class="lbl" x="335" y="1886">INSERT deployments rollback, da maior para a menor</text>
-<line class="arrow" x1="1555" y1="1926" x2="1756" y2="1926" marker-end="url(#a)"/>
-<text class="lbl" x="1565" y="1920">liquibase rollback-count --count=1</text>
-<line class="arrow" x1="1555" y1="1960" x2="534" y2="1960" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="1954">succeeded | failed, log: a versão volta a ser pendente</text>
+<text class="lbl" x="130" y="1378">GET /target-databases/{id}/pending (prévia, SQL do check)</text>
+<line class="arrow" x1="120" y1="1418" x2="321" y2="1418" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="1412">POST /deployments {target_database_id, to_version}</text>
+<line class="arrow" x1="325" y1="1452" x2="526" y2="1452" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="1446">regras (can_deploy_&lt;env do banco&gt;; fora de dev, exige dev); INSERT deployments queued, um por versão</text>
+<line class="arrow" x1="1555" y1="1486" x2="534" y2="1486" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="1480">pega deployments queued (SKIP LOCKED + lock do banco); running</text>
+<line class="arrow" x1="1555" y1="1520" x2="1756" y2="1520" marker-end="url(#a)"/>
+<text class="lbl" x="1565" y="1514">databasechangelog: já aplicada?</text>
+<line class="arrow" x1="1555" y1="1554" x2="944" y2="1554" marker-end="url(#a)"/>
+<text class="lbl" x="950" y="1548">git show &lt;merge_commit_sha&gt;:&lt;arquivo&gt;</text>
+<line class="arrow" x1="1555" y1="1588" x2="1756" y2="1588" marker-end="url(#a)"/>
+<text class="lbl" x="1565" y="1582">liquibase update (filtro do cliente, lock_timeout)</text>
+<line class="arrow" x1="1555" y1="1622" x2="534" y2="1622" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="1616">succeeded | failed (+ canceled nas seguintes), log</text>
+<line class="arrow" x1="120" y1="1718" x2="321" y2="1718" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="1712">POST /versions/{n}/revert</text>
+<line class="arrow" x1="325" y1="1752" x2="526" y2="1752" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="1746">INSERT requests &#x27;Reverte vN&#x27; (SQL = rollback da versão, reverts_version = N)</text>
+<path class="arrow" d="M325,1782 h44 v16 h-40" marker-end="url(#a)"/>
+<text class="lbl" x="377" y="1794">segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem</text>
+<line class="arrow" x1="120" y1="1892" x2="321" y2="1892" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="1886">POST /target-databases/{id}/rollback {to_version} (pede can_deploy_&lt;env&gt;)</text>
+<line class="arrow" x1="325" y1="1926" x2="526" y2="1926" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="1920">INSERT deployments rollback, da maior para a menor</text>
+<line class="arrow" x1="1555" y1="1960" x2="1756" y2="1960" marker-end="url(#a)"/>
+<text class="lbl" x="1565" y="1954">liquibase rollback-count --count=1</text>
+<line class="arrow" x1="1555" y1="1994" x2="534" y2="1994" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="1988">succeeded | failed, log: a versão volta a ser pendente</text>
+<line class="arrow" x1="120" y1="2090" x2="321" y2="2090" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2084">GET /users?q&amp;page (8 por página, busca por login ou nome)</text>
+<line class="arrow" x1="120" y1="2124" x2="321" y2="2124" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2118">PATCH /users {changes} (as chaves acumuladas, em lote)</text>
+<path class="arrow" d="M325,2154 h44 v16 h-40" marker-end="url(#a)"/>
+<text class="lbl" x="377" y="2166">regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca</text>
+<line class="arrow" x1="325" y1="2202" x2="526" y2="2202" marker-end="url(#a)"/>
+<text class="lbl" x="335" y="2196">UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)</text>
 </svg>

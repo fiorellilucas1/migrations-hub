@@ -37,6 +37,7 @@ log = logging.getLogger("hub.auth")
 INACTIVE = "Seu acesso ao hub está desativado. Fale com um DBA."
 OUT_OF_ORG = "Sua conta do GitHub não é mais membro da organização {org}. Peça acesso a um DBA."
 READ_ONLY = "Você tem acesso só de leitura. Para pedir ou corrigir migrations, peça permissão a um DBA ou gestor."
+NO_CREATE = "Você não tem permissão para criar ou corrigir requisições (can_create). Peça a um gestor."
 
 
 def _sign(secret: str, payload: str) -> str:
@@ -78,7 +79,8 @@ def read_as(secret: str, value: str | None) -> tuple[int, int] | None:
     return int(target), int(real)
 
 
-USER_COLS = "id, github_id, github_login, name, role, can_approve, is_active, can_impersonate, can_manage_users, is_bootstrap"
+USER_COLS = ("id, github_id, github_login, name, role, can_approve, is_active, can_impersonate, can_manage_users, "
+             "is_bootstrap, can_create, can_merge, can_deploy_dev, can_deploy_stg, can_deploy_prod")
 
 
 def session_user(request: Request, conn: Connection) -> dict[str, Any]:
@@ -228,10 +230,25 @@ def logout(request: Request, user: dict = Depends(current_user)):
 
 
 def require_writer(user: dict = Depends(current_user)) -> dict[str, Any]:
-    """Leitor (viewer) só vê: criar ou corrigir requisição pede o papel dev ou dba."""
+    """Criar ou corrigir requisição pede `can_create`. Leitor (viewer) nunca tem: só vê."""
     if user["role"] == "viewer":
         raise HTTPException(403, READ_ONLY)
+    if not user["can_create"]:
+        raise HTTPException(403, NO_CREATE)
     return user
+
+
+def require_manager(user: dict = Depends(current_user)) -> dict[str, Any]:
+    """Tela Gestão: só gestor (`can_manage_users`) vê e muda as permissões dos outros."""
+    if not user["can_manage_users"]:
+        raise HTTPException(403, "Só gestor (can_manage_users) vê e muda as permissões dos usuários.")
+    return user
+
+
+def require_deploy(user: dict, environment: str) -> None:
+    """Deploy e rollback pedem a permissão do ambiente do banco (`can_deploy_dev`, `_stg` ou `_prod`)."""
+    if not user.get(f"can_deploy_{environment}"):
+        raise HTTPException(403, f"Você não tem permissão de deploy em {environment} (can_deploy_{environment}).")
 
 
 @router.get("/bootstrap")

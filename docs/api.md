@@ -22,7 +22,7 @@ A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse co
 | `POST /auth/impersonate/stop` | Apaga o `hub_as`: volta a ser você. |
 | `POST /auth/logout` | Apaga os cookies `hub_session` e `hub_as`. Responde 204. |
 
-**Quem entra:** no modo github, quem é **membro ativo da org** `HUB_GITHUB_ORG` e não está desativado em `hub.users`. No primeiro login a pessoa é criada como **leitor** (`viewer`): vê tudo, mas criar ou corrigir requisição responde 403 ("acesso só de leitura") e o resto já pede DBA. Permissão a mais é dada por um DBA ou gestor (`can_manage_users`; a tela é o futuro painel admin, até lá por SQL). Não há usuário e senha. A sessão dura 8 h.
+**Quem entra:** no modo github, quem é **membro ativo da org** `HUB_GITHUB_ORG` e não está desativado em `hub.users`. No primeiro login a pessoa é criada como **leitor** (`viewer`): vê tudo, mas criar ou corrigir requisição responde 403 ("acesso só de leitura") e o resto já pede DBA. Permissão a mais é dada por um gestor (`can_manage_users`) na tela Gestão (`GET`/`PATCH /users`). Não há usuário e senha. A sessão dura 8 h.
 
 **Usuário inicial:** `hub-inicial` (`is_bootstrap`, todas as permissões), criado pela migration `0015`, para configurar o pessoal numa instalação nova. Não tem conta no GitHub: entra por `GET /auth/bootstrap` e não passa pela checagem da org. Enquanto existir, quem conhece o caminho entra como ele: depois de configurar o pessoal, **exclua**.
 
@@ -73,8 +73,24 @@ Devolve o usuário logado.
 
 ```json
 { "id": 1, "github_id": 1001, "github_login": "dev-ana", "name": "Ana (dev)",
-  "role": "dev", "can_approve": false, "is_active": true }
+  "role": "dev", "can_approve": false, "is_active": true, "can_impersonate": false,
+  "impersonated_by": null, "can_manage_users": false, "can_create": true, "can_merge": false,
+  "can_deploy_dev": false, "can_deploy_stg": false, "can_deploy_prod": false }
 ```
+
+## `GET /users` e `PATCH /users` (gestor)
+
+A tela Gestão. Só quem tem `can_manage_users`; os outros recebem 403.
+
+`GET /users?q=&page=1&per_page=8`: os usuários em ordem de login, com todas as permissões, mais `total`, `page` e `per_page`. `q` busca no login ou no nome.
+
+`PATCH /users` grava várias mudanças numa transação só (se uma é recusada, nenhuma fica):
+
+```json
+{"changes": [{"id": 12, "role": "dba", "can_deploy_prod": false}, {"id": 15, "is_active": false}]}
+```
+
+Só os campos enviados mudam. Trocar `role` aplica as permissões padrão do papel (leitor: nenhuma; dev: `can_create`; dba: `can_create`, `can_merge`, `can_approve` e deploy nos três ambientes) e os campos enviados junto valem por cima. Responde 400 se um leitor ficaria com permissão de escrita, se alguém que não é dba ficaria com `can_approve`, se o gestor tira o próprio `can_manage_users` ou se desativa, ou se o mesmo `id` vem duas vezes. Cada campo que mudou vai para `hub.user_permission_changes` (de/para, quem mudou e quando).
 
 ## `POST /requests`
 
@@ -254,7 +270,7 @@ O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre
 - **202:** devolve o check em `queued`, com `requested_by` = o DBA que chamou. Nos checks automáticos, `requested_by` é `null`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `awaiting_checks`, e o resultado do check novo passa a valer para ela.
 - **409:** já existe um check em `queued` ou `running` para esse commit, ou a migration já foi mergeada (os checks valem até o merge: o arquivo já está na `main`, e o runner o incluiria duas vezes). Para mudar uma versão, reverta-a (`POST /versions/{n}/revert`) ou crie uma requisição nova.
 
-## `POST /requests/{id}/merge` (DBA)
+## `POST /requests/{id}/merge` (`can_merge`)
 
 Merge da requisição aprovada. Numa transação só:
 1. pega o próximo número da sequência: a **versão** (inteiro global, na ordem dos merges);
@@ -323,7 +339,7 @@ As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_mi
 
 Prévia de um deploy: as versões que `POST /deployments` com o mesmo `to_version` aplicaria, da menor para a maior, cada uma com `title`, `scope`, `file_path`, `changeset_id` e o `generated_sql` do check (o SQL do `liquibase update-sql` daquele changeset). Sem `to_version`, todas as pendentes. A API não acessa o banco de destino.
 
-## `POST /deployments` (DBA)
+## `POST /deployments` (`can_deploy_<ambiente do banco>`)
 
 ```json
 {"target_database_id": 1, "to_version": 7}
@@ -353,7 +369,7 @@ Reverte a versão `n` **para a frente**: cria uma requisição no modo SQL, tít
 | 404 | A versão não existe |
 | 409 | A versão já tem uma reversão aberta ou mergeada, ou é do modo guiado sem o rollback guardado (checada antes da captura): crie a reversão à mão, no modo SQL |
 
-## `POST /target-databases/{id}/rollback` (DBA) — emergência
+## `POST /target-databases/{id}/rollback` (`can_deploy_<ambiente do banco>`) — emergência
 
 ```json
 {"to_version": 3}

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request } from "./fakeApi";
+import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request, VIEWER } from "./fakeApi";
 import { hold } from "./hold";
 import { renderAt } from "./render";
 
@@ -68,7 +68,7 @@ describe("login e troca de usuário", () => {
   });
 
   it("leitor vê o aviso e não tem como criar requisição", async () => {
-    fakeApi([...base({ ...ANA, role: "viewer" }, "github"), { path: /^\/requests/, body: { items: [], next_cursor: null } }]);
+    fakeApi([...base(VIEWER, "github"), { path: /^\/requests/, body: { items: [], next_cursor: null } }]);
     renderAt("/requests/new");
     expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();   // /requests/new volta para a lista
     expect(screen.getByRole("note")).toHaveTextContent("acesso só de leitura");

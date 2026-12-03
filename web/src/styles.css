@@ -622,3 +622,42 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 .sb-detail .sb-table tr.sb-row:hover td { background: var(--accent-soft); }
 .sb-detail { overflow: auto; }
 .sb-detail .sb-table th, .sb-detail .sb-table td { white-space: nowrap; }
+
+/* Gestão (pages/Gestao.tsx): usuários e permissões, só para gestor. */
+.gestao-head { align-items: flex-end; }
+.gestao-search { width: 320px; max-width: 100%; }
+.gestao-search input { height: 38px; }
+.gestao-table { padding: 0; gap: 0; }
+.gestao-table .table-scroll { overflow-x: auto; }
+.gestao-table table { min-width: 1000px; }
+.gestao-table th, .gestao-table td { vertical-align: middle; padding: 10px 8px; }
+.gestao-table th:first-child, .gestao-table td:first-child { padding-left: 16px; }
+.gestao-table tr.groups th { padding-bottom: 0; border-bottom: none; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; text-align: center; }
+.gestao-table .group { border-left: 1px solid var(--line); }
+.gestao-table .c { text-align: center; }
+.gestao-table th.prod { color: var(--bad); }
+.gestao-table tbody tr:hover td { background: var(--code-bg); }
+.gestao-table tr.inactive .who-cell { opacity: .5; }
+.gestao-table .empty { padding: 32px 16px; text-align: center; margin: 0; }
+.who-cell { display: flex; align-items: center; gap: 10px; }
+.who-cell .avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 600; }
+.badge.you { margin-left: 6px; font-family: var(--sans); }
+select.role { font-size: 12px; padding: 4px 8px; border-color: transparent; }
+select.role.viewer { background: var(--warn-bg); color: var(--warn); }
+select.role.dev { background: var(--ok-bg); color: var(--ok); }
+select.role.dba { background: var(--accent-soft); color: var(--accent); }
+select.role.changed { border-color: var(--warn-mark); }
+.switch { position: relative; width: 36px; height: 20px; padding: 0; border-radius: 10px; border: 2px solid transparent; background: var(--line); }
+.switch .knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: left .12s; }
+.switch.on { background: var(--brand-2); }
+.switch.on.bad { background: var(--bad-strong); }
+.switch.on .knob { left: 18px; }
+.switch.changed { border-color: var(--warn-mark); }
+.switch:hover:not(:disabled) { border-color: var(--line-hover); }
+.switch.changed:hover:not(:disabled) { border-color: var(--warn-mark); }
+.switch:disabled { opacity: .45; }
+.pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.pager button { min-width: 34px; padding: 5px 10px; font-size: 13px; }
+.pager button.current { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.savebar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }
+.savebar.dirty { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }

@@ -202,9 +202,9 @@ def update_request(request_id: int, body: RequestUpdate, user=Depends(require_wr
 def merge_request(request_id: int, request: Request, user=Depends(current_user),
                   conn: Connection = Depends(get_conn, scope="function")):
     """Merge da requisição aprovada: dá o número da versão, junta a branch na `main` e atualiza o
-    `changelog.yaml` no mesmo commit. Só DBA. Tudo numa transação: se o Git falha, nada é gravado no hub."""
-    if user["role"] != "dba":
-        raise HTTPException(403, "Só DBA faz o merge.")
+    `changelog.yaml` no mesmo commit. Pede `can_merge`. Tudo numa transação: se o Git falha, nada é gravado no hub."""
+    if not user["can_merge"]:
+        raise HTTPException(403, "Você não tem permissão para fazer merge (can_merge).")
     # Um merge de cada vez: a ordem das versões e o changelog.yaml dependem disso.
     conn.execute("SELECT pg_advisory_xact_lock(hashtext('hub-merge'))")
     row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()

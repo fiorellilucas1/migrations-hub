@@ -5,6 +5,7 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { ImpersonationBanner, UserSwitcher } from "./components/UserSwitcher";
 import { Login } from "./pages/Login";
 import { EditRequest } from "./pages/EditRequest";
+import { Gestao } from "./pages/Gestao";
 import { GitTree } from "./pages/GitTree";
 import { NewRequest } from "./pages/NewRequest";
 import { RequestDetail } from "./pages/RequestDetail";
@@ -27,11 +28,12 @@ export function App() {
         <span className="brand"><Logo size={26} />Hub de migrations</span>
         <nav>
           <NavLink to="/" end>Requisições</NavLink>
-          {me.role !== "viewer" && <NavLink to="/requests/new">Nova</NavLink>}
+          {me.can_create && <NavLink to="/requests/new">Nova</NavLink>}
           {me.role === "dba" && <NavLink to="/review">Fila do DBA</NavLink>}
           <NavLink to="/versions">Versões</NavLink>
           <NavLink to="/databases">Bancos</NavLink>
           <NavLink to="/matrix">Matriz</NavLink>
+          {me.can_manage_users && <NavLink to="/gestao">Gestão</NavLink>}
         </nav>
         <div className="who">
           <UserSwitcher />
@@ -49,7 +51,7 @@ export function App() {
       <main>
         <Routes>
           <Route path="/" element={<RequestList />} />
-          <Route path="/requests/new" element={me.role === "viewer" ? <Navigate to="/" replace /> : <NewRequest />} />
+          <Route path="/requests/new" element={me.can_create ? <NewRequest /> : <Navigate to="/" replace />} />
           <Route path="/requests/:id" element={<RequestDetail />} />
           <Route path="/requests/:id/edit" element={<EditRequest />} />
           <Route path="/review" element={<ReviewQueue />} />
@@ -57,6 +59,7 @@ export function App() {
           <Route path="/databases" element={<TargetList />} />
           <Route path="/matrix" element={<VersionMatrix />} />
           <Route path="/databases/:id" element={<TargetDetail />} />
+          <Route path="/gestao" element={me.can_manage_users ? <Gestao /> : <Navigate to="/" replace />} />
           <Route path="*" element={<p>Página não encontrada.</p>} />
         </Routes>
       </main>

@@ -19,9 +19,10 @@ def client():
     assert os.environ.get("HUB_COOKIE_SECURE") == "false"
     with CheckedClient(create_app()) as c:
         with c.app.state.pool.connection() as conn:
-            conn.execute("""INSERT INTO users (github_id, github_login, name, role, can_approve)
-                            VALUES (1003, 'dba-caio', 'Caio (dba sem aprovação)', 'dba', false),
-                                   (1004, 'dba-duda', 'Duda (dba)', 'dba', true)
+            conn.execute("""INSERT INTO users (github_id, github_login, name, role, can_approve, can_create, can_merge,
+                                               can_deploy_dev, can_deploy_stg, can_deploy_prod)
+                            VALUES (1003, 'dba-caio', 'Caio (dba sem aprovação)', 'dba', false, true, true, true, true, true),
+                                   (1004, 'dba-duda', 'Duda (dba)', 'dba', true, true, true, true, true, true)
                             ON CONFLICT (github_id) DO NOTHING""")
         yield c
 

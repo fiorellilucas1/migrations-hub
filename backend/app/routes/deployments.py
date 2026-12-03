@@ -5,9 +5,9 @@
 - `GET /target-databases/{id}/pending`: prévia do que um deploy até a versão N aplicaria, com o SQL que o
   check gerou para cada versão (o mesmo `update-sql` do changeset). A API não acessa o banco de destino.
 - `POST /deployments`: aplicar até a versão N num banco. Um `deployment` por versão, em `queued`; quem
-  aplica é o deployer. Só DBA.
+  aplica é o deployer. Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`).
 - `POST /target-databases/{id}/rollback`: voltar o banco até a versão N. Um `deployment` `rollback` por
-  versão aplicada acima de N, da maior para a menor. Só DBA. Não há regra de ambiente nem trava por
+  versão aplicada acima de N, da maior para a menor. Pede a mesma permissão do deploy. Não há trava por
   operação irreversível (a trava é na aprovação).
 
 Uma versão vale para o banco se o escopo é `whitelabel` ou `client:<client do banco>`. Fora de dev, cada versão
@@ -20,10 +20,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Connection
 
-from ..auth import current_user
+from ..auth import current_user, require_deploy
 from ..db import get_conn
 from ..schemas import DeploymentCreate, RollbackCreate
-from .review import require_dba
 
 router = APIRouter(tags=["deployments"])
 
@@ -156,9 +155,10 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
 
 
 @router.post("/deployments", status_code=202)
-def create_deployments(body: DeploymentCreate, user=Depends(require_dba),
+def create_deployments(body: DeploymentCreate, user=Depends(current_user),
                        conn: Connection = Depends(get_conn, scope="function")):
     t = _target_or_404(conn, body.target_database_id, lock=True)  # o lock serializa dois POSTs no mesmo banco
+    require_deploy(user, t["environment"])
     if conn.execute("SELECT 1 FROM migrations WHERE version_number = %s", (body.to_version,)).fetchone() is None:
         raise HTTPException(409, f"A versão {body.to_version} não existe (nenhuma migration mergeada com esse número).")
     _no_deploy_running(conn, t["id"])
@@ -195,9 +195,10 @@ def _no_deploy_running(conn: Connection, target_database_id: int) -> None:
 
 
 @router.post("/target-databases/{target_database_id}/rollback", status_code=202)
-def rollback_target_database(target_database_id: int, body: RollbackCreate, user=Depends(require_dba),
+def rollback_target_database(target_database_id: int, body: RollbackCreate, user=Depends(current_user),
                              conn: Connection = Depends(get_conn, scope="function")):
     t = _target_or_404(conn, target_database_id, lock=True)
+    require_deploy(user, t["environment"])
     _no_deploy_running(conn, t["id"])
     applied = conn.execute("""SELECT migration_id, version_number FROM applied_migrations
                               WHERE target_database_id = %s ORDER BY version_number DESC""", (t["id"],)).fetchall()

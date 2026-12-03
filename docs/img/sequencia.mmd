@@ -16,11 +16,12 @@ sequenceDiagram
         API->>API: GitHub: troca o code, GET /user, membro ativo da org? (token descartado)
         API->>DB: users por github_id: novo vira leitor, ativo?, atualiza login e nome
         API->>P: 302 + cookie hub_session (HMAC, 8 h) | /login?erro=#lt;motivo#gt;
+        P->>API: GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)
     end
     rect rgba(59, 91, 219, 0.12)
         Note over P,TDB: 2. Criar requisição
         P->>API: POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar
-        P->>API: POST /requests (guiado: 13 operações | SQL + rollback)
+        P->>API: POST /requests (pede can_create, guiado: 13 operações | SQL + rollback)
         API->>API: generate(): YAML ou SQL do changeset
         API->>DB: INSERT requests (awaiting_publish | generation_failed)
     end
@@ -46,7 +47,7 @@ sequenceDiagram
     end
     rect rgba(201, 42, 42, 0.12)
         Note over P,TDB: 6. Merge
-        P->>API: POST /requests/#123;id#125;/merge
+        P->>API: POST /requests/#123;id#125;/merge (pede can_merge)
         API->>DB: nextval(migration_version_seq) → versão N
         API->>GIT: push main: merge --no-ff + changelogs/changelog.yaml
         API->>DB: version_number, merge_commit_sha, status merged
@@ -55,7 +56,7 @@ sequenceDiagram
         Note over P,TDB: 7. Deploy (linear: até a versão N)
         P->>API: GET /target-databases/#123;id#125;/pending (prévia, SQL do check)
         P->>API: POST /deployments #123;target_database_id, to_version#125;
-        API->>DB: regras (fora de dev, exige dev), INSERT deployments queued, um por versão
+        API->>DB: regras (can_deploy_#lt;env do banco#gt;, fora de dev, exige dev), INSERT deployments queued, um por versão
         D->>DB: pega deployments queued (SKIP LOCKED + lock do banco), running
         D->>TDB: databasechangelog: já aplicada?
         D->>GIT: git show #lt;merge_commit_sha#gt;:#lt;arquivo#gt;
@@ -70,8 +71,15 @@ sequenceDiagram
     end
     rect rgba(134, 142, 150, 0.12)
         Note over P,TDB: 9. Rollback de emergência (só o banco, sem requisição)
-        P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125;
+        P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125; (pede can_deploy_#lt;env#gt;)
         API->>DB: INSERT deployments rollback, da maior para a menor
         D->>TDB: liquibase rollback-count --count=1
         D->>DB: succeeded | failed, log: a versão volta a ser pendente
+    end
+    rect rgba(230, 119, 0, 0.12)
+        Note over P,TDB: 10. Gestão (só gestor: can_manage_users)
+        P->>API: GET /users?q&page (8 por página, busca por login ou nome)
+        P->>API: PATCH /users #123;changes#125; (as chaves acumuladas, em lote)
+        API->>API: regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca
+        API->>DB: UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)
     end

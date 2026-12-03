@@ -20,10 +20,11 @@ STEPS = [
         ("hub-api", "hub-api", "GitHub: troca o code, GET /user, membro ativo da org? (token descartado)"),
         ("hub-api", "hub-db", "users por github_id: novo vira leitor; ativo?; atualiza login e nome"),
         ("hub-api", "Pessoa / front", "302 + cookie hub_session (HMAC, 8 h) | /login?erro=<motivo>"),
+        ("Pessoa / front", "hub-api", "GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)"),
     ]),
     ("2. Criar requisição", "#3b5bdb", [
         ("Pessoa / front", "hub-api", "POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar"),
-        ("Pessoa / front", "hub-api", "POST /requests (guiado: 13 operações | SQL + rollback)"),
+        ("Pessoa / front", "hub-api", "POST /requests (pede can_create; guiado: 13 operações | SQL + rollback)"),
         ("hub-api", "hub-api", "generate(): YAML ou SQL do changeset"),
         ("hub-api", "hub-db", "INSERT requests (awaiting_publish | generation_failed)"),
     ]),
@@ -45,7 +46,7 @@ STEPS = [
         ("hub-api", "hub-db", "INSERT decisions; status approved | rejected"),
     ]),
     ("6. Merge", "#c92a2a", [
-        ("Pessoa / front", "hub-api", "POST /requests/{id}/merge"),
+        ("Pessoa / front", "hub-api", "POST /requests/{id}/merge (pede can_merge)"),
         ("hub-api", "hub-db", "nextval(migration_version_seq) → versão N"),
         ("hub-api", "hub-git", "push main: merge --no-ff + changelogs/changelog.yaml"),
         ("hub-api", "hub-db", "version_number, merge_commit_sha; status merged"),
@@ -53,7 +54,7 @@ STEPS = [
     ("7. Deploy (linear: até a versão N)", "#0c8599", [
         ("Pessoa / front", "hub-api", "GET /target-databases/{id}/pending (prévia, SQL do check)"),
         ("Pessoa / front", "hub-api", "POST /deployments {target_database_id, to_version}"),
-        ("hub-api", "hub-db", "regras (fora de dev, exige dev); INSERT deployments queued, um por versão"),
+        ("hub-api", "hub-db", "regras (can_deploy_<env do banco>; fora de dev, exige dev); INSERT deployments queued, um por versão"),
         ("hub-deployer", "hub-db", "pega deployments queued (SKIP LOCKED + lock do banco); running"),
         ("hub-deployer", "target-db", "databasechangelog: já aplicada?"),
         ("hub-deployer", "hub-git", "git show <merge_commit_sha>:<arquivo>"),
@@ -66,10 +67,16 @@ STEPS = [
         ("hub-api", "hub-api", "segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem"),
     ]),
     ("9. Rollback de emergência (só o banco, sem requisição)", "#868e96", [
-        ("Pessoa / front", "hub-api", "POST /target-databases/{id}/rollback {to_version}"),
+        ("Pessoa / front", "hub-api", "POST /target-databases/{id}/rollback {to_version} (pede can_deploy_<env>)"),
         ("hub-api", "hub-db", "INSERT deployments rollback, da maior para a menor"),
         ("hub-deployer", "target-db", "liquibase rollback-count --count=1"),
         ("hub-deployer", "hub-db", "succeeded | failed, log: a versão volta a ser pendente"),
+    ]),
+    ("10. Gestão (só gestor: can_manage_users)", "#e67700", [
+        ("Pessoa / front", "hub-api", "GET /users?q&page (8 por página, busca por login ou nome)"),
+        ("Pessoa / front", "hub-api", "PATCH /users {changes} (as chaves acumuladas, em lote)"),
+        ("hub-api", "hub-api", "regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca"),
+        ("hub-api", "hub-db", "UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)"),
     ]),
 ]
 
@@ -93,10 +100,10 @@ def svg() -> str:
     out.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
                'font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, sans-serif">')
     out.append("<title>Fluxo do hub em sequência</title>")
-    out.append("<desc>Mensagens entre a pessoa (front), os serviços do hub e os bancos, em nove etapas: login, criar a "
+    out.append("<desc>Mensagens entre a pessoa (front), os serviços do hub e os bancos, em dez etapas: login, criar a "
                "requisição (com a prévia), publicar no Git, checar (com o lint e a captura do SQL de rollback), revisão "
                "do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira "
-               "versão nova) e o rollback de emergência, só no banco.</desc>")
+               "versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões.</desc>")
     out.append("""<style>
 .bg{fill:#ffffff}.lane{fill:#eef2ff;stroke:#4c6ef5;stroke-width:1.5}.lname{fill:#1f2328;font-size:15px;font-weight:700}
 .life{stroke:#adb5bd;stroke-width:1;stroke-dasharray:4 4}.lbl{fill:#1f2328;font-size:12.5px}.arrow{stroke:#495057;stroke-width:1.4;fill:none}

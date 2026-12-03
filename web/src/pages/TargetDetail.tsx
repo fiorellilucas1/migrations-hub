@@ -50,6 +50,7 @@ export function TargetDetail() {
   if (error) return <div className="alert bad">{error}</div>;
   if (!target) return <p className="muted">Carregando…</p>;
   const isDba = me?.role === "dba";
+  const canDeploy = !!me?.[`can_deploy_${target.environment}`];
   const running = busy(history);
 
   // Alvo do deploy: a pendente escolhida (padrão: a última). Roda tudo da primeira pendente até ele, em ordem.
@@ -141,7 +142,7 @@ export function TargetDetail() {
         </section>
 
         <aside className="actions">
-          {isDba && top !== null && (
+          {canDeploy && top !== null && (
             <section className="panel deploy-card" aria-label="Deploy">
               <p className="eyebrow">Deploy em {target.client}/{target.environment}</p>
               <div className="from-to mono"><span>{current != null ? `v${current}` : "—"}</span><span aria-hidden="true">→</span><strong>v{top}</strong></div>
@@ -171,7 +172,7 @@ export function TargetDetail() {
             </span>
           </section>
 
-          {isDba && latestApplied && (
+          {canDeploy && latestApplied && (
             <details className="panel emergency">
               <summary>Emergência: desfazer agora neste banco</summary>
               <div className="stack" style={{ paddingTop: 8 }}>

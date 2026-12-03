@@ -217,6 +217,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usuários e permissões (tela Gestão)
+         * @description Só gestor (`can_manage_users`). Ordem pelo login; `q` busca no login ou no nome.
+         */
+        get: operations["listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Mudar permissões de vários usuários
+         * @description Só gestor. Tudo numa transação: se uma mudança é recusada, nenhuma é gravada. Cada campo que mudou fica
+         *     no histórico (`hub.user_permission_changes`). Recusa (400): leitor com permissão de escrita, aprovar sem
+         *     ser DBA, o gestor tirando o próprio acesso de gestor ou se desativando, o mesmo usuário duas vezes.
+         *
+         */
+        patch: operations["patchUsers"];
+        trace?: never;
+    };
     "/requests/preview": {
         parameters: {
             query?: never;
@@ -308,7 +335,7 @@ export interface paths {
         put?: never;
         /**
          * Merge da requisição aprovada
-         * @description Só DBA. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
+         * @description Pede `can_merge`. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
          *     na `main` com um commit de merge do hub e, no mesmo commit, atualiza `changelogs/changelog.yaml`
          *     com os `include` de todas as versões em ordem. A requisição vai para `merged`. Um merge de cada
          *     vez. Se o Git falha, nada é gravado no hub (502).
@@ -626,8 +653,8 @@ export interface paths {
          *     `applied_migrations`) acima de `to_version`, da maior para a menor. O deployer desfaz uma de cada
          *     vez com `liquibase rollback-count --count=1` e um changelog só com o arquivo da versão; não usa tag
          *     do Liquibase. Se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
-         *     Não há regra de ambiente nem trava por operação irreversível: a confirmação de operação
-         *     irreversível é na aprovação. Só DBA.
+         *     Não há trava por operação irreversível: a confirmação de operação
+         *     irreversível é na aprovação. Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`).
          *
          */
         post: operations["rollbackTargetDatabase"];
@@ -654,7 +681,7 @@ export interface paths {
          *     vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
          *     Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
          *     banco de cada vez; fora de `dev`, cada versão precisa estar aplicada no `dev` do mesmo cliente.
-         *     Só DBA. Deploy em ondas fica para depois.
+         *     Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`). Deploy em ondas fica para depois.
          *
          */
         post: operations["createDeployments"];
@@ -740,7 +767,8 @@ export interface components {
         Environment: "dev" | "stg" | "prod";
         /**
          * @description `viewer` (leitor): só vê; é o papel de quem entra pela primeira vez (membro da org, sem cadastro).
-         *     `dev`: pede e corrige migrations. `dba`: revisa, faz merge, deploy e reverte.
+         *     `dev`: pede e corrige migrations. `dba`: revisa a fila do DBA e reverte versões. O papel também é o
+         *     ponto de partida das permissões: trocar o papel na tela Gestão aplica as permissões padrão dele.
          *
          * @enum {string}
          */
@@ -772,12 +800,53 @@ export interface components {
             is_active: boolean;
             /** @description A pessoa de verdade da sessão pode usar o hub como outra pessoa (seletor no topo). */
             can_impersonate: boolean;
-            /** @description Gestor, pode mudar as permissões dos outros (painel admin). */
+            /** @description Gestor, vê a tela Gestão e muda as permissões dos outros. */
             can_manage_users: boolean;
+            /** @description Pode criar e corrigir requisições. */
+            can_create: boolean;
+            /** @description Pode fazer o merge de uma requisição aprovada. */
+            can_merge: boolean;
+            /** @description Pode fazer deploy e rollback nos bancos de dev. */
+            can_deploy_dev: boolean;
+            /** @description Pode fazer deploy e rollback nos bancos de stg. */
+            can_deploy_stg: boolean;
+            /** @description Pode fazer deploy e rollback nos bancos de prod. */
+            can_deploy_prod: boolean;
             /** @description Com "entrar como": o login de quem está por trás. Os outros campos são da pessoa simulada,
              *     que age com as permissões dela. Sem "entrar como", null.
              *      */
             impersonated_by: string | null;
+        };
+        UserAdmin: components["schemas"]["UserSummary"] & {
+            /** Format: int64 */
+            github_id: number;
+            role: components["schemas"]["Role"];
+            can_create: boolean;
+            can_merge: boolean;
+            can_approve: boolean;
+            can_deploy_dev: boolean;
+            can_deploy_stg: boolean;
+            can_deploy_prod: boolean;
+            can_manage_users: boolean;
+            can_impersonate: boolean;
+            is_active: boolean;
+            /** @description O usuário inicial (`hub-inicial`). Desative ou exclua depois de configurar o pessoal. */
+            is_bootstrap: boolean;
+        };
+        /** @description Mudança de um usuário. Só os campos enviados mudam. Trocar `role` aplica as permissões padrão do papel
+         *     (leitor: nenhuma; dev: `can_create`; dba: todas menos gestor) e os campos enviados junto valem por cima.
+         *      */
+        UserChange: {
+            id: components["schemas"]["Id"];
+            role?: components["schemas"]["Role"];
+            can_create?: boolean;
+            can_merge?: boolean;
+            can_approve?: boolean;
+            can_deploy_dev?: boolean;
+            can_deploy_stg?: boolean;
+            can_deploy_prod?: boolean;
+            can_manage_users?: boolean;
+            is_active?: boolean;
         };
         /** @description Modo guiado: cada operação vira um tipo pronto do Liquibase que já tem rollback automático
          *     (`createTable`, `addColumn`, `createIndex`, `addForeignKeyConstraint`, `addUniqueConstraint`,
@@ -1594,6 +1663,71 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: {
+                q?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Uma página de usuários. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["UserAdmin"][];
+                        /** @description Quantos usuários batem com a busca. */
+                        total: number;
+                        page: number;
+                        per_page: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    patchUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    changes: components["schemas"]["UserChange"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Os usuários mudados, como ficaram. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["UserAdmin"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     previewRequest: {

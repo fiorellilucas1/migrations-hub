@@ -3,6 +3,8 @@ import type { components, paths } from "./api-types";
 type S = components["schemas"];
 
 export type User = S["User"];
+export type UserAdmin = S["UserAdmin"];
+export type UserChange = S["UserChange"];
 export type AuthConfig = paths["/auth/config"]["get"]["responses"]["200"]["content"]["application/json"];
 export type UserSummary = S["UserSummary"];
 export type Request = S["Request"];
