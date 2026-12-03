@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 820" width="1400" height="820" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Componentes do migrations-hub</title>
-  <desc>Tudo roda numa máquina local com docker compose. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina; depois dele, o hub-seed aplica o seed de desenvolvimento (usuários e bancos de destino) no hub-db e também termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e no hub-api (merge) e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de seed (db/seed/dev_seed.sql) é montado só leitura no hub-seed; o arquivo de baseline é montado só leitura no hub-runner. A rede interna targets contém o target-db (bancos de destino fictícios clientea_dev e clientea_prod) e o hub-deployer, que está na rede default e na targets: ele lê a fila de deploys no hub-db por SQL, lê os arquivos no hub-git (só leitura) e aplica com o Liquibase no target-db. O target-db é criado com db/targets/init.sh e a baseline fictícia, montados só leitura.</desc>
+  <desc>Tudo roda numa máquina com docker compose. A hub-api fala com o GitHub (login OAuth do GitHub App e a reconferência da org, com a chave montada de secrets/) e atende o MCP em /api/v1/mcp (Claude Code, Cursor). O runner usa uma baseline por escopo (baselines/) e monta, além dos run_id dos checks, bancos state_escopo para ler o schema de cada escopo. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina; depois dele, o hub-seed aplica o seed de desenvolvimento (usuários e bancos de destino) no hub-db e também termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e no hub-api (merge) e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de seed (db/seed/dev_seed.sql) é montado só leitura no hub-seed; o arquivo de baseline é montado só leitura no hub-runner. A rede interna targets contém o target-db (bancos de destino fictícios clientea_dev e clientea_prod) e o hub-deployer, que está na rede default e na targets: ele lê a fila de deploys no hub-db por SQL, lê os arquivos no hub-git (só leitura) e aplica com o Liquibase no target-db. O target-db é criado com db/targets/init.sh e a baseline fictícia, montados só leitura.</desc>
   <style>
     .bg { fill: #ffffff; }
     .host { fill: #fafbfc; stroke: #8b93a1; stroke-width: 1.5; }
@@ -62,7 +62,7 @@
   <rect class="ext" x="330" y="22" width="140" height="50" rx="25"/>
   <text class="title" x="400" y="52" text-anchor="middle" font-size="14">curl / Swagger</text>
   <rect class="ext" x="530" y="22" width="180" height="50" rx="25"/>
-  <text class="title" x="620" y="52" text-anchor="middle" font-size="14">Navegador</text>
+  <text class="title" x="620" y="52" text-anchor="middle" font-size="13">Navegador · cliente MCP</text>
   <rect class="ext" x="730" y="22" width="160" height="50" rx="25"/>
   <text class="title" x="810" y="52" text-anchor="middle" font-size="14">psql (opcional)</text>
 
@@ -85,7 +85,7 @@
   <text class="sub" x="1212" y="520" text-anchor="middle">deploy · lê hub-git (ro)</text>
   <rect class="svc" x="300" y="182" width="200" height="70" rx="10"/>
   <text class="title mono" x="400" y="212" text-anchor="middle">hub-api</text>
-  <text class="sub" x="400" y="232" text-anchor="middle">FastAPI · HTTP da API</text>
+  <text class="sub" x="400" y="232" text-anchor="middle">FastAPI · API e MCP</text>
 
   <rect class="svc" x="300" y="292" width="200" height="70" rx="10"/>
   <text class="title mono" x="400" y="322" text-anchor="middle">hub-worker</text>
@@ -118,7 +118,7 @@
   <path class="store" d="M310,604 v50 a90,11 0 0 0 180,0 v-50"/>
   <ellipse class="store-top" cx="400" cy="604" rx="90" ry="11"/>
   <text class="title mono" x="400" y="634" text-anchor="middle">check-db</text>
-  <text class="sub" x="400" y="652" text-anchor="middle">um banco run_&lt;id&gt; por check</text>
+  <text class="sub" x="400" y="652" text-anchor="middle">run_&lt;id&gt; por check · state_&lt;escopo&gt;</text>
 
   <!-- target-db -->
   <path class="store" d="M1122,604 v50 a90,11 0 0 0 180,0 v-50"/>
@@ -135,8 +135,8 @@
   <text class="sub" x="120" y="438" text-anchor="middle">volume · repo bare</text>
 
   <path class="file" d="M45,596 h128 l22,22 v42 h-150 z"/>
-  <text class="title mono" x="120" y="630" text-anchor="middle" font-size="13">baseline</text>
-  <text class="sub" x="120" y="648" text-anchor="middle">arquivo do host</text>
+  <text class="title mono" x="120" y="630" text-anchor="middle" font-size="13">baselines/</text>
+  <text class="sub" x="120" y="648" text-anchor="middle">uma por escopo · host</text>
 
   <path class="vol" d="M620,604 v40 a80,10 0 0 0 160,0 v-40"/>
   <ellipse class="vol-top" cx="700" cy="604" rx="80" ry="10"/>
@@ -157,6 +157,7 @@
 
   <line class="conn" x1="620" y1="72" x2="620" y2="180" marker-end="url(#a)"/>
   <text class="lbl mono" x="628" y="96">127.0.0.1:8080</text>
+  <text class="lbl" x="628" y="112">front, /api e /api/v1/mcp</text>
 
   <line class="conn" x1="790" y1="72" x2="790" y2="274" marker-end="url(#a)"/>
   <text class="lbl mono" x="798" y="96">127.0.0.1:HUB_DB_PORT</text>
@@ -216,4 +217,16 @@
   <text class="lbl" x="784" y="776">montagem (rw/ro)</text>
   <rect class="job" x="904" y="762" width="28" height="20" rx="4"/>
   <text class="lbl" x="940" y="776">roda e termina</text>
+
+  <!-- GitHub: login (OAuth do GitHub App) e reconferência da org; chave do app em secrets/ -->
+  <rect class="ext" x="60" y="22" width="220" height="50" rx="25"/>
+  <text class="title" x="170" y="52" text-anchor="middle" font-size="14">GitHub</text>
+  <line class="conn" x1="300" y1="186" x2="232" y2="74" marker-end="url(#a)"/>
+  <text class="lbl" x="232" y="150" text-anchor="end">login (OAuth) e org</text>
+  <path class="file" d="M45,186 h128 l22,22 v30 h-150 z"/>
+  <text class="title mono" x="120" y="210" text-anchor="middle" font-size="13">secrets/</text>
+  <text class="sub" x="120" y="228" text-anchor="middle">chave do GitHub App</text>
+  <path class="mount" d="M195,214 H300"/>
+  <text class="lbl-vol" x="247" y="207" text-anchor="middle">ro</text>
+  <text class="lbl" x="40" y="796">Bancos de destino fora do compose: targets.env + HUB_TARGET_ALLOWED (host.docker.internal ou a rede hub-bancos-teste).</text>
 </svg>
