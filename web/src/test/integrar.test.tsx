@@ -27,9 +27,10 @@ describe("Integrar ao Claude", () => {
 
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "notebook", expires_in_days: 90 }));
     expect(await screen.findByLabelText("Chave gerada")).toHaveTextContent("hub_Ab12cD34segredo");
-    const cmd = screen.getByLabelText(/conecta o Claude Code ao hub/);
-    expect(cmd.textContent).toContain("claude mcp add --transport http --scope user hub-migrations http://localhost:3000/api/v1/mcp");
-    expect(cmd.textContent).toContain('"Authorization: Bearer hub_Ab12cD34segredo"');
+    const cmd = screen.getByLabelText(/Cole no terminal/);
+    expect(cmd.textContent).toBe('claude mcp add --transport http --scope user hub-migrations http://localhost:3000/api/v1/mcp '
+      + '--header "Authorization: Bearer hub_Ab12cD34segredo" && claude plugin marketplace add fiorellilucas1/migrations-hub '
+      + "&& claude plugin install hub-migrations@migrations-hub");
     expect(screen.getByText("✓ Conectado como dev-ana")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("radio", { name: "Cursor" }));
