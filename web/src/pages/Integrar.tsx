@@ -21,10 +21,10 @@ const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleStr
 function configFor(client: Client, url: string, token: string): { label: string; text: string }[] {
   const auth = `Bearer ${token}`;
   if (client === "claude") return [
-    { label: "No terminal: conecta o Claude Code ao hub (vale para todos os projetos)",
-      text: `claude mcp add --transport http --scope user hub-migrations ${url} --header "Authorization: ${auth}"` },
-    { label: "Dentro do Claude Code: instala o plugin (skill com as regras do time e o comando /hub-req)",
-      text: "/plugin marketplace add fiorellilucas1/migrations-hub\n/plugin install hub-migrations@migrations-hub" },
+    { label: "Cole no terminal: conecta o Claude Code ao hub e instala o plugin (as regras do time e o comando /hub-req)",
+      text: `claude mcp add --transport http --scope user hub-migrations ${url} --header "Authorization: ${auth}"`
+        + " && claude plugin marketplace add fiorellilucas1/migrations-hub"
+        + " && claude plugin install hub-migrations@migrations-hub" },
   ];
   if (client === "cursor") return [
     { label: "Em ~/.cursor/mcp.json", text: JSON.stringify({ mcpServers: { "hub-migrations": { url, headers: { Authorization: auth } } } }, null, 2) },
@@ -130,6 +130,12 @@ export function Integrar() {
             <span className="step-n">2</span>
             <div className="stack">
               <h2 style={{ margin: 0 }}>Conectar a ferramenta</h2>
+              {client === "claude" && (
+                <span className="muted small">
+                  Um comando só, uma vez por computador. Depois, use no <strong>Claude Code</strong>: no terminal
+                  (<code>claude</code>) ou na aba <strong>Code</strong> do app. A aba de chat do Claude não enxerga o hub.
+                </span>
+              )}
               <div className="segmented" role="tablist" aria-label="Ferramenta">
                 {CLIENTS.map((c) => (
                   <label key={c.id} className={client === c.id ? "on" : ""}>
@@ -151,7 +157,7 @@ export function Integrar() {
             <span className="step-n">3</span>
             <div className="stack">
               <h2 style={{ margin: 0 }}>Testar</h2>
-              <span>No Claude, peça: <em>"quais escopos existem no hub de migrations?"</em></span>
+              <span>No Claude Code, peça: <em>"use a ferramenta listar_escopos do hub-migrations"</em>.</span>
               {created && (connected
                 ? <span className="badge ok" role="status">✓ Conectado como {me?.github_login}</span>
                 : <span className="muted small" role="status">Esperando a primeira chamada…</span>)}

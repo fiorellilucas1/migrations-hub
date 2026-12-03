@@ -189,22 +189,21 @@ lista e no detalhe.
 
 1. **Gerar a sua chave**: nome (onde vai usar) e validade (30 dias, 90 dias, 1 ano ou sem validade). A chave
    (`hub_...`) aparece uma vez só; o hub guarda só o hash dela.
-2. **Conectar a ferramenta**: a página mostra os comandos já com a chave e o endereço do hub. No Claude Code:
+2. **Conectar a ferramenta**: a página mostra um comando só, já com a chave e o endereço do hub, para colar no
+   terminal uma vez por computador. Ele conecta o Claude Code ao hub e instala o plugin (a skill do time e o
+   comando `/hub-req`):
 
    ```bash
-   claude mcp add --transport http --scope user hub-migrations https://<hub>/api/v1/mcp --header "Authorization: Bearer hub_..."
+   claude mcp add --transport http --scope user hub-migrations https://<hub>/api/v1/mcp --header "Authorization: Bearer hub_..." && claude plugin marketplace add fiorellilucas1/migrations-hub && claude plugin install hub-migrations@migrations-hub
    ```
 
-   e, dentro do Claude Code, o plugin com a skill do time e o comando `/hub-req`:
+   Depois, use no **Claude Code**: no terminal (`claude`) ou na aba **Code** do app do Claude. A aba de chat do
+   Claude (e o claude.ai) não enxerga essa conexão. Para o Cursor e o VS Code, a página mostra o JSON de configuração.
+3. **Testar**: no Claude Code, pedir "use a ferramenta listar_escopos do hub-migrations". A página mostra
+   **Conectado** quando a primeira chamada de ferramenta chega (só conectar não conta como uso).
 
-   ```
-   /plugin marketplace add fiorellilucas1/migrations-hub
-   /plugin install hub-migrations@migrations-hub
-   ```
-
-   Para o Cursor e o VS Code, a página mostra o JSON de configuração.
-3. **Testar**: pedir ao Claude "quais escopos existem no hub de migrations?". A página mostra **Conectado** quando
-   a primeira chamada chega.
+Quem desenvolve o hub e tem mais de um (o local e o do servidor) conecta cada um com um nome diferente no
+`claude mcp add` (ex.: `hub-migrations` e `hub-prod`) e diz ao Claude qual usar. O plugin é um só, por computador.
 
 Em **Conexões ativas** ficam as chaves da pessoa (nome, começo da chave, criação, último uso, validade), com
 **Desconectar** (revoga). O gestor vê e revoga as chaves de todos pela API (`GET /tokens`, `DELETE /tokens/{id}`).
