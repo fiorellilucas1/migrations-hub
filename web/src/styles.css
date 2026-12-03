@@ -577,7 +577,7 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 .queue-list { background: var(--panel-sunken); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 4px;
   grid-template-columns: minmax(0, 1fr); /* a coluna não cresce com o título mais longo: o card corta com reticências */ }
 .queue-list .eyebrow { padding: 8px 10px; }
-.queue-item { display: grid; gap: 6px; text-align: left; padding: 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line-soft); min-width: 0; }
+.queue-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: left; padding: 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line-soft); min-width: 0; }
 .queue-item:hover:not(:disabled) { border-color: var(--accent-wash-line); }
 .queue-item.on { background: var(--accent-soft); border-color: var(--accent-wash-line); }
 .queue-item strong { font-weight: 600; min-width: 0; }

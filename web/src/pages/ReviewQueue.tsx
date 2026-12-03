@@ -96,16 +96,16 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
           <span className="muted small">
             {r.requester.github_login} · {r.mode === "guided" ? "guiado" : "SQL"} · commit <code>{m.commit_sha.slice(0, 7)}</code> · {r.scope}
           </span>
+          {(f.irreversible || f.warnings.length > 0 || f.outdated) && (
+            <span className="row" style={{ gap: 6, marginTop: 4 }}>
+              {f.irreversible && <span className="badge bad">operação irreversível</span>}
+              {f.warnings.length > 0 && <span className="badge warn">{f.warnings.length} aviso(s) de lint</span>}
+              {f.outdated && <span className="badge warn">check desatualizado</span>}
+            </span>
+          )}
         </div>
         <Link className="button primary" to={`/requests/${r.id}`}>Abrir para decidir</Link>
       </header>
-      {(f.irreversible || f.warnings.length > 0 || f.outdated) && (
-        <div className="row" style={{ gap: 6, padding: "12px 20px 0" }}>
-          {f.irreversible && <span className="badge bad">operação irreversível</span>}
-          {f.warnings.length > 0 && <span className="badge warn">{f.warnings.length} aviso(s) de lint</span>}
-          {f.outdated && <span className="badge warn">check desatualizado</span>}
-        </div>
-      )}
       <div className="queue-preview-body">
         <div className="stack">
           <span className="eyebrow">SQL do dry-run</span>
