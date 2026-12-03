@@ -38,7 +38,9 @@ Só pelo GitHub, sem usuário e senha nem cadastro pelo login ([`backend/app/aut
 
 **Usuário inicial:** `hub-inicial` (`is_bootstrap`), criado pela migration `0015` com todas as permissões, para configurar o pessoal numa instalação nova (local ou FENG). Sem conta no GitHub e sem senha: entra por `GET /auth/bootstrap`, que só funciona enquanto ele existir e estiver ativo, e não passa pela checagem da org. O caminho não tem segredo (decisão do time): enquanto o `hub-inicial` existir, quem o conhece entra como superusuário, então ele deve ser excluído assim que o pessoal estiver configurado; cada uso vai para o log. Por ser de uma migration, não volta.
 
-**Entrar como:** quem tem `hub.users.can_impersonate` (quem mantém o hub; hoje dado por SQL, depois pelo painel admin) tem no topo o seletor "Entrar como" e usa o hub como outra pessoa, com as permissões dela, com uma faixa "Você está como X · Voltar". O cookie `hub_as` é assinado para a sessão de quem está por trás e só vale enquanto essa pessoa tiver a permissão. Cada troca vai para o log da API.
+**Entrar como:** quem tem `hub.users.can_impersonate` (quem mantém o hub; dado por SQL) tem no topo o seletor "Entrar como" e usa o hub como outra pessoa, com as permissões dela, com uma faixa "Você está como X · Voltar". O cookie `hub_as` é assinado para a sessão de quem está por trás e só vale enquanto essa pessoa tiver a permissão. Cada troca vai para o log da API.
+
+**Permissões:** cada pessoa tem um papel (`viewer` leitor, `dev` ou `dba`) e permissões próprias em `hub.users`: `can_create` (criar e corrigir requisição), `can_approve` (aprovar, só dba), `can_merge`, `can_deploy_dev`, `can_deploy_stg`, `can_deploy_prod` (deploy e rollback por ambiente do banco), `can_manage_users` (gestor) e `is_active`. O papel ainda decide a Fila do DBA e a reversão de versão, e serve de ponto de partida: trocar o papel aplica as permissões padrão dele. Quem muda tudo isso é o gestor, na tela **Gestão** (`GET`/`PATCH /users`, [`backend/app/routes/users.py`](../backend/app/routes/users.py)); cada mudança fica em `hub.user_permission_changes`. No banco, leitor não pode ter permissão de escrita (`ck_users_viewer_read_only`).
 
 Precisa de um **GitHub App** instalado na org com a permissão *Members: read* (o passo 5 usa a credencial da instalação). Em `HUB_AUTH_MODE=dev` (local e testes) não há GitHub: o login entra direto e o front mostra o seletor de usuário, que não existe no modo github.
 
@@ -63,11 +65,12 @@ sequenceDiagram
         API->>API: GitHub: troca o code, GET /user, membro ativo da org? (token descartado)
         API->>DB: users por github_id: novo vira leitor, ativo?, atualiza login e nome
         API->>P: 302 + cookie hub_session (HMAC, 8 h) | /login?erro=#lt;motivo#gt;
+        P->>API: GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)
     end
     rect rgba(59, 91, 219, 0.12)
         Note over P,TDB: 2. Criar requisição
         P->>API: POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar
-        P->>API: POST /requests (guiado: 13 operações | SQL + rollback)
+        P->>API: POST /requests (pede can_create, guiado: 13 operações | SQL + rollback)
         API->>API: generate(): YAML ou SQL do changeset
         API->>DB: INSERT requests (awaiting_publish | generation_failed)
     end
@@ -93,7 +96,7 @@ sequenceDiagram
     end
     rect rgba(201, 42, 42, 0.12)
         Note over P,TDB: 6. Merge
-        P->>API: POST /requests/#123;id#125;/merge
+        P->>API: POST /requests/#123;id#125;/merge (pede can_merge)
         API->>DB: nextval(migration_version_seq) → versão N
         API->>GIT: push main: merge --no-ff + changelogs/changelog.yaml
         API->>DB: version_number, merge_commit_sha, status merged
@@ -102,7 +105,7 @@ sequenceDiagram
         Note over P,TDB: 7. Deploy (linear: até a versão N)
         P->>API: GET /target-databases/#123;id#125;/pending (prévia, SQL do check)
         P->>API: POST /deployments #123;target_database_id, to_version#125;
-        API->>DB: regras (fora de dev, exige dev), INSERT deployments queued, um por versão
+        API->>DB: regras (can_deploy_#lt;env do banco#gt;, fora de dev, exige dev), INSERT deployments queued, um por versão
         D->>DB: pega deployments queued (SKIP LOCKED + lock do banco), running
         D->>TDB: databasechangelog: já aplicada?
         D->>GIT: git show #lt;merge_commit_sha#gt;:#lt;arquivo#gt;
@@ -117,10 +120,17 @@ sequenceDiagram
     end
     rect rgba(134, 142, 150, 0.12)
         Note over P,TDB: 9. Rollback de emergência (só o banco, sem requisição)
-        P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125;
+        P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125; (pede can_deploy_#lt;env#gt;)
         API->>DB: INSERT deployments rollback, da maior para a menor
         D->>TDB: liquibase rollback-count --count=1
         D->>DB: succeeded | failed, log: a versão volta a ser pendente
+    end
+    rect rgba(230, 119, 0, 0.12)
+        Note over P,TDB: 10. Gestão (só gestor: can_manage_users)
+        P->>API: GET /users?q&page (8 por página, busca por login ou nome)
+        P->>API: PATCH /users #123;changes#125; (as chaves acumuladas, em lote)
+        API->>API: regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca
+        API->>DB: UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)
     end
 ```
 
@@ -169,6 +179,7 @@ O estado é o da criação. Se outra versão mudar a coluna antes do deploy, o r
 | Geração do arquivo (função pura) | [`backend/app/generation.py`](../backend/app/generation.py) |
 | Publicação no Git | [`backend/app/worker.py`](../backend/app/worker.py), [`backend/app/git/`](../backend/app/git/) |
 | Checks e estado do schema por escopo | [`backend/app/runner/`](../backend/app/runner/), [`backend/app/schema_state.py`](../backend/app/schema_state.py) |
+| Tela Gestão: usuários e permissões | [`backend/app/routes/users.py`](../backend/app/routes/users.py), [`web/src/pages/Gestao.tsx`](../web/src/pages/Gestao.tsx) |
 | Revisão do DBA e "testar agora" | [`backend/app/routes/review.py`](../backend/app/routes/review.py) |
 | Versões, reversão e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
 | Tela Versões: árvore do Git (lida do banco do hub) | [`backend/app/routes/tree.py`](../backend/app/routes/tree.py), [`web/src/pages/GitTree.tsx`](../web/src/pages/GitTree.tsx) |

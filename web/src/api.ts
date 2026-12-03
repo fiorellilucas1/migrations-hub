@@ -1,5 +1,5 @@
 import type {
-  AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeItem, ScopeSchema, TargetDatabase, User, VersionMatrix,
+  AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeItem, ScopeSchema, TargetDatabase, User, UserAdmin, UserChange, VersionMatrix,
 } from "./types";
 
 export const API = "/api/v1";
@@ -48,6 +48,12 @@ export const api = {
   impersonate: (githubId: number) =>
     call<void>("/auth/impersonate", { method: "POST", body: JSON.stringify({ github_id: githubId }) }),
   stopImpersonating: () => call<void>("/auth/impersonate/stop", { method: "POST" }),
+
+  listUsers: (f: { q?: string; page?: number; perPage?: number }) =>
+    call<{ items: UserAdmin[]; total: number; page: number; per_page: number }>(
+      `/users${qs({ q: f.q, page: f.page ?? 1, per_page: f.perPage ?? 8 })}`),
+  patchUsers: (changes: UserChange[]) =>
+    call<{ items: UserAdmin[] }>("/users", { method: "PATCH", body: JSON.stringify({ changes }) }),
 
   listRequests: (f: { status?: string; mine?: boolean; cursor?: string | null; limit?: number }) =>
     call<Page<Request>>(`/requests${qs({ ...f, limit: f.limit ?? 20 })}`),

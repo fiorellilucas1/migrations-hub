@@ -60,6 +60,16 @@ def test_users_papel_e_aprovacao(db, base):
     gid = one(db, "SELECT github_id FROM users WHERE id = %s", (base["dev"],))["github_id"]
     violates(db, errors.UniqueViolation, "uq_users_github_id",
              "INSERT INTO users (github_id, github_login, role) VALUES (%s, 'x', 'dev')", (gid,))
+    violates(db, errors.CheckViolation, "ck_users_viewer_read_only",
+             "INSERT INTO users (github_id, github_login, role, can_deploy_prod) VALUES (-3, 'x', 'viewer', true)")
+
+
+def test_hub_app_so_acrescenta_no_historico_de_permissoes(db, base):
+    db.execute("SET LOCAL ROLE hub_app")
+    db.execute("INSERT INTO user_permission_changes (user_id, changed_by, field, old_value, new_value) "
+               "VALUES (%s, %s, 'can_merge', 'false', 'true')", (base["dev"], base["dba"]))
+    violates(db, errors.InsufficientPrivilege, None, "UPDATE user_permission_changes SET new_value = 'x'")
+    violates(db, errors.InsufficientPrivilege, None, "DELETE FROM user_permission_changes")
 
 
 # --- target_databases ------------------------------------------------------

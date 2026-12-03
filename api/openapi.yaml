@@ -16,7 +16,9 @@ info:
       quem sai da org ou é desativado passa a receber 403. Não há
       usuário e senha nem cadastro pelo login. Em `HUB_AUTH_MODE=dev` (local e testes), o login entra
       direto, sem GitHub.
-    - Papéis: `dev` e `dba`. Só um `dba` com `can_approve` aprova ou reprova.
+    - Papéis: `viewer`, `dev` e `dba`. Só um `dba` com `can_approve` aprova ou reprova. Criar (`can_create`),
+      merge (`can_merge`) e deploy (`can_deploy_dev`, `_stg`, `_prod`) são permissões próprias, dadas pelo
+      gestor (`can_manage_users`) na tela Gestão.
     - Commits e PRs no repositório de changelogs: o app abre o PR (`hub[bot]`) e o commit sai com a
       pessoa como autora (`<github_id>+<github_login>@users.noreply.github.com`).
     - Ações que rodam em segundo plano (checks e deploys) respondem `202` com o registro
@@ -280,6 +282,73 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: Usuários e permissões (tela Gestão)
+      description: Só gestor (`can_manage_users`). Ordem pelo login; `q` busca no login ou no nome.
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 8 } }
+      responses:
+        "200":
+          description: Uma página de usuários.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, per_page]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/UserAdmin" }
+                  total: { type: integer, description: Quantos usuários batem com a busca. }
+                  page: { type: integer }
+                  per_page: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      tags: [users]
+      operationId: patchUsers
+      summary: Mudar permissões de vários usuários
+      description: |
+        Só gestor. Tudo numa transação: se uma mudança é recusada, nenhuma é gravada. Cada campo que mudou fica
+        no histórico (`hub.user_permission_changes`). Recusa (400): leitor com permissão de escrita, aprovar sem
+        ser DBA, o gestor tirando o próprio acesso de gestor ou se desativando, o mesmo usuário duas vezes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [changes]
+              properties:
+                changes:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items: { $ref: "#/components/schemas/UserChange" }
+      responses:
+        "200":
+          description: Os usuários mudados, como ficaram.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/UserAdmin" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /requests/preview:
     post:
       tags: [requests]
@@ -421,7 +490,7 @@ paths:
       operationId: mergeRequest
       summary: Merge da requisição aprovada
       description: |
-        Só DBA. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
+        Pede `can_merge`. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
         na `main` com um commit de merge do hub e, no mesmo commit, atualiza `changelogs/changelog.yaml`
         com os `include` de todas as versões em ordem. A requisição vai para `merged`. Um merge de cada
         vez. Se o Git falha, nada é gravado no hub (502).
@@ -784,8 +853,8 @@ paths:
         `applied_migrations`) acima de `to_version`, da maior para a menor. O deployer desfaz uma de cada
         vez com `liquibase rollback-count --count=1` e um changelog só com o arquivo da versão; não usa tag
         do Liquibase. Se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
-        Não há regra de ambiente nem trava por operação irreversível: a confirmação de operação
-        irreversível é na aprovação. Só DBA.
+        Não há trava por operação irreversível: a confirmação de operação
+        irreversível é na aprovação. Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`).
       requestBody:
         required: true
         content:
@@ -824,7 +893,7 @@ paths:
         vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
         Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
         banco de cada vez; fora de `dev`, cada versão precisa estar aplicada no `dev` do mesmo cliente.
-        Só DBA. Deploy em ondas fica para depois.
+        Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`). Deploy em ondas fica para depois.
       requestBody:
         required: true
         content:
@@ -1050,7 +1119,8 @@ components:
       type: string
       description: |
         `viewer` (leitor): só vê; é o papel de quem entra pela primeira vez (membro da org, sem cadastro).
-        `dev`: pede e corrige migrations. `dba`: revisa, faz merge, deploy e reverte.
+        `dev`: pede e corrige migrations. `dba`: revisa a fila do DBA e reverte versões. O papel também é o
+        ponto de partida das permissões: trocar o papel na tela Gestão aplica as permissões padrão dele.
       enum: [viewer, dev, dba]
 
     RequestStatus:
@@ -1081,7 +1151,8 @@ components:
       allOf:
         - $ref: "#/components/schemas/UserSummary"
         - type: object
-          required: [github_id, role, can_approve, is_active, can_impersonate, impersonated_by, can_manage_users]
+          required: [github_id, role, can_approve, is_active, can_impersonate, impersonated_by, can_manage_users,
+                     can_create, can_merge, can_deploy_dev, can_deploy_stg, can_deploy_prod]
           properties:
             github_id: { type: integer, format: int64 }
             role: { $ref: "#/components/schemas/Role" }
@@ -1092,12 +1163,59 @@ components:
               description: A pessoa de verdade da sessão pode usar o hub como outra pessoa (seletor no topo).
             can_manage_users:
               type: boolean
-              description: Gestor, pode mudar as permissões dos outros (painel admin).
+              description: Gestor, vê a tela Gestão e muda as permissões dos outros.
+            can_create: { type: boolean, description: Pode criar e corrigir requisições. }
+            can_merge: { type: boolean, description: Pode fazer o merge de uma requisição aprovada. }
+            can_deploy_dev: { type: boolean, description: Pode fazer deploy e rollback nos bancos de dev. }
+            can_deploy_stg: { type: boolean, description: Pode fazer deploy e rollback nos bancos de stg. }
+            can_deploy_prod: { type: boolean, description: Pode fazer deploy e rollback nos bancos de prod. }
             impersonated_by:
               type: [string, "null"]
               description: |
                 Com "entrar como": o login de quem está por trás. Os outros campos são da pessoa simulada,
                 que age com as permissões dela. Sem "entrar como", null.
+
+    UserAdmin:
+      allOf:
+        - $ref: "#/components/schemas/UserSummary"
+        - type: object
+          description: Usuário como a tela Gestão mostra, com todas as permissões.
+          required: [github_id, role, can_create, can_merge, can_approve, can_deploy_dev, can_deploy_stg,
+                     can_deploy_prod, can_manage_users, can_impersonate, is_active, is_bootstrap]
+          properties:
+            github_id: { type: integer, format: int64 }
+            role: { $ref: "#/components/schemas/Role" }
+            can_create: { type: boolean }
+            can_merge: { type: boolean }
+            can_approve: { type: boolean }
+            can_deploy_dev: { type: boolean }
+            can_deploy_stg: { type: boolean }
+            can_deploy_prod: { type: boolean }
+            can_manage_users: { type: boolean }
+            can_impersonate: { type: boolean }
+            is_active: { type: boolean }
+            is_bootstrap:
+              type: boolean
+              description: O usuário inicial (`hub-inicial`). Desative ou exclua depois de configurar o pessoal.
+
+    UserChange:
+      type: object
+      additionalProperties: false
+      description: |
+        Mudança de um usuário. Só os campos enviados mudam. Trocar `role` aplica as permissões padrão do papel
+        (leitor: nenhuma; dev: `can_create`; dba: todas menos gestor) e os campos enviados junto valem por cima.
+      required: [id]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        role: { $ref: "#/components/schemas/Role" }
+        can_create: { type: boolean }
+        can_merge: { type: boolean }
+        can_approve: { type: boolean }
+        can_deploy_dev: { type: boolean }
+        can_deploy_stg: { type: boolean }
+        can_deploy_prod: { type: boolean }
+        can_manage_users: { type: boolean }
+        is_active: { type: boolean }
 
     GuidedInput:
       type: object

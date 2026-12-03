@@ -35,7 +35,7 @@ docker compose ps
 
 O `hub-migrate` e o `hub-seed` devem aparecer como `exited (0)`: o primeiro aplica as migrations do hub e o segundo carrega o seed de desenvolvimento ([`db/seed/dev_seed.sql`](../db/seed/dev_seed.sql): usuários e bancos de destino), e os dois terminam. Os outros oito devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-worker`, `check-db`, `hub-runner`, `target-db` e `hub-deployer`.
 
-O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `dev_seed.sql` e suba de novo (`docker compose up -d`): o seed atualiza quem já existe (`ON CONFLICT DO UPDATE`), sem zerar o hub. Os testes usam outro arquivo, o `test_seed.sql`.
+O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `dev_seed.sql` e suba de novo (`docker compose up -d`): o seed atualiza quem já existe (`ON CONFLICT DO UPDATE`), sem zerar o hub. Por isso, o que você muda na tela **Gestão** para esses usuários volta ao que está no seed no próximo `up`. Os testes usam outro arquivo, o `test_seed.sql`.
 
 **Usuários do seed:**
 
@@ -47,8 +47,10 @@ O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `
 | 1004 | `dba-yuri-feital` | dba |
 | 1005 | `dba-lucas-fiorelli` | dba com `can_approve` |
 | 1006 | `dba-mariana-pacheco` | dba com `can_approve` |
-| 1007 | `dba-jean-lima` | dba com `can_approve` |
+| 1007 | `dba-jean-lima` | dba com `can_approve` e gestor (vê a tela Gestão) |
 | 1008 | `dev-igor-matos` | dev |
+
+Os DBAs do seed têm todas as permissões de escrita (criar, merge e deploy em dev, stg e prod). O dev só cria.
 
 Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Alves).
 
@@ -114,17 +116,11 @@ Com `HUB_AUTH_MODE=github`, a tela de login só tem **Entrar com GitHub**. Entra
    HUB_GITHUB_APP_PRIVATE_KEY_FILE=/run/hub-secrets/github-app.pem
    ```
 
-4. `docker compose up -d hub-api` e entre em `http://127.0.0.1:8080`. No primeiro login você é criado como **leitor** (só vê). Para dar permissão, entre como o usuário inicial (abaixo) ou mude por SQL até existir o painel admin:
-
-   ```bash
-   docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-   UPDATE hub.users SET role = 'dba', can_approve = true WHERE github_login = '<seu-login>';
-   SQL
-   ```
+4. `docker compose up -d hub-api` e entre em `http://127.0.0.1:8080`. No primeiro login você é criado como **leitor** (só vê). Para dar permissão, entre como o usuário inicial (abaixo), abra a aba **Gestão** e troque o seu perfil e as permissões (veja [Gestão de usuários](#gestão-de-usuários)).
 
 ### Usuário inicial (configurar uma instalação nova)
 
-O hub nasce com o usuário `hub-inicial`, com todas as permissões (DBA que aprova, gestor e "entrar como"), para configurar o pessoal. Ele não tem conta no GitHub nem senha. Para entrar como ele, abra:
+O hub nasce com o usuário `hub-inicial`, com todas as permissões (DBA que aprova, gestor e "entrar como"), para configurar o pessoal na aba **Gestão**. Ele não tem conta no GitHub nem senha. Para entrar como ele, abra:
 
 ```
 http://127.0.0.1:8080/api/v1/auth/bootstrap
@@ -132,7 +128,7 @@ http://127.0.0.1:8080/api/v1/auth/bootstrap
 
 Na FENG, é o mesmo caminho no endereço do hub. O caminho só funciona enquanto o `hub-inicial` existir e estiver ativo em `hub.users`, e cada uso vai para o log da `hub-api`.
 
-> **Atenção:** o caminho não tem segredo. Enquanto o `hub-inicial` existir, **qualquer pessoa que alcance o hub e conheça o caminho entra como superusuário**. Configure o pessoal e **exclua** o usuário logo em seguida:
+> **Atenção:** o caminho não tem segredo. Enquanto o `hub-inicial` existir, **qualquer pessoa que alcance o hub e conheça o caminho entra como superusuário**. Configure o pessoal (dê o acesso de gestor a pelo menos uma pessoa de verdade) e **desative** o usuário logo em seguida, pela chave **Ativo** dele na tela Gestão, ou exclua por SQL:
 >
 > ```bash
 > docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM hub.users WHERE is_bootstrap"'
@@ -148,10 +144,33 @@ Na FENG, é o mesmo caminho no endereço do hub. O caminho só funciona enquanto
 | "O login expirou ou foi interrompido" | O `state` não bateu: login aberto há mais de 10 min, ou o callback chamado direto |
 | "Não deu para falar com o GitHub" | Client id/secret errado, callback diferente do cadastrado no app, ou o GitHub fora do ar. O motivo fica no log da `hub-api` |
 
-**Entrar como (modo github):** quem tem `can_impersonate` vê no topo o seletor **Entrar como** e usa o hub como outra pessoa, com as permissões dela; uma faixa âmbar mostra "Você está como X" e o botão **Voltar para <você>**. Para dar ou tirar a permissão (até existir o painel admin):
+**Entrar como (modo github):** quem tem `can_impersonate` vê no topo o seletor **Entrar como** e usa o hub como outra pessoa, com as permissões dela; uma faixa âmbar mostra "Você está como X" e o botão **Voltar para <você>**. A tela Gestão ainda não mostra essa permissão; para dar ou tirar:
 
 ```bash
 docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE hub.users SET can_impersonate = true WHERE github_login = '"'"'<login>'"'"'"'
+```
+
+### Gestão de usuários
+
+Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições.
+
+A tela lista todos os usuários, 8 por página, com busca por login ou nome. Cada linha tem:
+
+| Coluna | O que libera |
+| --- | --- |
+| Perfil | `leitor` (só vê), `dev` ou `dba` (entra na Fila do DBA e reverte versões). Trocar o perfil aplica as permissões padrão dele: leitor nenhuma, dev só **Criar**, dba todas menos Gestor |
+| Ler | Fixo: todo usuário ativo vê o hub |
+| Criar | Criar e corrigir requisições (`can_create`) |
+| Aprovar | Aprovar ou reprovar na Fila do DBA (`can_approve`). Só para dba |
+| Mergear | Fazer o merge de uma requisição aprovada (`can_merge`) |
+| Deploy dev / stg / prod | Deploy e rollback de emergência nos bancos daquele ambiente (`can_deploy_dev`, `_stg`, `_prod`) |
+| Gestor | Ver esta tela e mudar as permissões dos outros (`can_manage_users`) |
+| Ativo | Desativado não entra no hub |
+
+As chaves acumulam as mudanças (marcadas em âmbar) e **Salvar alterações** grava tudo de uma vez: se uma mudança é recusada, nenhuma é gravada. Leitor não pode ter permissão de escrita, e você não pode tirar o seu próprio acesso de gestor nem se desativar. Cada mudança fica em `hub.user_permission_changes`, com quem mudou e quando:
+
+```bash
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT u.github_login, c.field, c.old_value, c.new_value, g.github_login AS por, c.changed_at FROM hub.user_permission_changes c JOIN hub.users u ON u.id = c.user_id JOIN hub.users g ON g.id = c.changed_by ORDER BY c.changed_at DESC LIMIT 20"'
 ```
 
 Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5): a tela volta para o login com "não é mais membro da organização". Quem é desativado em `hub.users` perde na requisição seguinte.
@@ -556,6 +575,19 @@ Cuidados:
 - **A trava não sabe o que está atrás de uma porta liberada.** Não libere a porta de um túnel para banco real (`tsh proxy db` e parecidos).
 - **A migration só aplica se o banco tem o schema que ela espera.** Uma cópia do schema real funciona; num banco vazio, só passa o que cria do zero.
 - **No primeiro deploy num banco**, o Liquibase cria a `databasechangelog` e a `databasechangeloglock` nele.
+
+## 6.2 Testes de ponta a ponta (Playwright)
+
+A pasta [`e2e/`](../e2e/) tem testes com o navegador de verdade contra o hub de pé (`docker compose up -d`, em `http://127.0.0.1:8080`). Hoje cobrem a tela Gestão: a aba depois de Matriz, 8 por página, busca, salvar e descartar, as travas e quem não é gestor. Eles entram como o `hub-inicial` (`/api/v1/auth/bootstrap`), então ele precisa existir e estar ativo. O teste de salvar muda uma permissão do `dev-igor-matos` e desfaz no fim.
+
+```bash
+cd e2e
+npm install
+npx playwright install chromium   # só na primeira vez
+npm test                           # outro endereço: HUB_E2E_URL=http://... npm test
+```
+
+Se falhar, `npx playwright show-report` abre o relatório com o trace e o print da falha.
 
 ## 7. Limpar
 

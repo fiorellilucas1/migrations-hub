@@ -30,7 +30,7 @@ export function RequestList() {
     <section className="panel">
       <div className="row spread">
         <h1>Requisições</h1>
-        {me?.role !== "viewer" && <Link className="button primary" to="/requests/new">Nova requisição</Link>}
+        {me?.can_create && <Link className="button primary" to="/requests/new">Nova requisição</Link>}
       </div>
       <div className="row">
         <label className="inline">

@@ -121,7 +121,7 @@ export function RequestDetail() {
         </div>
 
         <aside className="actions" aria-label="Ações">
-          {isDba && req.status === "approved" && <HoldButton label="Segure para fazer merge" onConfirm={merge} />}
+          {me?.can_merge && req.status === "approved" && <HoldButton label="Segure para fazer merge" onConfirm={merge} />}
           {canEdit && <Link className="button block" to={`/requests/${req.id}/edit`}>Corrigir</Link>}
 
           {canDecide && latest && (

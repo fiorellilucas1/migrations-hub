@@ -1,0 +1,13 @@
+{
+  "name": "migrations-hub-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Testes de ponta a ponta (Playwright) contra o hub de pé (docker compose up).",
+  "scripts": {
+    "test": "playwright test",
+    "install-browser": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1"
+  }
+}

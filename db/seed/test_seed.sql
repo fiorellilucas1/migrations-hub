@@ -2,9 +2,10 @@
 -- os usuários de desenvolvimento ficam em dev_seed.sql.
 BEGIN;
 
-INSERT INTO hub.users (github_id, github_login, name, role, can_approve) VALUES
-    (1001, 'dev-ana', 'Ana (dev)', 'dev', false),
-    (1002, 'dba-bia', 'Bia (dba)', 'dba', true)
+INSERT INTO hub.users (github_id, github_login, name, role, can_approve, can_create, can_merge,
+                       can_deploy_dev, can_deploy_stg, can_deploy_prod) VALUES
+    (1001, 'dev-ana', 'Ana (dev)', 'dev', false, true, false, false, false, false),
+    (1002, 'dba-bia', 'Bia (dba)', 'dba', true, true, true, true, true, true)
 ON CONFLICT (github_id) DO NOTHING;
 
 INSERT INTO hub.target_databases (client, environment, wave, connection_ref) VALUES
