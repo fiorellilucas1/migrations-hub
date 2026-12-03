@@ -9,3 +9,9 @@ targets.env
 # Chaves e segredos locais (ex.: a chave privada do GitHub App). Só o README vai para o Git.
 secrets/*
 !secrets/README.md
+
+# Baselines por escopo (dumps de schema de bancos de verdade): ficam só na máquina. Só o README vai para o Git.
+db/seed/baselines/*
+!db/seed/baselines/README.md
+# Qualquer dump solto no repositório também fica de fora.
+*.dump
