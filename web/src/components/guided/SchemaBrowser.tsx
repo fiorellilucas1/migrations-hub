@@ -10,8 +10,8 @@ type Draft = { op: GuidedOp; where: Where; index?: number };  // index: operaç�
 const COLUMN_OPS = ["rename_column", "set_not_null", "drop_not_null", "set_default"];
 const SCHEMA_OPS = ["create_table", "create_sequence"];
 const MAX_MATCHES = 50;
-const TABLES_MIN = 210;  // largura padrão (e mínima) da coluna de tabelas
-const TABLES_MAX = 560;
+const TABLES_MIN = 280;  // largura padrão (e mínima) da coluna de tabelas
+const TABLES_MAX = 640;
 type Tab = "columns" | "indexes" | "sequences";
 /** Sequências que a tabela usa: as do default `nextval('schema.seq')` das colunas. */
 const usedSequences = (t: Table) => t.columns.flatMap((c) => {

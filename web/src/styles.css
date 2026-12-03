@@ -574,9 +574,10 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 /* Fila do DBA (pages/ReviewQueue.tsx, layout C): lista à esquerda, resumo da escolhida à direita. */
 .queue-layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .queue-layout { grid-template-columns: minmax(0, 1fr); } }
-.queue-list { background: var(--panel-sunken); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 4px; }
+.queue-list { background: var(--panel-sunken); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 4px;
+  grid-template-columns: minmax(0, 1fr); /* a coluna não cresce com o título mais longo: o card corta com reticências */ }
 .queue-list .eyebrow { padding: 8px 10px; }
-.queue-item { display: grid; gap: 6px; text-align: left; padding: 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line-soft); min-width: 0; }
+.queue-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: left; padding: 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line-soft); min-width: 0; }
 .queue-item:hover:not(:disabled) { border-color: var(--accent-wash-line); }
 .queue-item.on { background: var(--accent-soft); border-color: var(--accent-wash-line); }
 .queue-item strong { font-weight: 600; min-width: 0; }
@@ -587,6 +588,7 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
   background: var(--panel-raised); border-bottom: 1px solid var(--line); }
 .queue-preview-body { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 18px; padding: 18px 20px; }
 @media (max-width: 1100px) { .queue-preview-body { grid-template-columns: minmax(0, 1fr); } }
+.queue-preview-body > .stack { align-content: start; } /* sem esticar o espaço entre o título e o SQL */
 .queue-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
 .queue-steps li { display: flex; justify-content: space-between; gap: 8px; }
 .queue-baseline { border-top: 1px solid var(--line-soft); padding-top: 10px; }
@@ -597,7 +599,11 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 .schema-browser > .sb-col { border: 1px solid var(--line); border-radius: 12px; max-height: 760px; }
 .schema-browser > .sb-col:first-child { background: var(--panel-sunken); }
 .schema-browser > .sb-col:nth-child(2) { background: var(--panel); padding-top: 0; }
-.schema-browser .sb-resize { border-right: none; margin-left: 0; border-radius: 4px; }
+.schema-browser .sb-resize { border-right: none; margin-left: 0; border-radius: 4px; align-self: stretch; min-height: 120px;
+  display: flex; align-items: center; justify-content: center; }
+/* Alça visível: um traço no meio, que fica roxo ao passar o mouse ou arrastar */
+.schema-browser .sb-resize::after { content: ""; width: 3px; height: 40px; border-radius: 2px; background: var(--line); }
+.schema-browser .sb-resize:hover::after, .schema-browser .sb-resize:focus-visible::after { background: var(--accent); }
 .sb-head { margin: 0 -8px 6px; padding: 11px 14px; background: var(--panel-raised); border-bottom: 1px solid var(--line);
   font-size: 13px; font-weight: 600; color: var(--fg); border-radius: 11px 11px 0 0; position: sticky; top: 0; z-index: 1; }
 .sb-head.sb-head-mid { margin-top: 10px; border-top: 1px solid var(--line); border-radius: 0; position: static; }

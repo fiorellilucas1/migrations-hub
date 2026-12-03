@@ -212,12 +212,12 @@ describe("modo guiado pelo schema (AB1)", () => {
     fakeApi(base);
     renderAt("/requests/new");
     const handle = await screen.findByRole("separator", { name: "Largura da coluna de tabelas" });
-    expect(handle).toHaveAttribute("aria-valuenow", "210");
+    expect(handle).toHaveAttribute("aria-valuenow", "280");
     handle.focus();
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-    expect(handle).toHaveAttribute("aria-valuenow", "250");
+    expect(handle).toHaveAttribute("aria-valuenow", "320");
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
-    expect(handle).toHaveAttribute("aria-valuenow", "210");
+    expect(handle).toHaveAttribute("aria-valuenow", "280");
   });
 
   it("sem o schema lido, avisa e mantém a lista de operações", async () => {

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request, VIEWER } from "./fakeApi";
+import type { CheckRun } from "../types";
 import { hold } from "./hold";
 import { renderAt } from "./render";
 
@@ -204,6 +205,14 @@ describe("detalhe da requisição", () => {
     expect(screen.getByText("changelogs/whitelabel/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
     expect(screen.getByText(/automático/)).toBeInTheDocument();
     expect(screen.getAllByText("preparar").length).toBeGreaterThan(0);
+  });
+
+  it("a aba Rollback mostra o SQL que desfaz, guardado pelo check", async () => {
+    const run = checkRun({ result: { ...checkRun().result, rollback_sql: "ALTER TABLE iam.member DROP COLUMN email;" } as unknown as CheckRun["result"] });
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_runs: [run] }] }) }]);
+    renderAt("/requests/7");
+    await userEvent.click(await screen.findByRole("tab", { name: "Rollback" }));
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("ALTER TABLE iam.member DROP COLUMN email;");
   });
 
   it("quem pediu corrige com PATCH; outra pessoa não vê o botão", async () => {
