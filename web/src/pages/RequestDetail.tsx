@@ -57,6 +57,10 @@ export function RequestDetail() {
   const runMigration = req.migrations.find((m) => m.check_runs.some((c) => c.id === run?.id)) ?? latest;
   const sql = (run && resultOf(run).generated_sql) ?? runMigration?.generated_sql ?? null;
   const diff = run ? resultOf(run).schema_diff : null;
+  // Rollback: o SQL que o check guardou (rollback-count-sql, o mesmo que o desfazer e a reversão usam); no modo
+  // SQL, antes do primeiro check, o rollback que a própria requisição trouxe.
+  const rollback = (run && resultOf(run).rollback_sql)
+    ?? (req.mode === "sql" ? (req.input as { rollback_sql?: string }).rollback_sql ?? null : null);
   const irreversible = (latest?.warnings ?? []).some((w) => w.rule === "irreversible");
 
   async function merge() {
@@ -73,6 +77,9 @@ export function RequestDetail() {
 
   const tabs: Tab[] = [
     { id: "sql", label: "SQL do dry-run", content: sql ? <SqlBlock sql={sql} /> : <p className="muted">Nenhum check gerou SQL ainda.</p> },
+    { id: "rollback", label: "Rollback", content: rollback
+      ? <><p className="muted small">O SQL que desfaz esta migration: é o que o passo desfazer do check roda e o que a reversão da versão usa.</p><SqlBlock sql={rollback} /></>
+      : <p className="muted">{req.mode === "guided" ? "O rollback aparece depois do primeiro check (o Liquibase gera a partir das operações)." : "Sem rollback."}</p> },
     { id: "diff", label: "Diff do schema", content: diff
       ? <><p className="muted small">Antes → depois de aplicar.</p><DiffBlock diff={diff} /></>
       : <p className="muted">Sem diff neste check.</p> },
