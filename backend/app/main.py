@@ -9,10 +9,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import auth, org_check
+from starlette.routing import Route
+
+from . import auth, mcp_server, org_check
 from .db import make_pool
 from .git import make_provider
-from .routes import deployments, me, requests, review, scopes, tree, users, versions
+from .routes import deployments, me, requests, review, scopes, tokens, tree, users, versions
 from .settings import load_settings
 
 PROBLEM = "application/problem+json"
@@ -40,7 +42,11 @@ async def lifespan(app: FastAPI):
     app.state.org_checker = org_check.make_checker(app.state.settings)  # só no modo github
     app.state.pool = make_pool(app.state.settings.database_url)
     app.state.git = make_provider()  # o merge (POST /requests/{id}/merge) escreve na main
-    yield
+    # Servidor MCP (integração com IA): um por subida do app, porque o session manager só roda uma vez.
+    app.state.mcp = mcp_server.build(app)
+    app.state.mcp.streamable_http_app()  # cria o session manager
+    async with app.state.mcp.session_manager.run():
+        yield
     app.state.pool.close()
 
 
@@ -67,7 +73,9 @@ def create_app() -> FastAPI:
     api.include_router(deployments.router)
     api.include_router(tree.router)
     api.include_router(scopes.router)
+    api.include_router(tokens.router)
     app.include_router(api)
+    app.router.routes.append(Route(mcp_server.PATH, endpoint=mcp_server.Endpoint(app)))
     return app
 
 

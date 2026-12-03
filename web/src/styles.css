@@ -661,3 +661,20 @@ select.role.changed { border-color: var(--warn-mark); }
 .pager button.current { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .savebar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }
 .savebar.dirty { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+
+/* Requisição criada por um cliente de IA (MCP) */
+.badge.ai { background: var(--accent-soft); color: var(--accent); }
+
+/* Integrar ao Claude */
+.integrar { max-width: 880px; }
+.integrar ol.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
+.integrar .step { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; }
+.integrar .step-n { width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.integrar .step.done .step-n { background: var(--ok-bg); color: var(--ok); }
+.integrar .cmd { position: relative; }
+.integrar .cmd pre { padding-right: 90px; white-space: pre-wrap; word-break: break-all; }
+.integrar .cmd button { position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 4px 10px; }
+.integrar .secret { border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
+.integrar table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.integrar th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 8px; }
+.integrar td { padding: 7px 8px; border-top: 1px solid var(--line-soft); }

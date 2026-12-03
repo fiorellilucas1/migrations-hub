@@ -12,6 +12,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
+# Os testes usam a baseline fictícia: uma pasta de baselines vazia, para não pegar dumps reais de db/seed/baselines.
+mkdir -p "$work/baselines" && chmod 755 "$work" "$work/baselines"
 project="hub-test-$$"
 env_file="$work/test.env"
 free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -27,6 +29,7 @@ HUB_DEV_USER_GITHUB_ID=1001
 HUB_SEED_FILE=./db/seed/test_seed.sql
 HUB_COOKIE_SECURE=false
 HUB_CHECK_DB_PASSWORD=$(openssl rand -hex 16)
+HUB_BASELINES_DIR=$work/baselines
 HUB_TARGET_DB_PASSWORD=$(openssl rand -hex 16)
 EOF
 C=(docker compose -p "$project" --env-file "$env_file")

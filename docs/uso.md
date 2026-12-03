@@ -177,6 +177,51 @@ Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECH
 
 Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`.
 
+### Integração com IA (Claude Code, Cursor, VS Code)
+
+O hub tem um servidor MCP em `/api/v1/mcp`. Com ele, um dev ou DBA pede uma migration em linguagem natural no
+Claude Code (ou em outro cliente MCP). A IA consulta o schema do escopo, monta a requisição (de preferência no
+modo guiado), mostra a prévia e, com a confirmação da pessoa, cria a requisição no nome dela. A IA não aprova, não
+faz merge, não faz deploy e não roda nada em banco: a requisição segue o fluxo normal, com o selo **via IA** na
+lista e no detalhe.
+
+**Conectar (uma vez por pessoa)**: no menu, **Integrar ao Claude** (precisa da permissão de criar requisições):
+
+1. **Gerar a sua chave**: nome (onde vai usar) e validade (30 dias, 90 dias, 1 ano ou sem validade). A chave
+   (`hub_...`) aparece uma vez só; o hub guarda só o hash dela.
+2. **Conectar a ferramenta**: a página mostra os comandos já com a chave e o endereço do hub. No Claude Code:
+
+   ```bash
+   claude mcp add --transport http --scope user hub-migrations https://<hub>/api/v1/mcp --header "Authorization: Bearer hub_..."
+   ```
+
+   e, dentro do Claude Code, o plugin com a skill do time e o comando `/hub-req`:
+
+   ```
+   /plugin marketplace add fiorellilucas1/migrations-hub
+   /plugin install hub-migrations@migrations-hub
+   ```
+
+   Para o Cursor e o VS Code, a página mostra o JSON de configuração.
+3. **Testar**: pedir ao Claude "quais escopos existem no hub de migrations?". A página mostra **Conectado** quando
+   a primeira chamada chega.
+
+Em **Conexões ativas** ficam as chaves da pessoa (nome, começo da chave, criação, último uso, validade), com
+**Desconectar** (revoga). O gestor vê e revoga as chaves de todos pela API (`GET /tokens`, `DELETE /tokens/{id}`).
+
+**Usar**: por exemplo, `/hub-req adiciona uma coluna telefone varchar(20) opcional em iam.member e um índice nela`.
+O Claude pergunta o escopo, confere a tabela, mostra as operações da prévia e pergunta se pode criar. Depois,
+"como está a #57?" e "corrige a #57 conforme o DBA pediu" também funcionam.
+
+**Regras que valem em qualquer cliente** (no servidor, não só na skill):
+
+- a chave age como o dono, com as permissões dele (ativo, `can_create`, e no modo github ainda na org), conferidas
+  a cada chamada; não existe "entrar como" por chave;
+- criar e corrigir exigem o `preview_id` que a prévia devolveu para exatamente o mesmo conteúdo, sem erros;
+- só quem pediu corrige a própria requisição.
+
+`HUB_PUBLIC_URL` (no `.env`) é o endereço do hub nos links que o MCP devolve (ex.: `https://hub-migrations.ngrok.dev`).
+
 ### Pelo terminal (`curl`)
 
 Os exemplos usam estas variáveis e dois atalhos:

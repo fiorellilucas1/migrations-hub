@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
+import { useSession } from "../session";
+import type { ApiToken, ApiTokenCreated } from "../types";
+
+type Client = "claude" | "cursor" | "vscode";
+const CLIENTS: { id: Client; label: string }[] = [
+  { id: "claude", label: "Claude Code" },
+  { id: "cursor", label: "Cursor" },
+  { id: "vscode", label: "VS Code" },
+];
+const VALIDITY: { days: number | null; label: string }[] = [
+  { days: 30, label: "30 dias" }, { days: 90, label: "90 dias" }, { days: 365, label: "1 ano" }, { days: null, label: "sem validade" },
+];
+const PLACEHOLDER = "<sua-chave>";
+const POLL_MS = 4000;
+
+const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
+
+/** O que a pessoa cola em cada ferramenta: o endereço do MCP do hub e a chave dela. */
+function configFor(client: Client, url: string, token: string): { label: string; text: string }[] {
+  const auth = `Bearer ${token}`;
+  if (client === "claude") return [
+    { label: "No terminal: conecta o Claude Code ao hub (vale para todos os projetos)",
+      text: `claude mcp add --transport http --scope user hub-migrations ${url} --header "Authorization: ${auth}"` },
+    { label: "Dentro do Claude Code: instala o plugin (skill com as regras do time e o comando /hub-req)",
+      text: "/plugin marketplace add fiorellilucas1/migrations-hub\n/plugin install hub-migrations@migrations-hub" },
+  ];
+  if (client === "cursor") return [
+    { label: "Em ~/.cursor/mcp.json", text: JSON.stringify({ mcpServers: { "hub-migrations": { url, headers: { Authorization: auth } } } }, null, 2) },
+  ];
+  return [
+    { label: "Em .vscode/mcp.json (ou nas configurações de usuário, em mcp.servers)",
+      text: JSON.stringify({ servers: { "hub-migrations": { type: "http", url, headers: { Authorization: auth } } } }, null, 2) },
+  ];
+}
+
+function Copy({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="cmd">
+      <pre aria-label={label}>{text}</pre>
+      <button type="button" onClick={() => { void navigator.clipboard?.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }}>
+        {done ? "Copiado" : "Copiar"}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Integrar ao Claude: gera a chave pessoal do MCP e mostra o que colar em cada ferramenta, já com a chave.
+ * A chave aparece uma vez só. Quando a primeira chamada chega ao hub, a página mostra "Conectado".
+ */
+export function Integrar() {
+  const { me } = useSession();
+  const [tokens, setTokens] = useState<ApiToken[] | null>(null);
+  const [name, setName] = useState("claude-code");
+  const [days, setDays] = useState<number | null>(90);
+  const [created, setCreated] = useState<ApiTokenCreated | null>(null);
+  const [client, setClient] = useState<Client>("claude");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const url = `${window.location.origin}/api/v1/mcp`;
+
+  const load = useCallback(() => api.myTokens().then((r) => setTokens(r.items)).catch((e) => setError((e as Error).message)), []);
+  useEffect(() => { void load(); }, [load]);
+
+  const current = created && tokens?.find((t) => t.id === created.id);
+  const connected = !!current?.last_used_at;
+  // Depois de gerar, confere de tempos em tempos se a primeira chamada já chegou.
+  useEffect(() => {
+    if (!created || connected) return;
+    const t = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(t);
+  }, [created, connected, load]);
+
+  async function generate() {
+    setBusy(true); setError(null);
+    try { setCreated(await api.createToken(name.trim() || "claude-code", days)); await load(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function revoke(t: ApiToken) {
+    if (!window.confirm(`Desconectar "${t.name}" (${t.token_prefix}…)? A ferramenta que usa essa chave para de funcionar.`)) return;
+    try { await api.revokeToken(t.id); if (created?.id === t.id) setCreated(null); await load(); }
+    catch (e) { setError((e as Error).message); }
+  }
+
+  const token = created?.token ?? PLACEHOLDER;
+  return (
+    <div className="integrar stack" style={{ gap: 16 }}>
+      <div className="page-head">
+        <h1>Integrar ao Claude</h1>
+        <span className="muted">
+          Peça migrations em linguagem natural no Claude Code (ou no Cursor e no VS Code). A IA consulta o schema, monta a
+          requisição, mostra a prévia e cria no seu nome. Ela não aprova, não faz merge nem deploy: a requisição segue o
+          fluxo normal, com o selo <span className="badge ai">via IA</span>.
+        </span>
+      </div>
+      {error && <div className="alert bad" role="alert">{error}</div>}
+
+      <section className="panel">
+        <ol className="steps">
+          <li className={`step ${created ? "done" : ""}`}>
+            <span className="step-n">1</span>
+            <div className="stack">
+              <h2 style={{ margin: 0 }}>Gerar a sua chave</h2>
+              {!created ? (
+                <div className="row" style={{ alignItems: "flex-end" }}>
+                  <label>Nome (onde vai usar)<input aria-label="Nome da chave" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></label>
+                  <label>Validade
+                    <select aria-label="Validade da chave" value={days ?? ""} onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}>
+                      {VALIDITY.map((v) => <option key={v.label} value={v.days ?? ""}>{v.label}</option>)}
+                    </select>
+                  </label>
+                  <button className="primary" type="button" disabled={busy || !me?.can_create} onClick={() => void generate()}>Gerar chave</button>
+                </div>
+              ) : (
+                <div className="secret" role="status">
+                  <strong>Chave "{created.name}" gerada. Ela aparece só agora: os comandos abaixo já estão com ela.</strong>
+                  <Copy label="Chave gerada" text={created.token} />
+                  <span className="muted small">Não mande a chave por chat. Se ela vazar, desconecte abaixo e gere outra.</span>
+                </div>
+              )}
+              {!me?.can_create && <span className="muted small">Você precisa da permissão de criar requisições. Peça a um gestor.</span>}
+            </div>
+          </li>
+
+          <li className="step">
+            <span className="step-n">2</span>
+            <div className="stack">
+              <h2 style={{ margin: 0 }}>Conectar a ferramenta</h2>
+              <div className="segmented" role="tablist" aria-label="Ferramenta">
+                {CLIENTS.map((c) => (
+                  <label key={c.id} className={client === c.id ? "on" : ""}>
+                    <input type="radio" name="client" checked={client === c.id} onChange={() => setClient(c.id)} /> {c.label}
+                  </label>
+                ))}
+              </div>
+              {configFor(client, url, token).map((c) => (
+                <div key={c.label} className="stack" style={{ gap: 4 }}>
+                  <span className="small">{c.label}</span>
+                  <Copy label={c.label} text={c.text} />
+                </div>
+              ))}
+              {!created && <span className="muted small">Gere a chave no passo 1 para os comandos virem com ela no lugar de {PLACEHOLDER}.</span>}
+            </div>
+          </li>
+
+          <li className={`step ${connected ? "done" : ""}`}>
+            <span className="step-n">3</span>
+            <div className="stack">
+              <h2 style={{ margin: 0 }}>Testar</h2>
+              <span>No Claude, peça: <em>"quais escopos existem no hub de migrations?"</em></span>
+              {created && (connected
+                ? <span className="badge ok" role="status">✓ Conectado como {me?.github_login}</span>
+                : <span className="muted small" role="status">Esperando a primeira chamada…</span>)}
+              <span className="muted small">
+                Depois é só pedir, por exemplo: <em>/hub-req adiciona uma coluna telefone varchar(20) opcional em iam.member</em>.
+              </span>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section className="panel" aria-label="Conexões ativas">
+        <h2 style={{ margin: 0 }}>Conexões ativas</h2>
+        {tokens === null ? <span className="muted">Carregando…</span> : tokens.length === 0 ? (
+          <span className="muted">Nenhuma chave ativa.</span>
+        ) : (
+          <table>
+            <thead><tr><th>Nome</th><th>Chave</th><th>Criada</th><th>Último uso</th><th>Expira</th><th /></tr></thead>
+            <tbody>
+              {tokens.map((t) => (
+                <tr key={t.id}>
+                  <td>{t.name}</td>
+                  <td><code>{t.token_prefix}…</code></td>
+                  <td>{fmt(t.created_at)}</td>
+                  <td>{t.last_used_at ? fmt(t.last_used_at) : <span className="muted">nunca</span>}</td>
+                  <td>{t.expires_at ? fmt(t.expires_at) : "nunca"}</td>
+                  <td><button type="button" className="danger" onClick={() => void revoke(t)}>Desconectar</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}

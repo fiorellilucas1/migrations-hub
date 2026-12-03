@@ -50,7 +50,8 @@ export function RequestList() {
             {items.map((r) => (
               <tr key={r.id}>
                 <td className="num">{r.id}</td>
-                <td><Link to={`/requests/${r.id}`}>{r.title}</Link></td>
+                <td><Link to={`/requests/${r.id}`}>{r.title}</Link>
+                  {r.created_via === "mcp" && <> <span className="badge ai" title="Criada por um cliente de IA (MCP)">via IA</span></>}</td>
                 <td><StatusBadge status={r.status} /></td>
                 <td>{r.requester.github_login}</td>
                 <td><code>{r.scope}</code></td>

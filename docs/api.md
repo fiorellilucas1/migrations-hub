@@ -395,6 +395,32 @@ Os deploys (`kind` `apply` ou `rollback`), do mais novo para o mais antigo, com 
 
 ---
 
+## Tokens pessoais (integração com IA)
+
+- `GET /me/tokens`: as chaves ativas do usuário (sem o valor).
+- `POST /me/tokens` `{name, expires_in_days}`: gera uma chave `hub_...`. O valor só vem nesta resposta; o hub guarda
+  o SHA-256. Pede `can_create`; "como outra pessoa" dá 409. `expires_in_days` de 1 a 365 (padrão 90) ou nulo, sem validade.
+- `DELETE /me/tokens/{id}`: revoga uma chave sua.
+- `GET /tokens` e `DELETE /tokens/{id}` (gestor): as chaves ativas de todos, com o login do dono, e a revogação.
+
+## MCP (`/api/v1/mcp`)
+
+Servidor MCP em HTTP streamable, sem sessão (cada chamada é independente), resposta JSON. Autentica por
+`Authorization: Bearer hub_...` (sem chave: 401). Não está no `openapi.yaml`, porque não é REST: é JSON-RPC do MCP.
+
+| Ferramenta | O que faz |
+| --- | --- |
+| `listar_escopos` | Os escopos e se o schema de cada um já foi lido. |
+| `descrever_schema(escopo, busca?, tabela?)` | Sem filtro: schemas e quantas tabelas; `busca`: até 30 tabelas cujo nome ou coluna contém o texto; `tabela`: colunas, índices e FKs. |
+| `previa_requisicao(requisicao)` | O changeset que seria gerado, ou os erros. Sem erros, devolve o `preview_id`. |
+| `criar_requisicao(requisicao, preview_id)` | Cria no nome do dono da chave, com `created_via = mcp`. Exige o `preview_id` do mesmo conteúdo. |
+| `corrigir_requisicao(id, requisicao, preview_id)` | Corrige uma requisição sua (requisição inteira, mesmo modo). Mesma regra do `preview_id`. |
+| `status_requisicao(id)` | Status, erro de geração, passos que falharam no último check e decisões, com o link. |
+| `minhas_requisicoes(limite?)` | As requisições do dono da chave, da mais recente para a mais antiga. |
+
+`requisicao` tem o mesmo formato do corpo de `POST /requests`. O `preview_id` é um HMAC do conteúdo com o segredo
+da sessão do hub e o id do usuário: mudar qualquer campo depois da prévia pede prévia nova.
+
 ## Rotas do contrato ainda não implementadas
 
 Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404:

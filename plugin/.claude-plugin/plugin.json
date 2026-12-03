@@ -1,0 +1,5 @@
+{
+  "name": "hub-migrations",
+  "version": "0.1.0",
+  "description": "Pedir migrations de banco ao hub de migrations pelo Claude: consulta o schema, monta a requisição, mostra a prévia e cria no seu nome. A conexão com o hub (servidor MCP) é feita pela página Integrar ao Claude do hub."
+}

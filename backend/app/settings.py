@@ -23,6 +23,8 @@ class Settings:
     github_app_id: str = ""
     github_app_private_key: str = ""
     org_recheck_minutes: int = 5
+    # Endereço público do hub (ex.: https://hub-migrations.ngrok.dev), para os links que o MCP devolve. Vazio: links relativos.
+    public_url: str = ""
 
 
 GITHUB_VARS = ("HUB_GITHUB_CLIENT_ID", "HUB_GITHUB_CLIENT_SECRET", "HUB_GITHUB_ORG", "HUB_GITHUB_REDIRECT_URI",
@@ -65,4 +67,5 @@ def load_settings() -> Settings:
         github_app_id=os.environ.get("HUB_GITHUB_APP_ID", ""),
         github_app_private_key=private_key,
         org_recheck_minutes=int(os.environ.get("HUB_GITHUB_ORG_RECHECK_MINUTES", "5")),
+        public_url=os.environ.get("HUB_PUBLIC_URL", "").rstrip("/"),
     )

@@ -6,6 +6,7 @@ import { ImpersonationBanner, UserSwitcher } from "./components/UserSwitcher";
 import { Login } from "./pages/Login";
 import { EditRequest } from "./pages/EditRequest";
 import { Gestao } from "./pages/Gestao";
+import { Integrar } from "./pages/Integrar";
 import { GitTree } from "./pages/GitTree";
 import { NewRequest } from "./pages/NewRequest";
 import { RequestDetail } from "./pages/RequestDetail";
@@ -34,6 +35,7 @@ export function App() {
           <NavLink to="/databases">Bancos</NavLink>
           <NavLink to="/matrix">Matriz</NavLink>
           {me.can_manage_users && <NavLink to="/gestao">Gestão</NavLink>}
+          {me.can_create && <NavLink to="/integrar">Integrar ao Claude</NavLink>}
         </nav>
         <div className="who">
           <UserSwitcher />
@@ -60,6 +62,7 @@ export function App() {
           <Route path="/matrix" element={<VersionMatrix />} />
           <Route path="/databases/:id" element={<TargetDetail />} />
           <Route path="/gestao" element={me.can_manage_users ? <Gestao /> : <Navigate to="/" replace />} />
+          <Route path="/integrar" element={<Integrar />} />
           <Route path="*" element={<p>Página não encontrada.</p>} />
         </Routes>
       </main>

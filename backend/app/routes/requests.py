@@ -26,7 +26,7 @@ EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 
 REQUEST_SELECT = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
-           r.reverts_version, r.schema_facts, r.schema_version, r.created_at, r.updated_at,
+           r.reverts_version, r.schema_facts, r.schema_version, r.created_via, r.created_at, r.updated_at,
            u.id AS requester_id, u.github_login AS requester_login, u.name AS requester_name
     FROM requests r
     JOIN users u ON u.id = r.requester_id
@@ -47,6 +47,7 @@ def _request_out(row: dict[str, Any]) -> dict[str, Any]:
         "branch": row["branch"],
         "publish_error": row["publish_error"],
         "reverts_version": row["reverts_version"],
+        "created_via": row["created_via"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -117,6 +118,10 @@ def _decode_cursor(cursor: str) -> int:
 def preview_request(body: RequestCreate, user=Depends(current_user),
                     conn: Connection = Depends(get_conn, scope="function")):
     """O arquivo que a criação geraria (id 0), ou os erros da geração. Não grava nada."""
+    return preview(conn, user, body)
+
+
+def preview(conn: Connection, user: dict[str, Any], body: RequestCreate) -> dict[str, Any]:
     try:
         inp = body.input.model_dump(exclude_none=True)
         facts, _ = facts_for(conn, body.scope, body.mode, inp)
@@ -129,10 +134,15 @@ def preview_request(body: RequestCreate, user=Depends(current_user),
 
 @router.post("", status_code=201)
 def create_request(body: RequestCreate, user=Depends(require_writer), conn: Connection = Depends(get_conn, scope="function")):
+    return create(conn, user, body, via="web")
+
+
+def create(conn: Connection, user: dict[str, Any], body: RequestCreate, via: str) -> dict[str, Any]:
+    """Cria a requisição e gera na hora. `via`: web (tela) ou mcp (cliente de IA). A permissão é de quem chama."""
     new_id = conn.execute(
-        """INSERT INTO requests (requester_id, title, mode, scope, input)
-           VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-        (user["id"], body.title, body.mode, body.scope, Jsonb(body.input.model_dump(exclude_none=True))),
+        """INSERT INTO requests (requester_id, title, mode, scope, input, created_via)
+           VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
+        (user["id"], body.title, body.mode, body.scope, Jsonb(body.input.model_dump(exclude_none=True)), via),
     ).fetchone()["id"]
     row = _apply_generation(conn, _load(conn, new_id))
     return _detail(conn, row)
@@ -175,6 +185,10 @@ def get_request(request_id: int, user=Depends(current_user), conn: Connection = 
 @router.patch("/{request_id}")
 def update_request(request_id: int, body: RequestUpdate, user=Depends(require_writer),
                    conn: Connection = Depends(get_conn, scope="function")):
+    return update(conn, user, request_id, body)
+
+
+def update(conn: Connection, user: dict[str, Any], request_id: int, body: RequestUpdate) -> dict[str, Any]:
     row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()
     if row is None:
         raise HTTPException(404, f"Requisição {request_id} não encontrada.")

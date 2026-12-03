@@ -65,6 +65,8 @@ services:
       HUB_DEV_USER_GITHUB_ID: ${HUB_DEV_USER_GITHUB_ID:-}
       HUB_COOKIE_SECURE: ${HUB_COOKIE_SECURE:-true}
       HUB_FRONT_URL: ${HUB_FRONT_URL:-/}
+      # Endereço público do hub, para os links que o MCP (integração com IA) devolve. Ex.: https://hub-migrations.ngrok.dev
+      HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-}
       # Login pelo GitHub (HUB_AUTH_MODE=github): app do GitHub e a org exigida. Ver docs/uso.md.
       HUB_GITHUB_CLIENT_ID: ${HUB_GITHUB_CLIENT_ID:-}
       HUB_GITHUB_CLIENT_SECRET: ${HUB_GITHUB_CLIENT_SECRET:-}

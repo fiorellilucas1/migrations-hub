@@ -1,5 +1,5 @@
 import type {
-  AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeItem, ScopeSchema, TargetDatabase, User, UserAdmin, UserChange, VersionMatrix,
+  ApiToken, ApiTokenCreated, AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeItem, ScopeSchema, TargetDatabase, User, UserAdmin, UserChange, VersionMatrix,
 } from "./types";
 
 export const API = "/api/v1";
@@ -72,6 +72,10 @@ export const api = {
 
   versionMatrix: () => call<VersionMatrix>("/version-matrix"),
   gitTree: () => call<GitTree>("/git-tree"),
+  myTokens: () => call<{ items: ApiToken[] }>("/me/tokens"),
+  createToken: (name: string, expiresInDays: number | null) =>
+    call<ApiTokenCreated>("/me/tokens", { method: "POST", body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),
+  revokeToken: (id: number) => call<void>(`/me/tokens/${id}`, { method: "DELETE" }),
   listScopes: () => call<{ items: ScopeItem[] }>("/scopes"),
   scopeSchema: (scope: string) => call<ScopeSchema>(`/scopes/${encodeURIComponent(scope)}/schema`),
   listTargets: () => call<{ items: TargetDatabase[] }>("/target-databases"),

@@ -38,6 +38,7 @@ export const request = (over: Partial<Request> = {}): Request => ({
   mode: "guided", scope: "whitelabel",
   input: { operations: [{ type: "add_column", table: "iam.member", column: { name: "email", data_type: "varchar(255)", nullable: true, primary_key: false } }] },
   status: "awaiting_dba", generation_error: null, branch: "migration/7-adicionar-email-em-member", publish_error: null,
+  created_via: "web",
   created_at: NOW, updated_at: NOW, ...over,
 });
 

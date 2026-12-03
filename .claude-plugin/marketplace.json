@@ -1,0 +1,11 @@
+{
+  "name": "migrations-hub",
+  "owner": { "name": "Time de dados FENG" },
+  "plugins": [
+    {
+      "name": "hub-migrations",
+      "source": "./plugin",
+      "description": "Pedir migrations de banco ao hub de migrations pelo Claude: consulta o schema, monta a requisição, mostra a prévia e cria no seu nome."
+    }
+  ]
+}
