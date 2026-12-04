@@ -35,6 +35,11 @@ class GitProvider(ABC):
         ...
 
     @abstractmethod
+    def commit_main(self, *, file_path: str, content: str, message: str, author_name: str, author_email: str) -> str:
+        """Grava `file_path` direto na `main` (usado só pela baseline). Devolve o SHA do commit.
+        Conteúdo igual ao da `main` não cria commit: devolve o commit mais recente que mexeu no arquivo."""
+
+    @abstractmethod
     def read_file(self, ref: str, path: str) -> str:
         """Conteúdo de `path` no commit ou branch `ref`. Levanta GitError se não existir."""
 

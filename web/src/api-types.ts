@@ -577,6 +577,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/baselines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Histórico das baselines
+         * @description Do registro mais novo para o mais antigo. Vale para um escopo a baseline mais recente dele; cliente sem
+         *     baseline própria usa a mais recente da `whitelabel`.
+         *
+         */
+        get: operations["listBaselines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/baselines/{scope}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar ou trocar a baseline de um escopo (DBA)
+         * @description O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<whitelabel|client-nome>.sql` na
+         *     `main` do repositório de changelogs, num commit `baseline: <escopo>`. Conteúdo igual ao atual não cria
+         *     commit novo. A baseline nunca é aplicada nos bancos de destino: é o ponto de partida dos checks e do schema
+         *     do escopo, que o runner refaz em seguida.
+         *
+         */
+        post: operations["setBaseline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scopes": {
         parameters: {
             query?: never;
@@ -1118,6 +1164,22 @@ export interface components {
             scope: components["schemas"]["Scope"];
             /** @description `GuidedInput` quando `mode` = `guided`; `SqlInput` quando `mode` = `sql`. */
             input: components["schemas"]["GuidedInput"] | components["schemas"]["SqlInput"];
+        };
+        Baseline: {
+            id: components["schemas"]["Id"];
+            scope: components["schemas"]["Scope"];
+            file_path: string;
+            /** @description Commit da main com o arquivo. */
+            commit_sha: string;
+            sha256: string;
+            size_bytes: number;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Login de quem registrou; nulo quando veio do script. */
+            created_by: string | null;
+        };
+        BaselineCreate: {
+            /** @description Dump só de schema em SQL puro (não o formato custom). */
+            sql: string;
         };
         ApiToken: {
             id: components["schemas"]["Id"];
@@ -2364,6 +2426,68 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listBaselines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registros de baseline. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Baseline"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: components["schemas"]["Scope"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BaselineCreate"];
+            };
+        };
+        responses: {
+            /** @description A baseline registrada. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Baseline"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Falha no Git. Nada foi gravado; dá para tentar de novo. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listScopes: {

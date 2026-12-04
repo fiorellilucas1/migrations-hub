@@ -48,6 +48,8 @@ tags:
     description: Aplicar e desfazer versões, banco a banco.
   - name: scopes
     description: Escopos e o schema de cada um (baseline + main), para o modo guiado.
+  - name: baselines
+    description: Baseline (versão 0) de cada escopo, guardada na main do repositório de changelogs.
   - name: webhooks
     description: Eventos recebidos do GitHub.
 
@@ -779,6 +781,59 @@ paths:
               schema: { $ref: "#/components/schemas/GitTree" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /baselines:
+    get:
+      tags: [baselines]
+      operationId: listBaselines
+      summary: Histórico das baselines
+      description: |
+        Do registro mais novo para o mais antigo. Vale para um escopo a baseline mais recente dele; cliente sem
+        baseline própria usa a mais recente da `whitelabel`.
+      responses:
+        "200":
+          description: Registros de baseline.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Baseline" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /baselines/{scope}:
+    post:
+      tags: [baselines]
+      operationId: setBaseline
+      summary: Registrar ou trocar a baseline de um escopo (DBA)
+      description: |
+        O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<whitelabel|client-nome>.sql` na
+        `main` do repositório de changelogs, num commit `baseline: <escopo>`. Conteúdo igual ao atual não cria
+        commit novo. A baseline nunca é aplicada nos bancos de destino: é o ponto de partida dos checks e do schema
+        do escopo, que o runner refaz em seguida.
+      parameters:
+        - { name: scope, in: path, required: true, schema: { $ref: "#/components/schemas/Scope" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BaselineCreate" }
+      responses:
+        "201":
+          description: A baseline registrada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Baseline" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "502":
+          description: Falha no Git. Nada foi gravado; dá para tentar de novo.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 
   /scopes:
     get:
@@ -1585,6 +1640,26 @@ components:
           oneOf:
             - $ref: "#/components/schemas/GuidedInput"
             - $ref: "#/components/schemas/SqlInput"
+
+    Baseline:
+      type: object
+      required: [id, scope, file_path, commit_sha, sha256, size_bytes, created_at, created_by]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        scope: { $ref: "#/components/schemas/Scope" }
+        file_path: { type: string, examples: [baselines/whitelabel.sql] }
+        commit_sha: { type: string, description: Commit da main com o arquivo. }
+        sha256: { type: string }
+        size_bytes: { type: integer }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        created_by: { type: [string, "null"], description: "Login de quem registrou; nulo quando veio do script." }
+
+    BaselineCreate:
+      type: object
+      required: [sql]
+      additionalProperties: false
+      properties:
+        sql: { type: string, minLength: 1, description: "Dump só de schema em SQL puro (não o formato custom)." }
 
     ApiToken:
       type: object

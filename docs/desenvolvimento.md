@@ -64,8 +64,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
 | `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
 | `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
-| `HUB_BASELINE_FILE` | Baseline dos checks: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
-| `HUB_BASELINES_DIR` | Pasta com uma baseline por escopo (`whitelabel.*`, `client-<nome>.*`); o runner escolhe pelo escopo da migration | `./db/seed/baselines` (só README) |
+| `HUB_BASELINE_FILE` | Baseline dos checks quando nenhuma foi registrada (`scripts/set-baseline.sh`): um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
+| `HUB_BASELINES_DIR` | Transição: pasta com uma baseline por escopo (`whitelabel.*`, `client-<nome>.*`), usada enquanto o escopo não tem baseline registrada no repositório de changelogs | `./db/seed/baselines` (só README) |
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
 | `HUB_TARGET_DB_PASSWORD` | Senha do Postgres dos bancos de destino fictícios (`target-db`) | — |
@@ -88,7 +88,7 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 | Etapa | O que testa |
 | --- | --- |
 | pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, merge, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
-| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo, o SQL de rollback guardado e um check com todas as operações do modo guiado |
+| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado |
 | deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado |
 | ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |

@@ -84,8 +84,8 @@ sequenceDiagram
         Note over P,TDB: 4. Checar
         R->>DB: pega check_runs queued (SKIP LOCKED), status checking
         R->>GIT: git show: arquivos da main + do PR
-        R->>CDB: CREATE DATABASE run_#lt;id#gt; TEMPLATE baseline (por escopo)
-        R->>CDB: Liquibase: update (main), update-sql → lint (Squawk + irreversible)
+        R->>CDB: CREATE DATABASE run_#lt;id#gt; TEMPLATE main_#lt;escopo#gt;_v#lt;N#gt; (baseline + main)
+        R->>CDB: Liquibase: update (o que falta da main), update-sql → lint (Squawk + irreversible)
         R->>CDB: update, rollback-count-sql (guarda), rollback-count, update
         R->>DB: result + status: awaiting_dba | rejected (+ decisão automática)
     end
@@ -154,12 +154,12 @@ Algumas operações do modo guiado precisam saber como a coluna está antes da m
 - `set_not_null` / `drop_not_null`: se a coluna já está no estado pedido, a operação não muda nada e o rollback inverteria um estado que a migration não criou.
 - `add_primary_key`: o Postgres torna NOT NULL as colunas da PK, e o rollback automático (`dropPrimaryKey`) não devolve a nulabilidade. Se alguma coluna aceitava nulo no ponto da requisição (pelos fatos, ou por uma operação anterior que a criou ou mudou), o rollback explícito ganha um `dropNotNullConstraint` dela logo depois do `dropPrimaryKey`.
 
-Com a fila de checks vazia, o runner monta, para cada escopo (`whitelabel` e os de requisições), um banco `state_*` com a baseline + a `main`, lê o `pg_catalog` e grava em `hub.scope_schema`, com a versão da `main`:
+Com a fila de checks vazia, o runner pega cada escopo (`whitelabel` e os de requisições) sem estado em dia, monta ou reaproveita o modelo do escopo (baseline + `main` até a vN, ver [Baseline e modelo da main](#baseline-versão-0-e-modelo-da-main)), lê o `pg_catalog` dele e grava em `hub.scope_schema`, com a versão da `main`:
 
 - `columns`: `{"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}}`;
 - `objects`: `{indexes, foreign_keys, sequences}`.
 
-Refaz quando a `main` muda; se falhar, tenta de novo em 60 s. O mesmo estado alimenta o modo guiado do front (`GET /scopes/{escopo}/schema`), que navega por schemas, tabelas e colunas e aplica por cima as operações da própria requisição.
+Refaz quando a `main` muda ou quando a baseline do escopo é trocada; se falhar, tenta de novo em 60 s. O mesmo estado alimenta o modo guiado do front (`GET /scopes/{escopo}/schema`), que navega por schemas, tabelas e colunas e aplica por cima as operações da própria requisição.
 
 Na criação e na correção, a API pega desse estado só as colunas que as operações citam e guarda em `requests.schema_facts` (com `schema_version`). A geração continua pura: recebe os fatos. O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo da criação.
 
@@ -169,6 +169,26 @@ Na criação e na correção, a API pega desse estado só as colunas que as oper
 - Coluna fora do estado (criada na própria requisição): vale o rollback automático.
 
 O estado é o da criação. Se outra versão mudar a coluna antes do deploy, o rollback guardado fica desatualizado; comparar com o estado atual é o card de comparação de schema.
+
+## Baseline (versão 0) e modelo da main
+
+A baseline é a versão 0 de cada escopo: o schema do banco de referência, num dump só de schema em SQL puro.
+
+- Fica no repositório de changelogs, na `main`: `baselines/whitelabel.sql` e `baselines/client-<nome>.sql`. Registrar ou trocar é um commit `baseline: <escopo>` na `main` e uma linha em `hub.baselines` (escopo, arquivo, commit, sha256, tamanho, quem registrou). Vale a linha mais recente do escopo; o histórico fica.
+- Registro: `POST /baselines/{escopo}` (DBA) ou `scripts/set-baseline.sh <escopo> <arquivo>`, que roda `python -m app.baselines` no container da API e converte `.dump` (formato custom) para SQL puro antes. A API recusa o formato custom.
+- Escolha no runner, por escopo: a registrada do escopo; senão a registrada da `whitelabel`; senão, na transição, a pasta `HUB_BASELINES_DIR`; por fim a `HUB_BASELINE_FILE`. Uma migration `whitelabel` usa só a `whitelabel`.
+- A baseline nunca é aplicada nem marcada (`changelog-sync`) nos bancos de destino. Ela só é o ponto de partida dos bancos de teste e do estado do schema. Adotar um banco existente na versão 0 e detectar drift são as fases seguintes (DB-294 a DB-297).
+- Registrar uma baseline marca o estado do escopo como desatualizado (`scope_schema.main_version = -1`; a `whitelabel` marca todos), e o runner refaz.
+
+Bancos no `check-db`:
+
+| Banco | O que é | Quando muda |
+| --- | --- | --- |
+| `baseline_<sha256>` | a baseline restaurada (modelo, sem conexões) | um por conteúdo de baseline |
+| `main_<escopo>_<baseline>_v<N>` | a baseline + as versões da `main` até a N com o label do escopo (modelo) | quando entra versão nova na `main` ou a baseline muda; o antigo do escopo é apagado |
+| `run_<id>` | o banco de um check, copiado do modelo do escopo | apagado no fim do check |
+
+O check copia o modelo e roda `update` da `main` mesmo assim: se entrou uma versão depois que o modelo foi montado, ela é aplicada ali, e o modelo novo é montado na próxima vez. Depois aplica só o changeset da requisição. O estado do schema (`hub.scope_schema`) é lido do mesmo modelo.
 
 ## Onde está cada parte no código
 

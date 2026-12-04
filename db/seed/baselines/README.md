@@ -1,4 +1,7 @@
-# Baselines por escopo
+# Baselines por escopo (transição)
+
+O normal agora é registrar a baseline no repositório de changelogs: `scripts/set-baseline.sh <escopo> <arquivo>`
+(ver docs/uso.md, seção 6). Esta pasta vale só para o escopo que ainda não tem baseline registrada.
 
 Pasta padrão de `HUB_BASELINES_DIR`, montada só leitura no `hub-runner` em `/baselines`. Aqui fica só este
 README: baselines de verdade (dumps de schema) ficam numa pasta sua, fora do repositório, e o `.env` aponta

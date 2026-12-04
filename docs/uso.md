@@ -556,40 +556,31 @@ A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o
 
 ## 6. Testar com um schema real
 
-Para os checks rodarem contra um schema de verdade, aponte no `.env` um dump **só de schema**, sem dados. O dump é montado como somente leitura e nunca vai para o repositório. Depois recrie o runner:
+Os checks partem da baseline de cada escopo: um dump **só de schema**, sem dados. Registre a baseline com o script, que grava o arquivo em `baselines/<escopo>.sql` na `main` do repositório de changelogs e registra o commit no hub:
 
 ```bash
-echo "HUB_BASELINE_FILE=$HOME/Documents/Feng/db-poc/db-feng-cli.dump" >> .env
-docker compose up -d hub-runner
+scripts/set-baseline.sh whitelabel ~/baselines-hub/whitelabel.dump
+scripts/set-baseline.sh client:flamengo ~/baselines-hub/client-flamengo.dump
 ```
 
-O primeiro check restaura o dump uma vez num banco modelo, o que leva cerca de 14 s para 782 tabelas. Os seguintes preparam em cerca de 1 s.
+O arquivo pode ser `.sql` (`pg_dump --schema-only -Fp`) ou `.dump` (formato custom), que o script converte para SQL puro com o `pg_restore` de um container `postgres:16`, sem conectar em banco nenhum. Um DBA também registra pela API, com `POST /baselines/{escopo}` e o SQL no corpo.
 
-Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, no lugar de `iam.member`.
-
-### Uma baseline por cliente
-
-Quando os clientes têm schemas diferentes, ponha uma baseline por escopo numa pasta sua, fora do repositório:
-
-| Arquivo | Usado por |
+| Baseline registrada | Usada por |
 | --- | --- |
-| `whitelabel.sql` ou `whitelabel.dump` | migrations `whitelabel`, e as `client:<nome>` sem arquivo próprio |
-| `client-<nome>.sql` ou `client-<nome>.dump` | migrations `client:<nome>` |
+| `whitelabel` | migrations `whitelabel`, e as `client:<nome>` sem baseline própria |
+| `client:<nome>` | migrations `client:<nome>` |
 
-```bash
-mkdir -p ~/baselines-hub
-pg_dump -Fc --schema-only --no-owner --no-privileges -h localhost -p 15100 -U <usuario> -d <banco> -f ~/baselines-hub/client-teste.dump
-```
+Trocar a baseline é registrar de novo: um commit novo na `main`, e o histórico fica em `GET /baselines`. A baseline nunca é aplicada nos bancos de destino.
 
-Aponte a pasta no `.env`, com `HUB_BASELINES_DIR=$HOME/baselines-hub`, e recrie o runner:
+Cada check mostra qual baseline usou (`baselines/<escopo>.sql@<commit>`): no front, na coluna do check; na API, em `result.baseline`. O log do check diz o modelo copiado (`### modelo: main_..._v<N>`).
 
-```bash
-docker compose up -d hub-runner
-```
+O primeiro check de um escopo restaura a baseline num banco modelo e aplica a `main` em cima, o que leva cerca de 14 s para 782 tabelas. Os seguintes copiam esse modelo e preparam em cerca de 1 s. O modelo é refeito quando entra uma versão nova na `main`.
 
-Cada check mostra qual baseline usou: no front, na coluna do check; na API, em `result.baseline`. Se a pasta não tem `whitelabel`, vale a `HUB_BASELINE_FILE`. Cada arquivo vira o próprio banco modelo no `check-db`, restaurado só no primeiro check que o usa.
+Com uma baseline real, os exemplos acima precisam usar tabelas que existem no dump, no lugar de `iam.member`.
 
-Uma migration `whitelabel` é checada só contra a baseline `whitelabel`. Checar contra a baseline de cada cliente fica para depois.
+### Transição: baseline em arquivo
+
+Enquanto nenhuma baseline foi registrada, valem as de arquivo, como antes: a pasta `HUB_BASELINES_DIR` (`whitelabel.sql|.dump`, `client-<nome>.sql|.dump`) e, por fim, a `HUB_BASELINE_FILE`. Elas saem quando todas as baselines estiverem no repositório de changelogs.
 
 ## 6.1 Bancos de destino locais
 
