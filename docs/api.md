@@ -235,7 +235,7 @@ Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings`, `l
 
 ## `GET /review-queue` (DBA)
 
-Lista as requisições que estão esperando o DBA, da mais antiga para a mais nova. Entra na fila a requisição que cumpre todas estas condições:
+Lista as requisições que estão esperando o DBA, da mais antiga para a mais nova (paginada por `cursor`; a tela junta todas as páginas e pagina a lista, 7 por página). Entra na fila a requisição que cumpre todas estas condições:
 - está em `awaiting_dba`;
 - o commit mais recente dela passou no último check;
 - esse commit ainda não tem decisão de DBA.
