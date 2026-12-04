@@ -47,10 +47,12 @@ describe("Gestão > Bancos", () => {
     await userEvent.type(within(p).getByLabelText("Banco"), "flamengo");
     await userEvent.type(within(p).getByLabelText("Usuário"), "hub");
     await userEvent.type(within(p).getByLabelText("Senha"), "s3nha");
+    await userEvent.clear(within(p).getByLabelText("Onda"));
+    await userEvent.type(within(p).getByLabelText("Onda"), "2");
     await userEvent.click(within(p).getByRole("button", { name: "Cadastrar e tirar a v0" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({
       client: "flamengo", environment: "prod", host: "host.docker.internal", port: 15100, database: "flamengo",
-      username: "hub", password: "s3nha" }));
+      username: "hub", password: "s3nha", wave: 2 }));
     expect(await within(p).findByText("Banco flamengo/prod cadastrado: tirando a v0.")).toBeInTheDocument();
   });
 
@@ -64,7 +66,7 @@ describe("Gestão > Bancos", () => {
     await userEvent.type(within(p).getByLabelText("Porta"), "15101");
     await userEvent.click(within(p).getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
-      host: "host.docker.internal", port: 15101, database: "flamengo", username: "hub" }));
+      host: "host.docker.internal", port: 15101, database: "flamengo", username: "hub", wave: 1 }));
     await userEvent.click(within(p).getByRole("button", { name: "Tirar a v0 de novo" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/admin/target-databases/5/baseline")).toBe(true));
   });

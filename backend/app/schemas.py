@@ -179,6 +179,8 @@ class DeploymentCreate(Strict):
     """Aplicar num banco tudo o que vale para ele até a versão `to_version`, em ordem."""
     target_database_id: int
     to_version: int = Field(ge=1)
+    # Só DBA: aplicar mesmo fora da ordem de promoção (ambiente ou onda anterior sem a versão). Fica no deploy.
+    override_reason: str | None = Field(default=None, min_length=1, max_length=1000, pattern=r"\S")
 
 
 class RollbackCreate(Strict):

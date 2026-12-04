@@ -276,7 +276,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 1px; }
 input, select, textarea { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--input-line); border-radius: 7px; padding: 6px 8px; }
 textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; min-height: 110px; }
-label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 12px; color: var(--muted); }
 label.inline { display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: 13px; }
 label.ack { display: flex; gap: 10px; align-items: flex-start; color: var(--fg); font-size: 13px; line-height: 1.45; border: 1px solid var(--bad-line); background: var(--panel); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
 label.ack input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--bad-strong); }
@@ -410,6 +410,7 @@ li.tl-row.applied { border-bottom: 1px solid var(--line-soft); border-radius: 0;
 .tl-dot.done { border: none; background: var(--ok-bg); color: var(--ok); }
 .tl-state { margin-left: auto; font-size: 12px; color: var(--accent); font-weight: 600; }
 li.applied .tl-state { font-weight: 400; color: var(--muted); }
+.tl-blocked { flex-basis: 100%; color: var(--warn-mark); overflow-wrap: anywhere; }
 .tl-action button { padding: 4px 10px; font-size: 12px; }
 .tl-current { display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--ok); font-weight: 600; font-size: 12px; }
 .tl-current::before, .tl-current::after { content: ""; flex: 1; border-top: 2px dashed var(--ok-dash); }
@@ -714,3 +715,22 @@ select.role.changed { border-color: var(--warn-mark); }
 .step-bar.mini { gap: 2px; }
 .step-bar.mini .seg { height: 4px; }
 @container (max-width: 240px) { .batch-row .step-bar { visibility: hidden; } }
+
+/* Seletor de escopo (Nova requisição) */
+.scope-picker { position: relative; display: grid; gap: 4px; min-width: 0; }
+.scope-picker-label { font-size: 12px; color: var(--muted); }
+.scope-picker-button { display: grid; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; color: var(--fg); cursor: pointer; }
+.scope-picker-button:hover, .scope-picker-button[aria-expanded="true"] { border-color: var(--accent); }
+.scope-picker-value { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scope-picker-value code { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-picker-pop { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin-top: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, .18); overflow: hidden; }
+.scope-picker-search { width: 100%; border: none; border-bottom: 1px solid var(--line-soft); border-radius: 0; padding: 9px 12px; font: inherit; font-size: 13px; background: transparent; color: var(--fg); outline: none; }
+.scope-picker-list { max-height: 340px; overflow-y: auto; padding: 4px 0; }
+.scope-picker-group { padding: 8px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.scope-picker-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 6px 12px; cursor: pointer; }
+.scope-picker-option code { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-picker-option > .muted { grid-column: 1; }
+.scope-picker-option > .muted:empty { display: none; }
+.scope-picker-count { grid-column: 2; grid-row: 1; font-size: 11.5px; color: var(--muted); }
+.scope-picker-option.active { background: var(--accent-wash); }
+.scope-picker-option.on code { color: var(--accent); font-weight: 600; }

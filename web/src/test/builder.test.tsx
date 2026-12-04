@@ -8,24 +8,34 @@ const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_U
 const PREVIEW = { method: "POST", path: "/requests/preview", body: { file: { file_path: "changelogs/whitelabel-dev/r0_x.yaml", content: "databaseChangeLog:\n- changeSet: {}" }, errors: [] } };
 
 describe("construtor da requisição (modo guiado)", () => {
-  it("o escopo vem em grupos (todos, por ambiente, por cliente, um banco) e diz para quem vale", async () => {
+  it("o seletor de escopo: grupos, quantos bancos cada um cobre, busca e teclado", async () => {
     const items = ["whitelabel", "whitelabel:dev", "flamengo", "flamengo:dev", "flamengo:prod"]
-      .map((scope) => ({ scope, schema_ready: true }));
-    fakeApi([...base, { path: "/scopes", body: { items } }, PREVIEW]);
+      .map((scope) => ({ scope, schema_ready: scope !== "flamengo" }));
+    const targets = [{ id: 1, client: "flamengo", environment: "dev" }, { id: 2, client: "flamengo", environment: "prod" },
+      { id: 3, client: "whitelabel", environment: "dev" }].map((t) => ({ ...t, wave: 1, is_active: true, current_version: null, pending_count: 0 }));
+    fakeApi([...base, { path: "/scopes", body: { items } }, { path: "/target-databases", body: { items: targets } }, PREVIEW]);
     renderAt("/requests/new");
-    await waitFor(() => expect(screen.getByLabelText("Escopo").tagName).toBe("SELECT"));
-    const select = screen.getByLabelText("Escopo");
-    const groups = [...select.querySelectorAll("optgroup")].map((g) =>
-      [g.label, [...g.querySelectorAll("option")].map((o) => o.textContent)]);
+    const button = await screen.findByRole("button", { name: /Escopo whitelabel:dev/ });
+    await waitFor(() => expect(button).toHaveTextContent("todos os bancos de dev · 2 bancos"));
+    await userEvent.click(button);
+    const list = screen.getByRole("listbox", { name: "Escopos" });
+    const groups = within(list).getAllByRole("group").map((g) => [g.getAttribute("aria-label"),
+      within(g).getAllByRole("option").map((o) => o.textContent)]);
     expect(groups).toEqual([
-      ["Todos", ["whitelabel (todos os bancos)"]],
-      ["Por ambiente", ["whitelabel:dev (todos os bancos de dev)"]],
-      ["Por cliente", ["flamengo (flamengo em todos os ambientes)"]],
+      ["Todos", ["whitelabeltodos os bancos3 bancos"]],
+      ["Por ambiente", ["whitelabel:devtodos os bancos de dev2 bancos"]],
+      ["Por cliente", ["flamengoflamengo em todos os ambientes · lendo o schema…2 bancos"]],
       ["Um banco", ["flamengo:dev", "flamengo:prod"]],
     ]);
-    expect(screen.getByText("Vale para todos os bancos de dev.")).toBeInTheDocument();
-    await userEvent.selectOptions(select, "flamengo");
-    expect(screen.getByText("Vale para flamengo em todos os ambientes.")).toBeInTheDocument();
+    expect(within(list).getByRole("option", { name: /^whitelabel:dev/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.type(screen.getByLabelText("Buscar escopo"), "prod");
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["flamengo:prod"]);
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Escopo flamengo:prod/ })).toHaveTextContent("um banco · 1 banco");
+    await userEvent.click(screen.getByRole("button", { name: /Escopo flamengo:prod/ }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
   it("sem o schema lido, mostra a espera e abre sozinho quando fica pronto", async () => {

@@ -30,6 +30,7 @@ export function TargetDetail() {
   const [deployTo, setDeployTo] = useState<number | null>(null);
   const [confirmRevert, setConfirmRevert] = useState<number | null>(null);
   const [message, setMessage] = useState<Msg>(null);
+  const [override, setOverride] = useState("");
 
   const load = useCallback(() =>
     Promise.all([api.listTargets(), api.appliedMigrations(id), api.pendingVersions(id), api.listDeployments(id)])
@@ -56,6 +57,7 @@ export function TargetDetail() {
   // Alvo do deploy: a pendente escolhida (padrão: a última). Roda tudo da primeira pendente até ele, em ordem.
   const top = deployTo ?? pending.at(-1)?.version_number ?? null;
   const toRun = pending.filter((p) => top !== null && p.version_number <= top);
+  const blocked = toRun.filter((p) => p.blocked_reason);
   const current = target.current_version;
   const latestApplied = applied[0];
 
@@ -64,7 +66,7 @@ export function TargetDetail() {
     try {
       const r = await action();
       setMessage({ kind: "ok", text: `${r.items.length} ${what} na fila: ${list(r.items.map((d) => d.version_number))}.` });
-      setDeployTo(null); load();
+      setDeployTo(null); setOverride(""); load();
     } catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); }
   }
 
@@ -103,6 +105,7 @@ export function TargetDetail() {
                     <strong className="mono">v{p.version_number}</strong>
                     <span>#{p.request_id} {p.title}</span><code className="muted small">{p.scope}</code>
                     <span className="tl-state">{isTarget ? "alvo · vai rodar" : inRun ? "vai rodar" : "fica pendente"}</span>
+                    {p.blocked_reason && <span className="tl-blocked small" title={p.blocked_reason}>⏸ {p.blocked_reason}</span>}
                   </button>
                 </li>
               );
@@ -158,8 +161,26 @@ export function TargetDetail() {
                   ))}
                 </div>
               </details>
-              <HoldButton label={`Segure para aplicar ${list(toRun.map((p) => p.version_number))}`} disabled={running}
-                onConfirm={() => run(() => api.deploy(id, top), "versão(ões)")} />
+              {blocked.length > 0 ? (
+                <div className="stack" style={{ gap: 8 }} aria-label="Fora da ordem">
+                  <div className="alert warn small">
+                    Fora da ordem de promoção: {blocked.map((p) => <div key={p.version_number}>v{p.version_number}: {p.blocked_reason}</div>)}
+                    Aplique antes onde falta.
+                  </div>
+                  {isDba ? (
+                    <>
+                      <label className="small">Motivo para furar a ordem (fica no deploy)
+                        <textarea aria-label="Motivo para furar a ordem" value={override} onChange={(e) => setOverride(e.target.value)} rows={2} /></label>
+                      <HoldButton label={`Segure para furar a ordem e aplicar ${list(toRun.map((p) => p.version_number))}`} tone="danger"
+                        disabled={running || !override.trim()}
+                        onConfirm={() => run(() => api.deploy(id, top, override.trim()), "versão(ões)")} />
+                    </>
+                  ) : <span className="muted small">Só um DBA pode furar a ordem.</span>}
+                </div>
+              ) : (
+                <HoldButton label={`Segure para aplicar ${list(toRun.map((p) => p.version_number))}`} disabled={running}
+                  onConfirm={() => run(() => api.deploy(id, top), "versão(ões)")} />
+              )}
             </section>
           )}
           {top === null && <section className="panel"><p className="eyebrow">Deploy</p><span className="muted">Nada pendente neste banco.</span></section>}
@@ -200,7 +221,9 @@ function DeploymentView({ d }: { d: Deployment }) {
         <span>versão {d.version_number}</span>
         <StatusBadge status={d.status} />
         <span className="muted small">por {d.executed_by.github_login} · {fmtTime(d.finished_at ?? d.started_at ?? d.created_at)}</span>
+        {d.override_reason && <span className="badge warn" title={d.override_reason}>fora da ordem</span>}
       </summary>
+      {d.override_reason && <div className="alert warn small" style={{ marginTop: 6 }}>Fora da ordem de promoção. Motivo: {d.override_reason}</div>}
       <pre style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{d.log ?? "Sem log ainda."}</pre>
     </details>
   );

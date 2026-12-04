@@ -869,8 +869,12 @@ export interface paths {
          *     ordem (as mesmas da prévia em `/target-databases/{id}/pending`). O deployer aplica uma de cada
          *     vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
          *     Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
-         *     banco de cada vez; fora de `dev`, cada versão precisa estar aplicada no `dev` do mesmo cliente.
-         *     Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`). Deploy em ondas fica para depois.
+         *     banco de cada vez; e a ordem de promoção. Uma versão sem ambiente (`<cliente>`, `whitelabel`) só vai para
+         *     um ambiente depois do anterior (dev → stg → prod): a de `<cliente>`, depois do banco do cliente no ambiente
+         *     anterior; a de `whitelabel`, depois de todos os bancos do ambiente anterior. Numa versão do whitelabel, o
+         *     banco da onda N espera os da onda menor do mesmo ambiente. Fora da ordem: 409 com o que falta, a menos que
+         *     um DBA mande `override_reason` (outro papel: 403). Pede a permissão de deploy do ambiente do banco
+         *     (`can_deploy_<env>`).
          *
          */
         post: operations["createDeployments"];
@@ -1583,13 +1587,16 @@ export interface components {
                 cells: {
                     version_number: number;
                     /**
-                     * @description `not_applicable`: versão de outro cliente. `running`: último deploy da versão no banco na
-                     *     fila ou rodando. `applied`: aplicada (view `applied_migrations`). `failed`: o último deploy
-                     *     falhou e a versão não está aplicada. `pending`: vale para o banco e ainda não foi aplicada.
+                     * @description `not_applicable`: o escopo da versão não cobre o banco. `running`: último deploy da versão
+                     *     no banco na fila ou rodando. `applied`: aplicada (view `applied_migrations`). `failed`: o
+                     *     último deploy falhou e a versão não está aplicada. `blocked`: pendente, mas fora da ordem de
+                     *     promoção (`reason`). `pending`: vale para o banco e ainda não foi aplicada.
                      *
                      * @enum {string}
                      */
-                    state: "applied" | "pending" | "running" | "failed" | "not_applicable";
+                    state: "applied" | "pending" | "blocked" | "running" | "failed" | "not_applicable";
+                    /** @description No `blocked`, o que falta (ex. "espera dev: falta em flamengo/dev"). */
+                    reason: string | null;
                 }[];
             })[];
         };
@@ -1612,6 +1619,10 @@ export interface components {
             target_database_id: number;
             /** @description Aplica tudo o que vale para o banco até esta versão, inclusive. */
             to_version: number;
+            /** @description Só DBA: aplica mesmo fora da ordem de promoção (ambiente ou onda anterior ainda sem a versão). Fica
+             *     gravado nos deploys das versões que estavam travadas.
+             *      */
+            override_reason?: string | null;
         };
         PendingVersion: {
             version_number: number;
@@ -1625,6 +1636,10 @@ export interface components {
             changeset_id: string;
             /** @description SQL do último check que o gerou. Nulo se nenhum check gerou SQL. */
             generated_sql: string | null;
+            /** @description Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod de uma versão sem ambiente,
+             *     ou onda anterior do whitelabel). Nulo se pode.
+             *      */
+            blocked_reason: string | null;
         };
         RollbackCreate: {
             /** @description Versão em que o banco deve ficar. 0 desfaz tudo o que o hub aplicou. */
@@ -1643,6 +1658,8 @@ export interface components {
             executed_by: components["schemas"]["UserSummary"];
             liquibase_deployment_id?: string | null;
             log?: string | null;
+            /** @description Motivo do DBA para aplicar fora da ordem de promoção. Nulo no deploy normal. */
+            override_reason?: string | null;
             created_at: components["schemas"]["Timestamp"];
             started_at?: components["schemas"]["Timestamp"] | null;
             finished_at?: components["schemas"]["Timestamp"] | null;
@@ -3000,7 +3017,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description Versão não mergeada, nada pendente, versão ainda não aplicada em dev, ou deploy em andamento no banco. */
+            /** @description Versão não mergeada, nada pendente, versão fora da ordem de promoção (sem `override_reason`), ou deploy em andamento no banco. */
             409: {
                 headers: {
                     [name: string]: unknown;
