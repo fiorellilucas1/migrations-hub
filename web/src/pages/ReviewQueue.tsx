@@ -115,7 +115,7 @@ export function ReviewQueue() {
                     <span className={`badge ${r.scope === "whitelabel" ? "" : "scope"}`}>{r.scope}</span>
                     <span className="small">{r.requester.github_login}</span>
                     <span className="row" style={{ gap: 4, marginLeft: "auto" }}>
-                      {f.irreversible && <span className="badge bad">irreversível</span>}
+                      {f.irreversible && <span className="badge warn">irreversível</span>}
                       {f.warnings.length > 0 && !f.irreversible && <span className="badge warn">aviso</span>}
                       {f.outdated && <span className="badge warn">check desatualizado</span>}
                     </span>
