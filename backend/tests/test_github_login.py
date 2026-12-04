@@ -117,7 +117,7 @@ def test_primeiro_login_de_membro_da_org_entra_como_leitor(gh):
         me = c.get(f"{API}/me").json()
         assert (me["github_login"], me["role"], me["can_approve"], me["can_manage_users"]) == ("alguem-novo", "viewer", False, False)
         assert c.get(f"{API}/requests").status_code == 200                     # vê
-        body = {"title": "x", "mode": "sql", "scope": "whitelabel", "input": {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}}
+        body = {"title": "x", "mode": "sql", "scope": "whitelabel:dev", "input": {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}}
         r = c.post(f"{API}/requests", json=body)
         assert r.status_code == 403 and "só de leitura" in r.json()["detail"]   # não cria
         assert c.get(f"{API}/review-queue").status_code == 403                 # nem o que é de DBA

@@ -48,6 +48,8 @@ tags:
     description: Aplicar e desfazer versões, banco a banco.
   - name: scopes
     description: Escopos e o schema de cada um (baseline + main), para o modo guiado.
+  - name: target-admin
+    description: Cadastro dos bancos de destino (tela de Gestão, aba Bancos), com a conexão cifrada e a v0 automática.
   - name: baselines
     description: Baseline (versão 0) de cada escopo, guardada na main do repositório de changelogs.
   - name: webhooks
@@ -782,14 +784,99 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /admin/target-databases:
+    get:
+      tags: [target-admin]
+      operationId: listTargetAdmin
+      summary: Bancos de destino cadastrados (gestor)
+      responses:
+        "200":
+          description: Os bancos, ativos primeiro, com a conexão (sem a senha) e o estado da v0.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/TargetAdmin" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [target-admin]
+      operationId: createTargetAdmin
+      summary: Cadastrar um banco de destino (gestor)
+      description: |
+        A senha é cifrada com a HUB_SECRETS_KEY do servidor e nunca volta. O deployer testa a conexão, tira o
+        `pg_dump --schema-only` e registra a baseline (v0) do escopo do banco (`<cliente>:<ambiente>`). O cliente
+        `whitelabel` é reservado. 409 se o banco já existe ou se o servidor não tem a chave.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TargetCreate" }
+      responses:
+        "201":
+          description: O banco cadastrado, com a v0 pedida (`baseline_status` pending).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TargetAdmin" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/target-databases/{target_id}:
+    parameters:
+      - { name: target_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    patch:
+      tags: [target-admin]
+      operationId: updateTargetAdmin
+      summary: Mudar a conexão, a onda ou desativar (gestor)
+      description: A senha só muda se vier. Mudar a conexão não tira a v0 de novo; para isso, POST .../baseline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TargetUpdate" }
+      responses:
+        "200":
+          description: O banco atualizado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TargetAdmin" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/target-databases/{target_id}/baseline:
+    parameters:
+      - { name: target_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    post:
+      tags: [target-admin]
+      operationId: requestTargetBaseline
+      summary: Tirar a v0 do banco de novo (gestor)
+      description: O deployer tira o schema do banco agora e registra como baseline do escopo. 409 se já está tirando.
+      responses:
+        "202":
+          description: Pedido (`baseline_status` pending).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TargetAdmin" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /baselines:
     get:
       tags: [baselines]
       operationId: listBaselines
       summary: Histórico das baselines
       description: |
-        Do registro mais novo para o mais antigo. Vale para um escopo a baseline mais recente dele; cliente sem
-        baseline própria usa a mais recente da `whitelabel`.
+        Do registro mais novo para o mais antigo. Vale para cada banco (escopo) a baseline mais recente dele; banco sem
+        baseline registrada usa, nos checks, a HUB_BASELINE_FILE.
       responses:
         "200":
           description: Registros de baseline.
@@ -809,7 +896,7 @@ paths:
       operationId: setBaseline
       summary: Registrar ou trocar a baseline de um escopo (DBA)
       description: |
-        O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<whitelabel|client-nome>.sql` na
+        O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<cliente>-<ambiente>.sql` na
         `main` do repositório de changelogs, num commit `baseline: <escopo>`. Conteúdo igual ao atual não cria
         commit novo. A baseline nunca é aplicada nos bancos de destino: é o ponto de partida dos checks e do schema
         do escopo, que o runner refaz em seguida.
@@ -841,11 +928,12 @@ paths:
       operationId: listScopes
       summary: Escopos disponíveis
       description: |
-        `whitelabel`, um `client:<nome>` por cliente com banco ativo e os escopos já usados em requisições.
+        Um por banco ativo (`<cliente>:<ambiente>`), o compartilhado de cada ambiente (`whitelabel:<ambiente>`), os
+        usados em requisições e os com baseline registrada.
         `schema_ready` diz se o runner já leu o schema do escopo.
       responses:
         "200":
-          description: Os escopos, `whitelabel` primeiro.
+          description: Os escopos, os compartilhados (`whitelabel:<ambiente>`) primeiro.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ScopeList" }
@@ -966,7 +1054,7 @@ paths:
       summary: Prévia de um deploy
       description: |
         Versões que um deploy até `to_version` aplicaria neste banco, na ordem: mergeadas, do escopo
-        `whitelabel` ou do cliente do banco, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
+        do escopo do banco ou do `whitelabel` do ambiente dele, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
         O `generated_sql` é o SQL que o check gerou para o changeset (`liquibase update-sql`); a API não
         acessa o banco de destino.
       parameters:
@@ -1261,9 +1349,9 @@ components:
 
     Scope:
       type: string
-      description: "`whitelabel` (todos os clientes) ou `client:<nome>`."
-      pattern: "^(whitelabel|client:[a-z0-9_-]+)$"
-      examples: [whitelabel, "client:clientea"]
+      description: "Um banco, `<cliente>:<ambiente>`, ou `whitelabel:<ambiente>` (todos os bancos do ambiente)."
+      pattern: "^[a-z0-9_-]+:(dev|stg|prod)$"
+      examples: ["flamengo:dev", "whitelabel:prod"]
 
     Environment:
       type: string
@@ -1600,7 +1688,7 @@ components:
       description: Arquivo do changelog gerado a partir da requisição. É calculado, não fica gravado no hub.
       required: [file_path, content]
       properties:
-        file_path: { type: string, examples: [changelogs/whitelabel/r42_add-email-to-member.yaml] }
+        file_path: { type: string, examples: [changelogs/flamengo-dev/r42_add-email-to-member.yaml] }
         content: { type: string }
 
     RequestPreview:
@@ -1641,13 +1729,67 @@ components:
             - $ref: "#/components/schemas/GuidedInput"
             - $ref: "#/components/schemas/SqlInput"
 
+    TargetAdmin:
+      type: object
+      description: Um banco de destino como o gestor vê. A senha nunca sai pela API.
+      required: [id, client, environment, wave, is_active, host, port, database, username, has_password, from_env,
+                 baseline_status, baseline_error, baseline_requested_at, baseline_at, created_at, scope, baseline_commit]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        client: { type: string }
+        environment: { $ref: "#/components/schemas/Environment" }
+        wave: { type: integer, minimum: 1 }
+        is_active: { type: boolean }
+        host: { type: [string, "null"] }
+        port: { type: [integer, "null"] }
+        database: { type: [string, "null"] }
+        username: { type: [string, "null"] }
+        has_password: { type: boolean }
+        from_env: { type: boolean, description: "A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro." }
+        baseline_status:
+          type: [string, "null"]
+          enum: [pending, running, captured, ok, error, null]
+          description: "A v0: pending (pedida), running (o deployer está tirando), captured (tirada, o worker está registrando), ok ou error (motivo em baseline_error)."
+        baseline_error: { type: [string, "null"] }
+        baseline_requested_at: { type: [string, "null"], format: date-time }
+        baseline_at: { type: [string, "null"], format: date-time }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        scope: { $ref: "#/components/schemas/Scope" }
+        baseline_commit: { type: [string, "null"], description: Commit da v0 mais recente na main do repositório de changelogs. }
+
+    TargetCreate:
+      type: object
+      required: [client, environment, host, database, username, password]
+      additionalProperties: false
+      properties:
+        client: { type: string, pattern: "^[a-z0-9_-]+$", maxLength: 40 }
+        environment: { $ref: "#/components/schemas/Environment" }
+        host: { type: string, pattern: "^[A-Za-z0-9._-]+$", maxLength: 253, examples: [host.docker.internal] }
+        port: { type: integer, minimum: 1, maximum: 65535, default: 5432 }
+        database: { type: string, minLength: 1, maxLength: 63 }
+        username: { type: string, minLength: 1, maxLength: 63 }
+        password: { type: string, minLength: 1, maxLength: 500, writeOnly: true }
+        wave: { type: integer, minimum: 1, default: 1 }
+
+    TargetUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        host: { type: string, pattern: "^[A-Za-z0-9._-]+$", maxLength: 253 }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        database: { type: string, minLength: 1, maxLength: 63 }
+        username: { type: string, minLength: 1, maxLength: 63 }
+        password: { type: string, minLength: 1, maxLength: 500, writeOnly: true }
+        wave: { type: integer, minimum: 1 }
+        is_active: { type: boolean }
+
     Baseline:
       type: object
       required: [id, scope, file_path, commit_sha, sha256, size_bytes, created_at, created_by]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         scope: { $ref: "#/components/schemas/Scope" }
-        file_path: { type: string, examples: [baselines/whitelabel.sql] }
+        file_path: { type: string, examples: [baselines/flamengo-dev.sql] }
         commit_sha: { type: string, description: Commit da main com o arquivo. }
         sha256: { type: string }
         size_bytes: { type: integer }
@@ -1915,7 +2057,7 @@ components:
           description: Maior versão aplicada. Nulo se nada foi aplicado pelo hub.
         pending_count:
           type: integer
-          description: Versões mergeadas que se aplicam ao banco (whitelabel + as do cliente) e ainda não foram aplicadas.
+          description: Versões mergeadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas.
 
     ScopeList:
       type: object
@@ -1936,7 +2078,7 @@ components:
       properties:
         scope: { $ref: "#/components/schemas/Scope" }
         main_version: { type: integer, description: Versão da main aplicada sobre a baseline. }
-        baseline: { type: string, examples: [whitelabel.dump] }
+        baseline: { type: string, examples: ["baselines/flamengo-dev.sql@4cf3286906a0"] }
         taken_at: { type: string, format: date-time }
         schemas:
           type: array

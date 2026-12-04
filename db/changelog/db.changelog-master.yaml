@@ -56,3 +56,12 @@ databaseChangeLog:
   - include:
       file: changes/0018_baselines.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0019_scope_per_database.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0020_target_connection.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0021_target_baseline_captured.sql
+      relativeToChangelogFile: true

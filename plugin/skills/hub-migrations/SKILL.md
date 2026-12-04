@@ -15,8 +15,10 @@ conectar o hub em **Integrar ao Claude** (menu do hub) e pare.
 
 ## Fluxo
 
-1. **Escopo.** Pergunte o escopo se ele não estiver claro: `whitelabel` (vale para todos os clientes) ou
-   `client:<nome>` (um cliente). Use `listar_escopos` para mostrar as opções. Nunca escolha o escopo sozinho.
+1. **Escopo.** Pergunte o escopo se ele não estiver claro: um banco, `<cliente>:<ambiente>` (ex.: `flamengo:dev`),
+   ou `whitelabel:<ambiente>`, que vale para todos os bancos daquele ambiente. Cada ambiente tem as versões dele: levar
+   uma mudança do dev ao prod é outra requisição. Use `listar_escopos` para mostrar as opções. Nunca escolha o
+   escopo sozinho.
 2. **Schema.** Antes de montar qualquer operação, confira a tabela com `descrever_schema`:
    - `busca` para achar a tabela (por nome da tabela ou de uma coluna);
    - `tabela` (`schema.tabela`) para ver colunas, tipos, nulo, default, índices e FKs.

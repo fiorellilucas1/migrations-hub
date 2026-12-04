@@ -9,7 +9,7 @@ from tests.test_api import API, client, client_as, login  # noqa: F401 (client Ã
 from tests.test_review import sql
 
 MCP = f"{API}/mcp"
-SCOPE = "client:mcpteste"
+SCOPE = "mcpteste:dev"
 COLUMNS = {
     "iam.member.id": {"type": "bigint", "default": None, "nullable": False, "identity": False, "pk": True, "pos": 1},
     "iam.member.name": {"type": "text", "default": None, "nullable": False, "identity": False, "pk": False, "pos": 2},

@@ -577,6 +577,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/target-databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bancos de destino cadastrados (gestor) */
+        get: operations["listTargetAdmin"];
+        put?: never;
+        /**
+         * Cadastrar um banco de destino (gestor)
+         * @description A senha é cifrada com a HUB_SECRETS_KEY do servidor e nunca volta. O deployer testa a conexão, tira o
+         *     `pg_dump --schema-only` e registra a baseline (v0) do escopo do banco (`<cliente>:<ambiente>`). O cliente
+         *     `whitelabel` é reservado. 409 se o banco já existe ou se o servidor não tem a chave.
+         *
+         */
+        post: operations["createTargetAdmin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/target-databases/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Mudar a conexão, a onda ou desativar (gestor)
+         * @description A senha só muda se vier. Mudar a conexão não tira a v0 de novo; para isso, POST .../baseline.
+         */
+        patch: operations["updateTargetAdmin"];
+        trace?: never;
+    };
+    "/admin/target-databases/{target_id}/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tirar a v0 do banco de novo (gestor)
+         * @description O deployer tira o schema do banco agora e registra como baseline do escopo. 409 se já está tirando.
+         */
+        post: operations["requestTargetBaseline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/baselines": {
         parameters: {
             query?: never;
@@ -586,8 +654,8 @@ export interface paths {
         };
         /**
          * Histórico das baselines
-         * @description Do registro mais novo para o mais antigo. Vale para um escopo a baseline mais recente dele; cliente sem
-         *     baseline própria usa a mais recente da `whitelabel`.
+         * @description Do registro mais novo para o mais antigo. Vale para cada banco (escopo) a baseline mais recente dele; banco sem
+         *     baseline registrada usa, nos checks, a HUB_BASELINE_FILE.
          *
          */
         get: operations["listBaselines"];
@@ -610,7 +678,7 @@ export interface paths {
         put?: never;
         /**
          * Registrar ou trocar a baseline de um escopo (DBA)
-         * @description O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<whitelabel|client-nome>.sql` na
+         * @description O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<cliente>-<ambiente>.sql` na
          *     `main` do repositório de changelogs, num commit `baseline: <escopo>`. Conteúdo igual ao atual não cria
          *     commit novo. A baseline nunca é aplicada nos bancos de destino: é o ponto de partida dos checks e do schema
          *     do escopo, que o runner refaz em seguida.
@@ -632,7 +700,8 @@ export interface paths {
         };
         /**
          * Escopos disponíveis
-         * @description `whitelabel`, um `client:<nome>` por cliente com banco ativo e os escopos já usados em requisições.
+         * @description Um por banco ativo (`<cliente>:<ambiente>`), o compartilhado de cada ambiente (`whitelabel:<ambiente>`), os
+         *     usados em requisições e os com baseline registrada.
          *     `schema_ready` diz se o runner já leu o schema do escopo.
          *
          */
@@ -742,7 +811,7 @@ export interface paths {
         /**
          * Prévia de um deploy
          * @description Versões que um deploy até `to_version` aplicaria neste banco, na ordem: mergeadas, do escopo
-         *     `whitelabel` ou do cliente do banco, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
+         *     do escopo do banco ou do `whitelabel` do ambiente dele, e ainda não aplicadas. Sem `to_version`, todas as pendentes.
          *     O `generated_sql` é o SQL que o check gerou para o changeset (`liquibase update-sql`); a API não
          *     acessa o banco de destino.
          *
@@ -881,7 +950,7 @@ export interface components {
         Id: number;
         /** Format: date-time */
         Timestamp: string;
-        /** @description `whitelabel` (todos os clientes) ou `client:<nome>`. */
+        /** @description Um banco, `<cliente>:<ambiente>`, ou `whitelabel:<ambiente>` (todos os bancos do ambiente). */
         Scope: string;
         /** @enum {string} */
         Environment: "dev" | "stg" | "prod";
@@ -1165,6 +1234,56 @@ export interface components {
             /** @description `GuidedInput` quando `mode` = `guided`; `SqlInput` quando `mode` = `sql`. */
             input: components["schemas"]["GuidedInput"] | components["schemas"]["SqlInput"];
         };
+        /** @description Um banco de destino como o gestor vê. A senha nunca sai pela API. */
+        TargetAdmin: {
+            id: components["schemas"]["Id"];
+            client: string;
+            environment: components["schemas"]["Environment"];
+            wave: number;
+            is_active: boolean;
+            host: string | null;
+            port: number | null;
+            database: string | null;
+            username: string | null;
+            has_password: boolean;
+            /** @description A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro. */
+            from_env: boolean;
+            /**
+             * @description A v0: pending (pedida), running (o deployer está tirando), captured (tirada, o worker está registrando), ok ou error (motivo em baseline_error).
+             * @enum {string|null}
+             */
+            baseline_status: "pending" | "running" | "captured" | "ok" | "error" | null;
+            baseline_error: string | null;
+            /** Format: date-time */
+            baseline_requested_at: string | null;
+            /** Format: date-time */
+            baseline_at: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            scope: components["schemas"]["Scope"];
+            /** @description Commit da v0 mais recente na main do repositório de changelogs. */
+            baseline_commit: string | null;
+        };
+        TargetCreate: {
+            client: string;
+            environment: components["schemas"]["Environment"];
+            host: string;
+            /** @default 5432 */
+            port: number;
+            database: string;
+            username: string;
+            password: string;
+            /** @default 1 */
+            wave: number;
+        };
+        TargetUpdate: {
+            host?: string;
+            port?: number;
+            database?: string;
+            username?: string;
+            password?: string;
+            wave?: number;
+            is_active?: boolean;
+        };
         Baseline: {
             id: components["schemas"]["Id"];
             scope: components["schemas"]["Scope"];
@@ -1349,7 +1468,7 @@ export interface components {
             is_active: boolean;
             /** @description Maior versão aplicada. Nulo se nada foi aplicado pelo hub. */
             current_version: number | null;
-            /** @description Versões mergeadas que se aplicam ao banco (whitelabel + as do cliente) e ainda não foram aplicadas. */
+            /** @description Versões mergeadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas. */
             pending_count: number;
         };
         ScopeList: {
@@ -2428,6 +2547,115 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listTargetAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Os bancos, ativos primeiro, com a conexão (sem a senha) e o estado da v0. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TargetAdmin"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createTargetAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetCreate"];
+            };
+        };
+        responses: {
+            /** @description O banco cadastrado, com a v0 pedida (`baseline_status` pending). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetAdmin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateTargetAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetUpdate"];
+            };
+        };
+        responses: {
+            /** @description O banco atualizado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetAdmin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    requestTargetBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pedido (`baseline_status` pending). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetAdmin"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listBaselines: {
         parameters: {
             query?: never;
@@ -2499,7 +2727,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Os escopos, `whitelabel` primeiro. */
+            /** @description Os escopos, os compartilhados (`whitelabel:<ambiente>`) primeiro. */
             200: {
                 headers: {
                     [name: string]: unknown;

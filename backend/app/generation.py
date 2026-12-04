@@ -17,7 +17,11 @@ import yaml
 
 IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 DATA_TYPE = re.compile(r"^[a-z][a-z0-9_ ]*(\(\d+(,\s*\d+)?\))?(\[\])?$")
-SCOPE = re.compile(r"^(whitelabel|client:[a-z0-9_-]+)$")
+# Escopo = um banco (`<cliente>:<ambiente>`, ex.: flamengo:dev) ou `whitelabel:<ambiente>`, que vale para todos os
+# bancos daquele ambiente. O cliente `whitelabel` é reservado para o escopo compartilhado.
+ENVIRONMENTS = ("dev", "stg", "prod")
+SCOPE = re.compile(r"^(?P<client>[a-z0-9_-]+):(?P<env>dev|stg|prod)$")
+SHARED = "whitelabel"
 # Linhas que o Liquibase interpreta como diretiva dentro de SQL formatado.
 LIQUIBASE_DIRECTIVE = re.compile(r"^\s*--\s*(liquibase|changeset|rollback|comment|precondition)", re.I | re.M)
 
@@ -77,8 +81,31 @@ def slugify(title: str) -> str:
 
 
 def scope_label(scope: str) -> str:
-    """`whitelabel` -> `whitelabel`; `client:clientea` -> `client-clientea` (label do Liquibase e pasta do arquivo)."""
+    """`flamengo:dev` -> `flamengo-dev`; `whitelabel:dev` -> `whitelabel-dev` (label do Liquibase e pasta do arquivo)."""
     return scope.replace(":", "-")
+
+
+def scope_parts(scope: str) -> tuple[str, str]:
+    """(cliente, ambiente) do escopo; para o compartilhado, ("whitelabel", ambiente)."""
+    m = SCOPE.match(scope)
+    if not m:
+        raise ValueError(f"escopo inválido: {scope}")
+    return m.group("client"), m.group("env")
+
+
+def is_shared(scope: str) -> bool:
+    """`whitelabel:<ambiente>`: vale para todos os bancos do ambiente."""
+    return scope_parts(scope)[0] == SHARED
+
+
+def target_scope(client: str, environment: str) -> str:
+    """O escopo de um banco de destino."""
+    return f"{client}:{environment}"
+
+
+def target_labels(client: str, environment: str) -> str:
+    """Filtro de label do Liquibase de um banco: o compartilhado do ambiente e o dele."""
+    return f"{SHARED}-{environment} or {client}-{environment}"
 
 
 def _one_line(text: str) -> str:
@@ -381,7 +408,7 @@ def generate(*, request_id: int, title: str, mode: str, scope: str, input: dict[
     """Gera o arquivo do changelog. Levanta GenerationError com todos os problemas encontrados."""
     errors: list[str] = []
     if not SCOPE.match(scope):
-        errors.append(f"escopo '{scope}' inválido; use whitelabel ou client:<nome>")
+        errors.append(f"escopo '{scope}' inválido; use <cliente>:<ambiente> (ex.: flamengo:dev) ou whitelabel:<ambiente>")
     slug = slugify(title)
     label = scope_label(scope)
     changeset_id = f"r{request_id}-{slug}"

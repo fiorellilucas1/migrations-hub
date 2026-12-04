@@ -10,8 +10,8 @@
   versão aplicada acima de N, da maior para a menor. Pede a mesma permissão do deploy. Não há trava por
   operação irreversível (a trava é na aprovação).
 
-Uma versão vale para o banco se o escopo é `whitelabel` ou `client:<client do banco>`. Fora de dev, cada versão
-precisa estar aplicada no dev do mesmo cliente (pela view `applied_migrations`).
+Uma versão vale para o banco se o escopo é o dele (`<cliente>:<ambiente>`) ou o compartilhado do ambiente
+(`whitelabel:<ambiente>`). Cada ambiente tem as versões dele: levar uma mudança do dev ao prod é outra requisição.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ router = APIRouter(tags=["deployments"])
 
 # Versões mergeadas que valem para o banco e ainda não estão aplicadas nele.
 PENDING_WHERE = """m.version_number IS NOT NULL
-      AND m.scope IN ('whitelabel', 'client:' || %(client)s)
+      AND m.scope IN ('whitelabel:' || %(env)s, %(client)s || ':' || %(env)s)
       AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                       WHERE a.target_database_id = %(tdb)s AND a.migration_id = m.id)"""
 
@@ -36,7 +36,8 @@ TARGET_SELECT = """
     SELECT t.id, t.client, t.environment, t.wave, t.is_active,
            (SELECT max(a.version_number) FROM applied_migrations a WHERE a.target_database_id = t.id) AS current_version,
            (SELECT count(*) FROM migrations m
-            WHERE m.version_number IS NOT NULL AND m.scope IN ('whitelabel', 'client:' || t.client)
+            WHERE m.version_number IS NOT NULL
+              AND m.scope IN ('whitelabel:' || t.environment, t.client || ':' || t.environment)
               AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                               WHERE a.target_database_id = t.id AND a.migration_id = m.id)) AS pending_count
     FROM target_databases t
@@ -75,7 +76,7 @@ def _pending(conn: Connection, t: dict[str, Any], to_version: int | None) -> lis
                    ORDER BY c.id DESC LIMIT 1) AS generated_sql
            FROM migrations m JOIN requests r ON r.id = m.request_id
            WHERE """ + PENDING_WHERE + extra + " ORDER BY m.version_number",
-        {"client": t["client"], "tdb": t["id"], "to": to_version}).fetchall()
+        {"client": t["client"], "env": t["environment"], "tdb": t["id"], "to": to_version}).fetchall()
 
 
 @router.get("/target-databases", tags=["versions"])
@@ -124,7 +125,7 @@ MATRIX_STATES = ("applied", "pending", "running", "failed", "not_applicable")
 def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
     """Estado de cada versão em cada banco ativo. Da maior versão para a menor.
 
-    Por banco e versão: `not_applicable` (versão de outro cliente), `applied` (view `applied_migrations`),
+    Por banco e versão: `not_applicable` (versão de outro banco ou de outro ambiente), `applied` (view `applied_migrations`),
     `running` (último deploy da versão no banco na fila ou rodando), `failed` (último deploy falhou e a versão
     não está aplicada) ou `pending`.
     """
@@ -141,7 +142,7 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
 
     def state(t: dict[str, Any], v: dict[str, Any]) -> str:
         key = (t["id"], v["migration_id"])
-        if v["scope"] not in ("whitelabel", f"client:{t['client']}"):
+        if v["scope"] not in (f"whitelabel:{t['environment']}", f"{t['client']}:{t['environment']}"):
             return "not_applicable"
         if last.get(key) in ("queued", "running"):
             return "running"
@@ -165,18 +166,6 @@ def create_deployments(body: DeploymentCreate, user=Depends(current_user),
     pending = _pending(conn, t, body.to_version)
     if not pending:
         raise HTTPException(409, f"Nada pendente neste banco até a versão {body.to_version}.")
-    if t["environment"] != "dev":
-        dev = conn.execute("SELECT id FROM target_databases WHERE client = %s AND environment = 'dev' AND is_active",
-                           (t["client"],)).fetchone()
-        if dev is None:
-            raise HTTPException(409, f"O cliente {t['client']} não tem banco de dev; fora de dev, a versão precisa "
-                                     "ter sido aplicada em dev antes.")
-        applied_dev = {r["migration_id"] for r in conn.execute(
-            "SELECT migration_id FROM applied_migrations WHERE target_database_id = %s", (dev["id"],)).fetchall()}
-        missing = [p["version_number"] for p in pending if p["migration_id"] not in applied_dev]
-        if missing:
-            raise HTTPException(409, f"Versões ainda não aplicadas no dev de {t['client']}: "
-                                     f"{', '.join(map(str, missing))}. Aplique em dev primeiro.")
     ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by)
                            VALUES (%s, %s, 'apply', %s) RETURNING id""",
                         (p["migration_id"], t["id"], user["id"])).fetchone()["id"] for p in pending]

@@ -4,6 +4,9 @@ type S = components["schemas"];
 
 export type User = S["User"];
 export type UserAdmin = S["UserAdmin"];
+export type TargetAdmin = S["TargetAdmin"];
+export type TargetCreate = S["TargetCreate"];
+export type TargetUpdate = S["TargetUpdate"];
 export type UserChange = S["UserChange"];
 export type AuthConfig = paths["/auth/config"]["get"]["responses"]["200"]["content"]["application/json"];
 export type UserSummary = S["UserSummary"];

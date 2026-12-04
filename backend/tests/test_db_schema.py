@@ -44,9 +44,9 @@ def base(db):
     tdb = one(db, "INSERT INTO target_databases (client, environment, connection_ref) VALUES (%s, 'dev', 's') RETURNING id",
               (f"c{gid}",))["id"]
     req = one(db, """INSERT INTO requests (requester_id, title, mode, scope, input)
-                     VALUES (%s, 't', 'sql', 'whitelabel', '{}') RETURNING id""", (dev,))["id"]
+                     VALUES (%s, 't', 'sql', 'whitelabel:dev', '{}') RETURNING id""", (dev,))["id"]
     mig = one(db, """INSERT INTO migrations (request_id, changeset_id, file_path, scope, commit_sha)
-                     VALUES (%s, 'cs', 'f.sql', 'whitelabel', %s) RETURNING id""", (req, "a" * 40))["id"]
+                     VALUES (%s, 'cs', 'f.sql', 'whitelabel:dev', %s) RETURNING id""", (req, "a" * 40))["id"]
     return {"dev": dev, "dba": dba, "tdb": tdb, "req": req, "mig": mig}
 
 
@@ -90,10 +90,10 @@ def test_target_databases(db, base):
 
 def test_requests(db, base):
     sql = "INSERT INTO requests (requester_id, title, mode, scope, input) VALUES (%s, %s, %s, %s, '{}')"
-    violates(db, errors.CheckViolation, "ck_requests_mode", sql, (base["dev"], "t", "yaml", "whitelabel"))
+    violates(db, errors.CheckViolation, "ck_requests_mode", sql, (base["dev"], "t", "yaml", "whitelabel:dev"))
     violates(db, errors.CheckViolation, "ck_requests_scope", sql, (base["dev"], "t", "sql", "foo"))
-    violates(db, errors.CheckViolation, "ck_requests_title", sql, (base["dev"], "  ", "sql", "whitelabel"))
-    violates(db, errors.ForeignKeyViolation, "fk_requests_requester_id", sql, (-1, "t", "sql", "whitelabel"))
+    violates(db, errors.CheckViolation, "ck_requests_title", sql, (base["dev"], "  ", "sql", "whitelabel:dev"))
+    violates(db, errors.ForeignKeyViolation, "fk_requests_requester_id", sql, (-1, "t", "sql", "whitelabel:dev"))
     violates(db, errors.NotNullViolation, None,
              "INSERT INTO requests (requester_id, title, mode, input) VALUES (%s, 't', 'sql', '{}')", (base["dev"],))
     violates(db, errors.CheckViolation, "ck_requests_status",
@@ -114,14 +114,14 @@ def merge(db, mig_id, sha="c" * 40):
 
 def test_migrations_constraints(db, base):
     violates(db, errors.CheckViolation, "ck_migrations_scope", MIG, (base["req"], "client:", "b" * 40))
-    violates(db, errors.CheckViolation, "ck_migrations_commit_sha", MIG, (base["req"], "whitelabel", "abc"))
-    violates(db, errors.UniqueViolation, "uq_migrations_request_id_commit_sha", MIG, (base["req"], "whitelabel", "a" * 40))
+    violates(db, errors.CheckViolation, "ck_migrations_commit_sha", MIG, (base["req"], "whitelabel:dev", "abc"))
+    violates(db, errors.UniqueViolation, "uq_migrations_request_id_commit_sha", MIG, (base["req"], "whitelabel:dev", "a" * 40))
     violates(db, errors.CheckViolation, "ck_migrations_merge_fields",
              "UPDATE migrations SET version_number = 99 WHERE id = %s", (base["mig"],))
 
 
 def test_merge_um_por_requisicao_e_versao_unica(db, base):
-    other = one(db, MIG, (base["req"], "whitelabel", "b" * 40))["id"]
+    other = one(db, MIG, (base["req"], "whitelabel:dev", "b" * 40))["id"]
     v1 = merge(db, base["mig"])["version_number"]
     with pytest.raises(errors.UniqueViolation) as e:
         with db.transaction():

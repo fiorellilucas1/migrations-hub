@@ -4,7 +4,7 @@ Fluxo de um deployment `apply` (uma versão num banco):
 1. confere a `databasechangelog` do banco: se o changeset já está lá, a versão já foi aplicada (fora do hub
    ou num deploy interrompido). Fica `succeeded`, com isso no log, e o Liquibase não roda;
 2. monta um changelog só com o arquivo da versão (lido do commit de merge) e roda `liquibase update`
-   com o filtro de label do cliente (`whitelabel or client-<client>`);
+   com o filtro de label do banco (`whitelabel-<ambiente> or <cliente>-<ambiente>`);
 3. confere de novo a `databasechangelog`: o changeset tem que estar lá. Grava o DEPLOYMENT_ID dele.
 
 Fluxo de um deployment `rollback`:
@@ -34,6 +34,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
+from ..generation import target_labels
 from ..git import GitProvider
 from ..runner.liquibase import Liquibase
 from . import targets
@@ -85,8 +86,9 @@ def redact(text: str, secrets: list[str]) -> str:
     return text
 
 
-def labels_for(client: str) -> str:
-    return f"whitelabel or client-{client}"
+def labels_for(client: str, environment: str) -> str:
+    """Filtro de label do banco: as versões do escopo dele e as do compartilhado do ambiente."""
+    return target_labels(client, environment)
 
 
 def changelog_row(target: targets.Target, changeset_id: str, file_path: str) -> dict[str, Any] | None:
@@ -104,7 +106,7 @@ def changelog_row(target: targets.Target, changeset_id: str, file_path: str) -> 
 def _liquibase(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], target: targets.Target,
                command: list[str], out: Result) -> bool:
     """Roda um comando do Liquibase com um changelog só com o arquivo da versão (lido do commit de merge)."""
-    labels = labels_for(job["client"])
+    labels = labels_for(job["client"], job["environment"])
     content = provider.read_file(job["merge_commit_sha"], job["file_path"])
     with tempfile.TemporaryDirectory(prefix=f"deploy_{job['id']}_") as tmp:
         workdir = Path(tmp)
@@ -131,7 +133,7 @@ def _header(job: dict[str, Any], target: targets.Target) -> str:
 
 def rollback(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:
     """Desfaz uma versão. Preenche `out`; exceções sobem para quem chamou (viram `failed`)."""
-    target = targets.resolve(job["connection_ref"])
+    target = targets.for_row(job)
     out.log.append(_header(job, target))
     row = changelog_row(target, job["changeset_id"], job["file_path"])
     if row is None:
@@ -154,8 +156,8 @@ def rollback(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], ou
 
 def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:
     """Aplica uma versão. Preenche `out`; exceções sobem para quem chamou (viram `failed`)."""
-    target = targets.resolve(job["connection_ref"])
-    labels = labels_for(job["client"])
+    target = targets.for_row(job)
+    labels = labels_for(job["client"], job["environment"])
     out.log.append(_header(job, target))
 
     row = changelog_row(target, job["changeset_id"], job["file_path"])
@@ -180,7 +182,8 @@ def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: 
 
 PICK = """
     SELECT d.id, d.kind, d.target_database_id, m.id AS migration_id, m.version_number, m.file_path, m.changeset_id,
-           m.scope, m.merge_commit_sha, t.client, t.environment, t.connection_ref,
+           m.scope, m.merge_commit_sha, t.client, t.environment, t.connection_ref, t.host, t.port, t.dbname,
+           t.username, t.password_enc,
            coalesce((SELECT c.result->'warnings' @> jsonb_build_array(jsonb_build_object('rule', 'irreversible')) FROM check_runs c
                      WHERE c.migration_id = m.id AND c.result IS NOT NULL ORDER BY c.id DESC LIMIT 1), false)
                AS irreversible
@@ -220,7 +223,7 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
     out = Result()
     secrets: list[str] = []
     try:
-        secrets.append(targets.resolve(job["connection_ref"]).password)
+        secrets.append(targets.for_row(job).password)
     except targets.SecretError:
         pass
     try:

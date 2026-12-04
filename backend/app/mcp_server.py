@@ -100,7 +100,8 @@ def build(app: FastAPI) -> FastMCP:
 
     @mcp.tool()
     async def listar_escopos(ctx: Context) -> dict:
-        """Escopos do hub: `whitelabel` (vale para todos os clientes) e `client:<nome>` (um cliente). `schema_ready`
+        """Escopos do hub: um por banco, `<cliente>:<ambiente>` (ex.: flamengo:dev), e `whitelabel:<ambiente>`, que vale
+        para todos os bancos daquele ambiente. `schema_ready`
         diz se o schema do escopo já foi lido (sem ele, descrever_schema e a prévia do modo guiado não funcionam)."""
         return await run(ctx, lambda conn, user: list_scopes(user=user, conn=conn))
 

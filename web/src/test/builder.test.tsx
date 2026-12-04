@@ -1,79 +1,70 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { ANA, detail, DEV_USERS, fakeApi } from "./fakeApi";
+import { ANA, detail, DEV_USERS, fakeApi, SCHEMA_MIN, SCHEMA_ROUTE } from "./fakeApi";
 import { renderAt } from "./render";
 
-const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }];
-const PREVIEW = { method: "POST", path: "/requests/preview", body: { file: { file_path: "changelogs/whitelabel/r0_x.yaml", content: "databaseChangeLog:\n- changeSet: {}" }, errors: [] } };
+const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }, SCHEMA_ROUTE];
+const PREVIEW = { method: "POST", path: "/requests/preview", body: { file: { file_path: "changelogs/whitelabel-dev/r0_x.yaml", content: "databaseChangeLog:\n- changeSet: {}" }, errors: [] } };
 
 describe("construtor da requisição (modo guiado)", () => {
-  it("a paleta abre por categoria e a busca filtra", async () => {
-    fakeApi([...base, PREVIEW]);
+  it("sem o schema lido, mostra a espera e abre sozinho quando fica pronto", async () => {
+    const route = { path: "/scopes/whitelabel%3Adev/schema", status: 404, body: { title: "Não encontrado", status: 404,
+      detail: "O schema do escopo whitelabel:dev ainda não foi lido." } as unknown };
+    fakeApi([{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }, route, PREVIEW]);
     renderAt("/requests/new");
-    const palette = await screen.findByRole("complementary", { name: "Operações disponíveis" });
-    const tabelas = within(palette).getByText("TABELAS").closest("details")!;
-    expect(tabelas).not.toHaveAttribute("open");
-    await userEvent.type(within(palette).getByRole("textbox", { name: "Buscar operação" }), "renom");
-    expect(within(palette).getAllByRole("button").map((b) => b.textContent))
-      .toEqual(["+ Renomear tabela", "+ Renomear coluna", "+ Renomear sequência"]);
+    const wait = await screen.findByRole("status", { name: "Lendo o schema" });
+    await waitFor(() => expect(wait).toHaveTextContent("ainda está sendo lido"));
+    expect(screen.queryByRole("complementary", { name: "Operações disponíveis" })).not.toBeInTheDocument();
+    Object.assign(route, { status: 200, body: SCHEMA_MIN });      // o runner terminou de ler
+    expect(await screen.findByRole("region", { name: "Schema do escopo" }, { timeout: 5000 })).toBeInTheDocument();
   });
 
-  it("adiciona, edita, reordena e remove; o nome em branco vai com a sugestão", async () => {
+  it("adiciona pelo schema, reordena e remove na lista da requisição", async () => {
     const calls = fakeApi([...base, PREVIEW, { method: "POST", path: "/requests", status: 201, body: detail() },
       { path: "/requests/7", body: detail() }]);
     renderAt("/requests/new");
-    await userEvent.type(await screen.findByLabelText("Título"), "Índice e renome");
-    await userEvent.type(screen.getByRole("textbox", { name: "Buscar operação" }), "índice");
-    await userEvent.click(screen.getByRole("button", { name: "+ Criar índice" }));
-    await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "iam.member");
-    await userEvent.type(screen.getByLabelText("Colunas da operação 1"), "name, created_at");
-    expect(screen.getByLabelText("Nome da operação 1")).toHaveAttribute("placeholder", "ix_member_name_created_at");
+    await userEvent.type(await screen.findByLabelText("Título"), "Coluna e índice");
+    const browser = await screen.findByRole("region", { name: "Schema do escopo" });
+    await userEvent.click(within(browser).getByRole("button", { name: "iam ›" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "member" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "+ Coluna" }));
+    await userEvent.type(within(browser).getByLabelText("Nome da coluna"), "phone");
+    await userEvent.selectOptions(within(browser).getByLabelText("Tipo da coluna"), "text");
+    await userEvent.click(within(browser).getByRole("button", { name: "Adicionar à requisição" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "+ Índice" }));
+    await userEvent.click(within(within(browser).getByRole("group", { name: "Colunas da operação 2" })).getByRole("checkbox", { name: "name" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "Adicionar à requisição" }));
 
-    await userEvent.type(screen.getByRole("textbox", { name: "Buscar operação" }), "renomear col");
-    await userEvent.click(screen.getByRole("button", { name: "+ Renomear coluna" }));
-    await userEvent.type(screen.getByLabelText("Tabela da operação 2"), "iam.member");
-    await userEvent.type(screen.getByLabelText("Coluna da operação 2"), "name");
-    await userEvent.type(screen.getByLabelText("Novo nome da operação 2"), "nome");
-
-    // linhas fechadas viram frases; a 2 sobe para o primeiro lugar
-    expect(screen.getByRole("button", { name: "Criar índice em iam.member (name, created_at)" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Subir operação 2" }));
-    const rows = screen.getAllByRole("button", { expanded: false }).concat(screen.getAllByRole("button", { expanded: true }));
-    expect(rows.map((r) => r.textContent)).toContain("Renomear a coluna name para nome em iam.member");
-
-    await userEvent.click(screen.getByRole("button", { name: "+ Tornar obrigatória" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "+ Índice" }));
+    await userEvent.click(within(within(browser).getByRole("group", { name: "Colunas da operação 3" })).getByRole("checkbox", { name: "id" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "Adicionar à requisição" }));
     await userEvent.click(screen.getByRole("button", { name: "Remover operação 3" }));
     await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
 
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/requests")).toBe(true));
-    expect(calls.find((c) => c.method === "POST" && c.path === "/requests")!.body).toEqual({
-      title: "Índice e renome", scope: "whitelabel", mode: "guided", input: { operations: [
-        { type: "rename_column", table: "iam.member", column: "name", new_name: "nome" },
-        { type: "create_index", table: "iam.member", columns: ["name", "created_at"], name: "ix_member_name_created_at", unique: false },
+    expect(calls.find((c) => c.method === "POST" && c.path === "/requests")!.body).toMatchObject({
+      title: "Coluna e índice", scope: "whitelabel:dev", mode: "guided", input: { operations: [
+        { type: "create_index", table: "iam.member", columns: ["name"], name: "ix_member_name" },
+        { type: "add_column", table: "iam.member", column: { name: "phone", data_type: "text" } },
       ] },
     });
   });
 
   it("os erros da geração aparecem antes de enviar (sem mostrar o arquivo)", async () => {
-    const calls = fakeApi([...base, { method: "POST", path: "/requests/preview",
-      body: { file: null, errors: ["operação 1 (rename_table): tabela 'X' inválida"] } }]);
-    renderAt("/requests/new");
-    await userEvent.click(await screen.findByRole("button", { name: "+ Renomear tabela" }));
-    await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "X");
+    fakeApi([...base, { path: "/requests/7", body: detail({ status: "rejected" }) },
+      { method: "POST", path: "/requests/preview", body: { file: null, errors: ["operação 1 (add_column): tipo inválido"] } }]);
+    renderAt("/requests/7/edit");
     const box = await screen.findByLabelText("Problemas na requisição");
-    expect(within(box).getByText("operação 1 (rename_table): tabela 'X' inválida")).toBeInTheDocument();
+    expect(within(box).getByText("operação 1 (add_column): tipo inválido")).toBeInTheDocument();
     expect(screen.queryByText(/YAML · Liquibase/)).not.toBeInTheDocument();
-    expect(calls.filter((c) => c.path === "/requests/preview").at(-1)!.body).toMatchObject({
-      title: "prévia", mode: "guided", input: { operations: [{ type: "rename_table", table: "X", new_name: "" }] },
-    });
   });
 
   it("sem operação, não envia", async () => {
     fakeApi([...base, PREVIEW]);
     renderAt("/requests/new");
     expect(await screen.findByRole("button", { name: "Criar requisição" })).toBeDisabled();
-    expect(screen.getByText("Escolha uma operação na lista à esquerda.")).toBeInTheDocument();
   });
 
   it("corrigir abre o construtor em rota própria e volta para o detalhe", async () => {
@@ -82,9 +73,11 @@ describe("construtor da requisição (modo guiado)", () => {
     renderAt("/requests/7/edit");
     expect(await screen.findByRole("heading", { name: /Corrigir #7/ })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: "Modo" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Adicionar a coluna email/ }));
-    await userEvent.clear(screen.getByLabelText("Nome da coluna"));
-    await userEvent.type(screen.getByLabelText("Nome da coluna"), "email2");
+    await userEvent.click(await screen.findByRole("button", { name: /Adicionar a coluna email/ }));
+    const editor = await screen.findByRole("generic", { name: "Editar operação 1" });
+    await userEvent.clear(within(editor).getByLabelText("Nome da coluna"));
+    await userEvent.type(within(editor).getByLabelText("Nome da coluna"), "email2");
+    await userEvent.click(within(editor).getByRole("button", { name: "Salvar alteração" }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
@@ -98,7 +91,6 @@ describe("modo SQL", () => {
     const calls = fakeApi([...base, PREVIEW]);
     renderAt("/requests/new");
     await userEvent.click(await screen.findByRole("radio", { name: "SQL" }));
-    expect(screen.queryByRole("complementary", { name: "Operações disponíveis" })).not.toBeInTheDocument();
     const sql = screen.getByRole("textbox", { name: "SQL" });
     await userEvent.type(sql, "CREATE TABLE a (id int);{enter}SELECT 1;");
     expect(screen.getByRole("tab", { name: /^SQL/ })).toHaveTextContent("SQL 2");

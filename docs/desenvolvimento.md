@@ -18,7 +18,9 @@ backend/
     git/                    GitProvider e o provider local
     worker.py               fila de publicação (hub-worker)
     runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), liquibase, schema, run
-    deployer/               fila de deploy (hub-deployer): targets (secret por variável de ambiente), run
+    deployer/               fila de deploy (hub-deployer): targets (conexão cadastrada ou variável de ambiente), run,
+                            baseline (v0 dos bancos cadastrados)
+    secrets.py              cifra das senhas dos bancos (Fernet, HUB_SECRETS_KEY)
     baselines.py            baseline (versão 0) de cada escopo no repositório de changelogs
   tests/                    pytest
   Dockerfile                imagem da API e do worker
@@ -37,8 +39,7 @@ web/                        front (React + Vite + TypeScript)
   src/components/           HoldButton (segurar para confirmar), Tabs, Code (SQL e diff com cores), RunnerLog, CheckRunView, DecisionForm
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
-scripts/                    test.sh, as provas com o Liquibase e add-target.sh (cadastra banco de destino)
-targets.env.example         modelo do targets.env (bancos de destino locais; o targets.env não vai para o Git)
+scripts/                    test.sh, as provas com o Liquibase, set-baseline.sh (v0 de arquivo) e ddl dos diagramas
 docs/                       esta documentação
 ```
 
@@ -65,15 +66,16 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
 | `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
 | `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
-| `HUB_BASELINE_FILE` | Baseline dos checks quando nenhuma foi registrada (`scripts/set-baseline.sh`): um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
-| `HUB_BASELINES_DIR` | Transição: pasta com uma baseline por escopo (`whitelabel.*`, `client-<nome>.*`), usada enquanto o escopo não tem baseline registrada no repositório de changelogs | `./db/seed/baselines` (só README) |
+| `HUB_BASELINE_FILE` | Baseline dos checks de escopo sem v0 registrada: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
+| `HUB_BASELINES_DIR` | Transição: pasta com `<cliente>-<ambiente>.sql\|.dump`, usada enquanto o escopo não tem v0 registrada | `./db/seed/baselines` (só README) |
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
 | `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
 | `HUB_DEPLOY_LOCK_TIMEOUT` | `lock_timeout` das conexões do deployer (deploy e rollback): quanto um comando espera por lock numa tabela do banco de destino antes de ser cancelado | `10s` |
 | `HUB_SEED_FILE` | Seed que o `hub-seed` aplica a cada `up`. O `scripts/test.sh` troca por `db/seed/test_seed.sql`, com os usuários fixos dos testes | `./db/seed/dev_seed.sql` |
-| `HUB_TARGET_ALLOWED` | No `targets.env`: os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432) | nenhum |
-| `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | No `targets.env` (ou no compose, para os bancos fictícios): a conexão do banco de destino de `connection_ref` `secret/<ref>` | — |
+| `HUB_TARGET_ALLOWED` | Os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432). Sem nada, nenhum | vazio |
+| `HUB_SECRETS_KEY` | Chave (Fernet, 32 bytes em base64 urlsafe) que cifra as senhas dos bancos cadastrados na Gestão. Só a API e o deployer têm. Trocar obriga a cadastrar as senhas de novo | — |
+| `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | Só nos testes (`docker-compose.test.yaml`): a conexão dos bancos fictícios pelo `connection_ref` (`secret/clientea-dev` → `HUB_TARGET_CLIENTEA_DEV_*`) | — |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 
 ## Testes

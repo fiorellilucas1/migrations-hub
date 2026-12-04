@@ -32,7 +32,7 @@ from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
 from ..schema_state import KNOWN_SCOPES
-from ..generation import scope_label
+from ..generation import is_shared, scope_label, scope_parts, target_labels
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
 from . import schema
@@ -126,13 +126,12 @@ def _local_source(path: Path | None, name: str) -> BaselineSource:
 
 
 def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> BaselineSource:
-    """A baseline do escopo, nesta ordem:
+    """A baseline do banco (escopo `<cliente>:<ambiente>`), nesta ordem:
 
-    1. a registrada no repositório de changelogs (hub.baselines): a do escopo ou, se não tem, a da `whitelabel`;
-    2. transição, enquanto nada foi registrado: a pasta HUB_BASELINES_DIR (`client-<nome>.dump|.sql`, depois
-       `whitelabel.dump|.sql`);
+    1. a registrada no repositório de changelogs (hub.baselines), tirada do banco no cadastro;
+    2. transição, enquanto nada foi registrado: `<cliente>-<ambiente>.dump|.sql` na pasta HUB_BASELINES_DIR;
     3. a baseline única de HUB_BASELINE_FILE.
-    Uma migration `whitelabel` é checada só contra a `whitelabel` (checar contra a de cada cliente fica para depois).
+    O escopo compartilhado (`whitelabel:<ambiente>`) não tem baseline: o check dele usa a de cada banco.
     """
     if hub is not None:
         row = baselines_mod.current(hub, scope)
@@ -141,11 +140,9 @@ def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> Ba
                                   commit=row["commit_sha"], file_path=row["file_path"])
     d = cfg.baselines_dir
     if d is not None and d.is_dir():
-        names = ([scope_label(scope)] if scope != "whitelabel" else []) + ["whitelabel"]
-        for name in names:
-            for ext in (".dump", ".sql"):
-                if (d / f"{name}{ext}").is_file():
-                    return _local_source(d / f"{name}{ext}", f"{name}{ext}")
+        for ext in (".dump", ".sql"):
+            if (d / f"{scope_label(scope)}{ext}").is_file():
+                return _local_source(d / f"{scope_label(scope)}{ext}", f"{scope_label(scope)}{ext}")
     return _local_source(cfg.baseline_path, DEFAULT_BASELINE)
 
 
@@ -245,7 +242,19 @@ def cleanup_leftovers(cfg: RunnerConfig) -> None:
 # --- changelog montado na hora ---------------------------------------------
 
 def _labels(scope: str) -> str:
-    return "whitelabel" if scope == "whitelabel" else f"whitelabel or {scope_label(scope)}"
+    """Filtro de label de um banco (escopo `<cliente>:<ambiente>`): o dele e o compartilhado do ambiente."""
+    return target_labels(*scope_parts(scope))
+
+
+def db_scopes(hub: Connection, scope: str) -> list[str]:
+    """Os bancos (escopos) em que uma migration do escopo é checada: o próprio banco, ou, para
+    `whitelabel:<ambiente>`, cada banco ativo daquele ambiente."""
+    if not is_shared(scope):
+        return [scope]
+    env = scope_parts(scope)[1]
+    return [r["scope"] for r in hub.execute(
+        """SELECT client || ':' || environment AS scope FROM target_databases
+           WHERE is_active AND environment = %s ORDER BY client""", (env,)).fetchall()]
 
 
 def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path,
@@ -277,11 +286,44 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
 # --- execução --------------------------------------------------------------
 
 def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
+    """O check da migration. No escopo de um banco, contra a baseline dele. Em `whitelabel:<ambiente>`, contra a
+    de cada banco do ambiente, um depois do outro; os passos vêm com o nome do banco ("flamengo:dev · aplicar")."""
+    scopes = db_scopes(hub, job["scope"])
+    if not scopes:
+        out = Outcome(error=f"InfraError: nenhum banco ativo no ambiente de {job['scope']}; cadastre um banco antes")
+        out.step("preparar", FAILED, 0.0, out.error)
+        return out
+    if scopes == [job["scope"]]:
+        return _execute_one(cfg, hub, provider, job, job["scope"], f"run_{job['check_run_id']}")
+    return _combine([(s, _execute_one(cfg, hub, provider, job, s, f"run_{job['check_run_id']}_{i}"))
+                     for i, s in enumerate(scopes)])
+
+
+def _combine(outs: list[tuple[str, Outcome]]) -> Outcome:
+    """Junta os checks de vários bancos num resultado só: passos com o nome do banco, o SQL do primeiro que gerou."""
+    out = Outcome()
+    for scope, o in outs:
+        out.steps += [{**st, "name": f"{scope} · {st['name']}"} for st in o.steps]
+        out.log.append(f"## banco {scope} (baseline {o.baseline})")
+        out.log += o.log
+        out.generated_sql = out.generated_sql or o.generated_sql
+        out.rollback_sql = out.rollback_sql or o.rollback_sql
+        out.findings = out.findings or o.findings
+        if o.schema_diff:
+            out.schema_diff = (out.schema_diff + "\n\n" if out.schema_diff else "") + f"## {scope}\n{o.schema_diff}"
+        if o.error:
+            out.error = (out.error + " | " if out.error else "") + f"{scope}: {o.error}"
+    out.baseline = ", ".join(f"{s}: {o.baseline}" for s, o in outs)
+    return out
+
+
+def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict, scope: str,
+                 database: str) -> Outcome:
+    """O check num banco: copia o modelo dele (baseline + main até a vN), aplica, desfaz e reaplica."""
     out = Outcome()
     lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
                    timeout=cfg.step_timeout)
-    database = f"run_{job['check_run_id']}"
-    labels = _labels(job["scope"])
+    labels = _labels(scope)
     snap = dict(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
                 database=database, timeout=cfg.step_timeout)
 
@@ -298,9 +340,9 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
             # Preparar: falha aqui é problema do hub, não da migration
             t0 = time.monotonic()
             try:
-                src = choose_baseline(cfg, hub, job["scope"])
+                src = choose_baseline(cfg, hub, scope)
                 out.baseline = src.name
-                template, version = main_template(cfg, hub, provider, job["scope"], src)
+                template, version = main_template(cfg, hub, provider, scope, src)
                 out.log.append(f"### baseline: {out.baseline}\n### modelo: {template} (baseline + main até v{version})")
                 master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
                 with cfg.admin_conn() as admin:
@@ -479,7 +521,8 @@ def stale_scopes(hub: Connection) -> tuple[list[str], int]:
     rows = hub.execute(
         f"""SELECT s.scope FROM ({KNOWN_SCOPES}) s
             LEFT JOIN scope_schema ss ON ss.scope = s.scope
-            WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
+            WHERE ss.scope IS NULL OR ss.main_version <> %s
+            ORDER BY s.scope LIKE 'whitelabel:%%', s.scope""", (current,)).fetchall()
     return [r["scope"] for r in rows], current
 
 
@@ -496,6 +539,8 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
     if not scopes:
         return False
     scope = scopes[0]
+    if is_shared(scope):
+        return _refresh_shared(hub, scope)
     try:
         src = choose_baseline(cfg, hub, scope)
         template, version = main_template(cfg, hub, provider, scope, src)
@@ -512,6 +557,41 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
         log.warning("não consegui ler o estado do escopo %s: %s: %s", scope, type(e).__name__, e)
         _REFRESH_FAILED[scope] = time.monotonic()
         return False
+    return True
+
+
+def shared_schema(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, list]]:
+    """O que todos os bancos têm em comum (colunas, índices, FKs e sequences com o mesmo nome): o schema do escopo
+    compartilhado. Uma migration `whitelabel:<ambiente>` roda em todos, então o modo guiado mostra só isso."""
+    first, rest = rows[0], rows[1:]
+    columns = {k: v for k, v in first["columns"].items() if all(k in r["columns"] for r in rest)}
+
+    def common(kind: str) -> list:
+        key = (lambda o: o) if kind == "sequences" else (lambda o: (o["schema"], o["table"], o["name"]))
+        others = [{key(o) for o in r["objects"].get(kind, [])} for r in rest]
+        return [o for o in first["objects"].get(kind, []) if all(key(o) in other for other in others)]
+    return columns, {k: common(k) for k in ("indexes", "foreign_keys", "sequences")}
+
+
+def _refresh_shared(hub: Connection, scope: str) -> bool:
+    """Schema do compartilhado = o comum aos bancos do ambiente; espera todos estarem lidos na versão atual."""
+    env = scope_parts(scope)[1]
+    current = main_version(hub)
+    rows = hub.execute(
+        """SELECT s.scope, s.main_version, s.columns, s.objects FROM target_databases t
+           LEFT JOIN scope_schema s ON s.scope = t.client || ':' || t.environment
+           WHERE t.is_active AND t.environment = %s ORDER BY t.client""", (env,)).fetchall()
+    if not rows or any(r["main_version"] != current for r in rows):
+        return False                      # algum banco ainda não foi lido: o compartilhado espera
+    columns, objects = shared_schema(rows)
+    hub.execute(
+        """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
+           VALUES (%s, %s, %s, %s, %s, now())
+           ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version,
+             baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, objects = EXCLUDED.objects, taken_at = now()""",
+        (scope, current, f"comum a {len(rows)} banco(s): {', '.join(r['scope'] for r in rows)}", Jsonb(columns),
+         Jsonb(objects)))
+    log.info("estado do escopo %s: o comum a %s banco(s), %s colunas", scope, len(rows), len(columns))
     return True
 
 

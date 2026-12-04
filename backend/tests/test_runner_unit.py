@@ -126,12 +126,12 @@ UPDATE_SQL = """-- *************************************************************
 -- Lock Database
 UPDATE public.databasechangeloglock SET LOCKED = TRUE WHERE ID = 1;
 
--- Changeset changelogs/whitelabel/r1_a.yaml::r1-a::dev-ana
+-- Changeset changelogs/whitelabel-dev/r1_a.yaml::r1-a::dev-ana
 ALTER TABLE iam.member ADD email VARCHAR(255);
 
-INSERT INTO public.databasechangelog (ID, AUTHOR, FILENAME) VALUES ('r1-a', 'dev-ana', 'changelogs/whitelabel/r1_a.yaml');
+INSERT INTO public.databasechangelog (ID, AUTHOR, FILENAME) VALUES ('r1-a', 'dev-ana', 'changelogs/whitelabel-dev/r1_a.yaml');
 
--- Changeset changelogs/whitelabel/r2_b.sql::r2-b::dev-ana
+-- Changeset changelogs/whitelabel-dev/r2_b.sql::r2-b::dev-ana
 CREATE INDEX CONCURRENTLY ix ON iam.member (email);
 
 INSERT INTO public.databasechangelog (ID) VALUES ('r2-b');
@@ -142,11 +142,11 @@ UPDATE public.databasechangeloglock SET LOCKED = FALSE WHERE ID = 1;
 
 
 def test_extrai_so_o_changeset_pedido():
-    assert changeset_sql(UPDATE_SQL, "changelogs/whitelabel/r2_b.sql", "r2-b") == \
+    assert changeset_sql(UPDATE_SQL, "changelogs/whitelabel-dev/r2_b.sql", "r2-b") == \
         "CREATE INDEX CONCURRENTLY ix ON iam.member (email);"
-    assert changeset_sql(UPDATE_SQL, "changelogs/whitelabel/r1_a.yaml", "r1-a") == \
+    assert changeset_sql(UPDATE_SQL, "changelogs/whitelabel-dev/r1_a.yaml", "r1-a") == \
         "ALTER TABLE iam.member ADD email VARCHAR(255);"
-    assert changeset_sql(UPDATE_SQL, "changelogs/whitelabel/r9_x.yaml", "r9-x") == ""
+    assert changeset_sql(UPDATE_SQL, "changelogs/whitelabel-dev/r9_x.yaml", "r9-x") == ""
 
 
 # --- dump ------------------------------------------------------------------
@@ -197,18 +197,32 @@ def test_resumo_do_diff_do_rollback():
 
 ROLLBACK_SQL = """-- Lock Database
 UPDATE public.databasechangeloglock SET LOCKED = TRUE WHERE ID = 1 AND LOCKED = FALSE;
--- Rolling Back ChangeSet: changelogs/whitelabel/r2_b.sql::r2-b::dev
+-- Rolling Back ChangeSet: changelogs/whitelabel-dev/r2_b.sql::r2-b::dev
 ALTER TABLE public.t1 DROP COLUMN x;
-DELETE FROM public.databasechangelog WHERE ID = 'r2-b' AND AUTHOR = 'dev' AND FILENAME = 'changelogs/whitelabel/r2_b.sql';
--- Rolling Back ChangeSet: changelogs/whitelabel/r1_a.yaml::r1-a::dev
+DELETE FROM public.databasechangelog WHERE ID = 'r2-b' AND AUTHOR = 'dev' AND FILENAME = 'changelogs/whitelabel-dev/r2_b.sql';
+-- Rolling Back ChangeSet: changelogs/whitelabel-dev/r1_a.yaml::r1-a::dev
 DROP TABLE public.t1;
-DELETE FROM public.databasechangelog WHERE ID = 'r1-a' AND AUTHOR = 'dev' AND FILENAME = 'changelogs/whitelabel/r1_a.yaml';
+DELETE FROM public.databasechangelog WHERE ID = 'r1-a' AND AUTHOR = 'dev' AND FILENAME = 'changelogs/whitelabel-dev/r1_a.yaml';
 -- Release Database Lock
 UPDATE public.databasechangeloglock SET LOCKED = FALSE WHERE ID = 1;
 """
 
 
 def test_rollback_sql_so_do_changeset_pedido():
-    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/whitelabel/r2_b.sql", "r2-b") == "ALTER TABLE public.t1 DROP COLUMN x;"
-    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/whitelabel/r1_a.yaml", "r1-a") == "DROP TABLE public.t1;"
-    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/whitelabel/r9.sql", "r9") == ""
+    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/whitelabel-dev/r2_b.sql", "r2-b") == "ALTER TABLE public.t1 DROP COLUMN x;"
+    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/whitelabel-dev/r1_a.yaml", "r1-a") == "DROP TABLE public.t1;"
+    assert changeset_rollback_sql(ROLLBACK_SQL, "changelogs/whitelabel-dev/r9.sql", "r9") == ""
+
+
+def test_schema_do_compartilhado_e_o_comum_aos_bancos():
+    """whitelabel:<ambiente> roda em todos os bancos do ambiente: o modo guiado mostra só o que todos têm."""
+    from app.runner.run import shared_schema
+    idx = lambda name: {"schema": "iam", "table": "member", "name": name, "columns": ["id"], "unique": True, "primary": False}
+    a = {"columns": {"iam.member.id": {"type": "bigint"}, "iam.member.so_a": {"type": "text"}},
+         "objects": {"indexes": [idx("ix_comum"), idx("ix_a")], "foreign_keys": [], "sequences": ["iam.s1", "iam.sa"]}}
+    b = {"columns": {"iam.member.id": {"type": "bigint"}, "iam.member.so_b": {"type": "text"}},
+         "objects": {"indexes": [idx("ix_comum")], "foreign_keys": [], "sequences": ["iam.s1"]}}
+    columns, objects = shared_schema([a, b])
+    assert list(columns) == ["iam.member.id"]
+    assert [i["name"] for i in objects["indexes"]] == ["ix_comum"]
+    assert objects["sequences"] == ["iam.s1"]

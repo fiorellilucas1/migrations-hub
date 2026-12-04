@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import type { MatrixState, MatrixTarget, VersionMatrix as Matrix } from "../types";
+import type { MatrixState, VersionMatrix as Matrix } from "../types";
 
 const STATE: Record<MatrixState, { mark: string; label: string; cls: string }> = {
   applied: { mark: "✓", label: "aplicada", cls: "ok" },
@@ -11,33 +11,8 @@ const STATE: Record<MatrixState, { mark: string; label: string; cls: string }> =
   not_applicable: { mark: "—", label: "não se aplica", cls: "na" },
 };
 
-const appliedSet = (t: MatrixTarget) => new Set(t.cells.filter((c) => c.state === "applied").map((c) => c.version_number));
-
-/**
- * Para cada cliente, compara cada banco fora de dev com o dev: quantas versões o dev tem e ele não (atrás)
- * e quantas ele tem e o dev não (à frente).
- */
-function comparisons(targets: MatrixTarget[]) {
-  const out: { key: string; text: string }[] = [];
-  for (const dev of targets.filter((t) => t.environment === "dev")) {
-    const inDev = appliedSet(dev);
-    for (const other of targets.filter((t) => t.client === dev.client && t.id !== dev.id)) {
-      const inOther = appliedSet(other);
-      const behind = [...inDev].filter((v) => !inOther.has(v)).length;
-      const ahead = [...inOther].filter((v) => !inDev.has(v)).length;
-      const parts = [];
-      if (behind) parts.push(`${behind} ${behind === 1 ? "versão" : "versões"} atrás`);
-      if (ahead) parts.push(`${ahead} à frente`);
-      out.push({
-        key: `${dev.id}-${other.id}`,
-        text: `${other.client}/${other.environment} ${parts.length ? `está ${parts.join(" e ")} de` : "está igual a"} ${dev.client}/dev`,
-      });
-    }
-  }
-  return out;
-}
-
-/** Matriz de versões: as versões nas linhas, os bancos nas colunas (agrupados por cliente), o estado em cada célula. */
+/** Matriz de versões: as versões nas linhas, os bancos nas colunas (agrupados por cliente), o estado em cada célula.
+ * Cada banco só tem as versões do escopo dele e as do whitelabel do ambiente; o resto é "não se aplica". */
 export function VersionMatrix() {
   const [data, setData] = useState<Matrix | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +23,6 @@ export function VersionMatrix() {
 
   const clients = [...new Set(data.targets.map((t) => t.client))];
   const byClient = (c: string) => data.targets.filter((t) => t.client === c);
-  const compare = comparisons(data.targets);
 
   return (
     <>
@@ -61,14 +35,6 @@ export function VersionMatrix() {
         </div>
       </div>
 
-      {compare.length > 0 && (
-        <section className="panel">
-          <p className="eyebrow">Comparação com o dev</p>
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            {compare.map((c) => <li key={c.key}>{c.text}</li>)}
-          </ul>
-        </section>
-      )}
 
       <section className="panel">
         {!data.versions.length ? <p className="muted">Nenhuma versão mergeada ainda.</p> : !data.targets.length ? (

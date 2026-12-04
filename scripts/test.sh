@@ -31,6 +31,7 @@ HUB_COOKIE_SECURE=false
 HUB_CHECK_DB_PASSWORD=$(openssl rand -hex 16)
 HUB_BASELINES_DIR=$work/baselines
 HUB_TARGET_DB_PASSWORD=$(openssl rand -hex 16)
+HUB_SECRETS_KEY=$(python3 -I -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')
 EOF
 # O docker-compose.test.yaml põe o target-db (bancos de destino fictícios) e a conexão deles no deployer.
 C=(docker compose -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file")
@@ -68,7 +69,7 @@ worker_e2e() {
   local rid
   rid=$("${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL'
 INSERT INTO hub.requests (requester_id, title, mode, scope, input)
-SELECT id, 'E2E do worker', 'sql', 'whitelabel', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
+SELECT id, 'E2E do worker', 'sql', 'clientea:dev', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
 FROM hub.users WHERE github_id = 1001 RETURNING id;
 SQL
 )

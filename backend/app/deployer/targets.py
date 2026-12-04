@@ -53,6 +53,23 @@ def env_prefix(connection_ref: str) -> str:
     return "HUB_TARGET_" + name.upper().replace("-", "_") + "_"
 
 
+def for_row(row: dict) -> Target:
+    """A conexão de um banco de destino: a cadastrada na tela (senha cifrada no banco do hub) ou, sem ela, a do secret
+    em variáveis de ambiente (connection_ref, usada nos testes). O host:porta passa pela trava nos dois casos."""
+    if not row.get("host"):
+        return resolve(row["connection_ref"])
+    from .. import secrets
+    try:
+        password = secrets.decrypt(row["password_enc"])
+    except secrets.SecretsError as e:
+        raise SecretError(str(e)) from None
+    host, port = row["host"], int(row["port"])
+    if (host.lower(), port) not in allowed_hosts():
+        raise HostNotAllowed(f"o banco {row.get('client')}/{row.get('environment')} ({host}:{port}) não está em "
+                             "HUB_TARGET_ALLOWED; libere o host:porta na configuração do servidor")
+    return Target(host=host, port=port, database=row["dbname"], user=row["username"], password=password)
+
+
 def resolve(connection_ref: str) -> Target:
     prefix = env_prefix(connection_ref)
     missing = [k for k in ("HOST", "DATABASE", "USER", "PASSWORD") if not os.environ.get(prefix + k)]
@@ -61,6 +78,6 @@ def resolve(connection_ref: str) -> Target:
     host, port = os.environ[prefix + "HOST"], int(os.environ.get(prefix + "PORT", "5432"))
     if (host.lower(), port) not in allowed_hosts():
         raise HostNotAllowed(f"o banco de {connection_ref} ({host}:{port}) não está em HUB_TARGET_ALLOWED; "
-                             "libere o host:porta no targets.env se ele é mesmo um banco local")
+                             "libere o host:porta em HUB_TARGET_ALLOWED (.env) se ele é mesmo um banco local")
     return Target(host=host, port=port, database=os.environ[prefix + "DATABASE"], user=os.environ[prefix + "USER"],
                   password=os.environ[prefix + "PASSWORD"])
