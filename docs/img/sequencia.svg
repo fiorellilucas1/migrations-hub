@@ -62,7 +62,7 @@
 <text class="lname" x="1760" y="53" text-anchor="middle">hub-deployer</text>
 <line class="life" x1="1965" y1="70" x2="1965" y2="2828"/>
 <rect class="lane" x="1873" y="24" width="184" height="46" rx="8"/>
-<text class="lname" x="1965" y="53" text-anchor="middle">target-db</text>
+<text class="lname" x="1965" y="53" text-anchor="middle">banco de destino</text>
 <line class="arrow" x1="120" y1="142" x2="526" y2="142" marker-end="url(#a)"/>
 <text class="lbl" x="130" y="136">GET /auth/github/login → 302 para o GitHub (state em cookie)</text>
 <line class="arrow" x1="120" y1="176" x2="526" y2="176" marker-end="url(#a)"/>

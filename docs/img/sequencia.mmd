@@ -9,7 +9,7 @@ sequenceDiagram
     participant R as hub-runner
     participant CDB as check-db
     participant D as hub-deployer
-    participant TDB as target-db
+    participant TDB as banco de destino
     rect rgba(59, 91, 219, 0.12)
         Note over P,TDB: 1. Login
         P->>API: GET /auth/github/login → 302 para o GitHub (state em cookie)

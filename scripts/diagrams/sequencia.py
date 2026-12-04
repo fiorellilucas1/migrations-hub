@@ -8,7 +8,7 @@ import re
 import sys
 from html import escape
 
-LANES = ["Pessoa / front", "Claude (MCP)", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "target-db"]
+LANES = ["Pessoa / front", "Claude (MCP)", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "banco de destino"]
 X = {name: 120 + i * 205 for i, name in enumerate(LANES)}
 W = 120 + (len(LANES) - 1) * 205 + 120
 
@@ -73,9 +73,9 @@ STEPS = [
         ("Pessoa / front", "hub-api", "POST /deployments {target_database_id, to_version}"),
         ("hub-api", "hub-db", "regras (can_deploy_<env do banco>; fora de dev, exige dev); INSERT deployments queued, um por versão"),
         ("hub-deployer", "hub-db", "pega deployments queued (SKIP LOCKED + lock do banco); running"),
-        ("hub-deployer", "target-db", "databasechangelog: já aplicada?"),
+        ("hub-deployer", "banco de destino", "databasechangelog: já aplicada?"),
         ("hub-deployer", "hub-git", "git show <merge_commit_sha>:<arquivo>"),
-        ("hub-deployer", "target-db", "liquibase update (filtro do cliente, lock_timeout)"),
+        ("hub-deployer", "banco de destino", "liquibase update (filtro do cliente, lock_timeout)"),
         ("hub-deployer", "hub-db", "succeeded | failed (+ canceled nas seguintes), log"),
     ]),
     ("8. Reverter uma versão (para a frente)", "#5f3dc4", [
@@ -86,7 +86,7 @@ STEPS = [
     ("9. Rollback de emergência (só o banco, sem requisição)", "#868e96", [
         ("Pessoa / front", "hub-api", "POST /target-databases/{id}/rollback {to_version} (pede can_deploy_<env>)"),
         ("hub-api", "hub-db", "INSERT deployments rollback, da maior para a menor"),
-        ("hub-deployer", "target-db", "liquibase rollback-count --count=1"),
+        ("hub-deployer", "banco de destino", "liquibase rollback-count --count=1"),
         ("hub-deployer", "hub-db", "succeeded | failed, log: a versão volta a ser pendente"),
     ]),
     ("10. Gestão (só gestor: can_manage_users)", "#e67700", [
@@ -155,7 +155,7 @@ def svg() -> str:
 
 # Mermaid: um apelido curto por participante; cada etapa é um bloco colorido com o título numa nota.
 ALIAS = {"Pessoa / front": "P", "Claude (MCP)": "AI", "hub-api": "API", "hub-db": "DB", "hub-worker": "W", "hub-git": "GIT",
-         "hub-runner": "R", "check-db": "CDB", "hub-deployer": "D", "target-db": "TDB"}
+         "hub-runner": "R", "check-db": "CDB", "hub-deployer": "D", "banco de destino": "TDB"}
 
 
 def _mm_text(t: str) -> str:
@@ -173,7 +173,7 @@ def mermaid() -> str:
     out = ["sequenceDiagram", "    autonumber"]
     for name, alias in ALIAS.items():
         out.append(f"    participant {alias} as {name}")
-    first, last = ALIAS["Pessoa / front"], ALIAS["target-db"]
+    first, last = ALIAS["Pessoa / front"], ALIAS["banco de destino"]
     for title, color, msgs in STEPS:
         out.append(f"    rect {_rgba(color, 0.12)}")
         out.append(f"        Note over {first},{last}: {_mm_text(title)}")

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bancos de destino locais e fictícios (Backend 4c). Roda uma vez, quando o volume do target-db é criado.
+# Bancos de destino fictícios só dos testes (docker-compose.test.yaml). Roda uma vez, quando o volume do target-db é criado.
 # Cada banco começa com a mesma baseline fictícia dos checks. Nada aqui aponta para banco real.
 set -eu
 for db in clientea_dev clientea_prod; do

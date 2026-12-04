@@ -65,11 +65,14 @@ export function Gestao() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // A busca espera a pessoa parar de digitar e volta para a página 1.
+  // A busca espera a pessoa parar de digitar e volta para a página 1. Só quando o texto muda: sem isso, o timer
+  // da montagem voltava para a página 1 quem trocava de página nos primeiros 250 ms.
   useEffect(() => {
-    const t = setTimeout(() => { setSearch(query.trim()); setPage(1); }, 250);
+    const v = query.trim();
+    if (v === search) return;
+    const t = setTimeout(() => { setSearch(v); setPage(1); }, 250);
     return () => clearTimeout(t);
-  }, [query]);
+  }, [query, search]);
 
   const load = useCallback(() => {
     setLoading(true);
