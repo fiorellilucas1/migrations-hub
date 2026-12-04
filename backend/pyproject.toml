@@ -11,6 +11,9 @@ dependencies = [
     "httpx>=0.27,<1",
     "pyjwt[crypto]>=2.8,<3",
     "mcp>=1.10,<2",
+    # Dependência indireta (telemetria do FastAPI): a 1.46 mudou a assinatura de get_logger e toda requisição dava
+    # 500 (TypeError em fastapi/telemetry). Tirar o teto quando o FastAPI acompanhar.
+    "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]

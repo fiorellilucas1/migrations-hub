@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request, VIEWER } from "./fakeApi";
+import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, NOW, request, SCHEMA_ROUTE, VIEWER } from "./fakeApi";
 import type { CheckRun } from "../types";
 import { hold } from "./hold";
 import { renderAt } from "./render";
@@ -160,20 +160,23 @@ describe("lista de requisições", () => {
 
 describe("nova requisição", () => {
   it("envia o modo guiado e vai para o detalhe", async () => {
-    const calls = fakeApi([...base(ANA),
+    const calls = fakeApi([...base(ANA), SCHEMA_ROUTE,
       { method: "POST", path: "/requests", status: 201, body: detail({ status: "awaiting_publish" }) },
       { path: "/requests/7", body: detail({ status: "awaiting_publish" }) }]);
     renderAt("/requests/new");
     await userEvent.type(await screen.findByLabelText("Título"), "Adicionar email");
-    await userEvent.click(screen.getByRole("button", { name: "+ Adicionar coluna" }));
-    await userEvent.type(screen.getByLabelText("Tabela da operação 1"), "iam.member");
-    await userEvent.type(screen.getByLabelText("Nome da coluna"), "email");
-    await userEvent.selectOptions(screen.getByLabelText("Tipo da coluna"), "varchar");
+    const browser = await screen.findByRole("region", { name: "Schema do escopo" });
+    await userEvent.click(within(browser).getByRole("button", { name: "iam ›" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "member" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "+ Coluna" }));
+    await userEvent.type(within(browser).getByLabelText("Nome da coluna"), "email");
+    await userEvent.selectOptions(within(browser).getByLabelText("Tipo da coluna"), "varchar");
+    await userEvent.click(within(browser).getByRole("button", { name: "Adicionar à requisição" }));
     await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
     await screen.findByRole("heading", { name: /#7/ });
     const post = calls.find((c) => c.method === "POST" && c.path === "/requests")!;
     expect(post.body).toEqual({
-      title: "Adicionar email", scope: "whitelabel", mode: "guided",
+      title: "Adicionar email", scope: "whitelabel:dev", mode: "guided",
       input: { operations: [{ type: "add_column", table: "iam.member",
         column: { name: "email", data_type: "varchar(255)", nullable: true, default: null, primary_key: false } }] },
     });
@@ -202,7 +205,7 @@ describe("detalhe da requisição", () => {
     renderAt("/requests/7");
     expect(await screen.findByText(/rodado por dba-bia/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Arquivo gerado" }));
-    expect(screen.getByText("changelogs/whitelabel/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
+    expect(screen.getByText("changelogs/whitelabel-dev/r7_adicionar-email-em-member.yaml")).toBeInTheDocument();
     expect(screen.getByText(/automático/)).toBeInTheDocument();
     expect(screen.getAllByText("preparar").length).toBeGreaterThan(0);
   });
@@ -225,7 +228,7 @@ describe("detalhe da requisição", () => {
     await userEvent.type(title, "Adicionar email (corrigido)");
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "whitelabel" });
+    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "whitelabel:dev" });
   });
 
   it("DBA vê decisão e rodar checks; motivo é obrigatório", async () => {
@@ -261,7 +264,7 @@ describe("fila do DBA", () => {
 
   it("lista à esquerda e o resumo da escolhida à direita, com SQL, checks e o caminho para decidir", async () => {
     const mig = { ...detail().migrations[0], warnings: [warning] };
-    const other = { request: request({ id: 8, title: "Índice em fin.feng_antifraud", scope: "client:feng" }),
+    const other = { request: request({ id: 8, title: "Índice em fin.feng_antifraud", scope: "feng:dev" }),
       migration: { ...detail().migrations[0], id: 6, warnings: [], generated_sql: "CREATE INDEX ix ON fin.feng_antifraud (id);" } };
     fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: mig }, other] } },
       { path: "/requests/7", body: detail({ migrations: [mig] }) },
@@ -358,7 +361,7 @@ describe("linha do tempo e passos e log", () => {
       { name: "aplicar", status: lintStatus === "failed" ? "passed" : "passed", seconds: 1, detail: null }],
     generated_sql: "ALTER TABLE iam.member ADD x int;", ...extra,
   }) as never;
-  const LOG = "### baseline: client-teste.dump\n### preparar: update --label-filter=whitelabel (exit 0, 1.0s)\nUPDATE SUMMARY\n"
+  const LOG = "### baseline: teste-dev.dump\n### preparar: update --label-filter=whitelabel (exit 0, 1.0s)\nUPDATE SUMMARY\n"
     + "### lint: squawk --reporter json + regra irreversible (1 achado(s), 0.02s)\n[warning] renaming-column: renomear quebra o app\n";
   const w = { rule: "renaming-column", level: "warning" as const, message: "renomear quebra o app", statement: "ALTER TABLE x" };
 
@@ -369,7 +372,7 @@ describe("linha do tempo e passos e log", () => {
       decisions: [{ id: 1, migration_id: 4, decision: "rejected" as const, origin: "automatic" as const, user: null, check_run_id: 2,
         reason: "Checks reprovaram. lint: NOT NULL sem default\nlinha 2 do motivo", created_at: "2026-11-28T10:02:00Z" }] };
     const cur = { ...base, created_at: "2026-11-28T11:00:00Z",
-      check_runs: [checkRun({ id: 3, created_at: "2026-11-28T11:01:00Z", log: LOG, result: steps("passed", { lint: [w], warnings: [w], baseline: "client-teste.dump" }) })],
+      check_runs: [checkRun({ id: 3, created_at: "2026-11-28T11:01:00Z", log: LOG, result: steps("passed", { lint: [w], warnings: [w], baseline: "teste-dev.dump" }) })],
       decisions: [{ id: 2, migration_id: 5, decision: "approved" as const, origin: "dba" as const, user: { id: 2, github_login: "dba-bia" },
         check_run_id: null, reason: "ok", created_at: "2026-11-28T11:05:00Z" }] };
     return detail({ created_at: "2026-11-28T09:59:00Z", status: "approved", migrations: [cur, old] });
@@ -389,7 +392,7 @@ describe("linha do tempo e passos e log", () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: twoCommits() }]);
     renderAt("/requests/7");
     const box = await screen.findByRole("region", { name: "Passos e log" });
-    expect(within(box).getByText(/client-teste\.dump/)).toBeInTheDocument();
+    expect(within(box).getByText(/teste-dev\.dump/)).toBeInTheDocument();
     const [prep, lint] = box.querySelectorAll("details");
     expect(prep).not.toHaveAttribute("open");
     expect(lint).toHaveAttribute("open");
@@ -408,6 +411,52 @@ describe("linha do tempo e passos e log", () => {
     expect(lint).toHaveAttribute("open");
     expect(lint.querySelector(".cell-mark")).toHaveTextContent("✗");
     expect(within(lint as HTMLElement).getByText("NOT NULL sem default")).toBeInTheDocument();
+  });
+
+  it("um banco: a saída de cada passo aparece mesmo com o log por banco", async () => {
+    const log = "## banco local:dev (baseline baselines/local-dev.sql@f3775f8)\n### baseline: baselines/local-dev.sql@f3775f8\n"
+      + "### preparar: update --label-filter=whitelabel-dev or local-dev (exit 0, 1.1s)\nUPDATE SUMMARY local\n";
+    const one = detail(); const m = one.migrations[0];
+    m.check_runs = [checkRun({ log, result: { steps: [{ name: "preparar", status: "passed", seconds: 1.1, detail: null, scope: "local:dev" }],
+      databases: [{ scope: "local:dev", status: "succeeded", baseline: "baselines/local-dev.sql@f3775f8" }],
+      baseline: "baselines/local-dev.sql@f3775f8" } as never })];
+    fakeApi([...base(ANA), { path: "/requests/7", body: one }]);
+    renderAt("/requests/7");
+    const box = await screen.findByRole("region", { name: "Passos e log" });
+    expect(within(box).getByText("UPDATE SUMMARY local")).toBeInTheDocument();
+    expect(within(box).queryByText("Sem saída registrada.")).not.toBeInTheDocument();
+    expect(within(box).queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
+  it("rodada em vários bancos: um card com o resumo; expandir mostra um check por banco", async () => {
+    const st = (name: string, status: string) => ({ name, status, seconds: 1, detail: status === "failed" ? `falhou em ${name}` : null });
+    const run = (id: number, scope: string, status: string, steps: object[]) =>
+      checkRun({ id, batch: 20, scope, status: status as never, finished_at: status === "running" ? null : NOW,
+        log: `### aplicar: update (exit 0, 1s)\nsaida de ${scope}\n`, result: { steps } as never });
+    const multi = detail({ scope: "whitelabel:dev", status: "checking" }); const m = multi.migrations[0];
+    m.check_runs = [run(23, "c:dev", "queued", []), run(22, "b:dev", "failed", [st("preparar", "passed"), st("aplicar", "failed")]),
+      run(21, "a:dev", "succeeded", [st("preparar", "passed"), st("aplicar", "passed")])];
+    fakeApi([...base(ANA), { path: "/requests/7", body: multi }]);
+    renderAt("/requests/7");
+    const tl = await screen.findByRole("region", { name: "Linha do tempo" });
+    const card = within(tl).getByRole("button", { name: "Checks #21–23" });
+    expect(card).toHaveTextContent("3 bancos");
+    expect(card).toHaveTextContent("1/3 passaram");
+    expect(card.querySelectorAll(".seg")).toHaveLength(4);
+    // abre no banco que reprovou
+    const box = screen.getByRole("region", { name: "Passos e log" });
+    expect(within(box).getByText(/check #22/)).toBeInTheDocument();
+    expect(within(box).getByText("b:dev")).toBeInTheDocument();
+    expect(within(box).getByText("falhou em aplicar")).toBeInTheDocument();
+
+    expect(within(tl).queryByRole("button", { name: "Check #21" })).not.toBeInTheDocument();
+    await userEvent.click(within(tl).getByRole("button", { name: "expandir checks" }));
+    expect(within(tl).getByRole("button", { name: "Check #23" })).toHaveTextContent("c:dev");
+    await userEvent.click(within(tl).getByRole("button", { name: "Check #21" }));
+    expect(within(box).getByText(/check #21/)).toBeInTheDocument();
+    expect(within(box).getByText("saida de a:dev")).toBeInTheDocument();
+    await userEvent.click(within(tl).getByRole("button", { name: "Check #23" }));
+    expect(within(box).getByText("Na fila: o runner ainda não pegou este check.")).toBeInTheDocument();
   });
 
   it("a barrinha do check tem uma cor por passo", async () => {

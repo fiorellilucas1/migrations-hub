@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../../api";
 import { CodeEditor } from "../CodeEditor";
 import type { GuidedOp, RequestCreate, RequestPreview, ScopeItem, ScopeSchema, SqlInput } from "../../types";
-import { CATEGORIES, cleanOp, newOp, OPS, opDef, type OpType } from "./catalog";
+import { cleanOp, opDef } from "./catalog";
 import { OpEditor } from "./OpEditor";
 import { SchemaBrowser } from "./SchemaBrowser";
 import { effective } from "./schema";
 
 export type FormValue = { title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput };
-export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided", input: { operations: [] } };
+export const EMPTY: FormValue = { title: "", scope: "whitelabel:dev", mode: "guided", input: { operations: [] } };
 
 const PREVIEW_DELAY_MS = 400;
-const SCOPE_RE = /^(whitelabel|client:[a-z0-9_-]+)$/;
+// Um banco (<cliente>:<ambiente>) ou whitelabel:<ambiente> (todos os bancos do ambiente)
+const SCOPE_RE = /^[a-z0-9_-]+:(dev|stg|prod)$/;
+const SCHEMA_RETRY_MS = 3000;
 
 function toBody(v: FormValue): RequestCreate {
   const input = v.mode === "sql" ? v.input as SqlInput : { operations: (v.input as { operations: GuidedOp[] }).operations.map(cleanOp) };
@@ -31,7 +33,6 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
 }) {
   const [v, setV] = useState<FormValue>(initial);
   const [active, setActive] = useState<number | null>(null);
-  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<RequestPreview | null>(null);
@@ -59,23 +60,25 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   // Escopos para o select (sem a lista, o escopo vira campo de texto) e o schema do escopo para navegar.
   useEffect(() => { api.listScopes().then((r) => setScopes(r.items)).catch(() => setScopes(null)); }, []);
   const guidedMode = v.mode === "guided";
+  // Schema ainda não lido (ou erro): tenta de novo sozinho até abrir.
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!guidedMode || !SCOPE_RE.test(v.scope)) return;
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     api.scopeSchema(v.scope)
       .then((data) => alive && setSchema({ scope: v.scope, data, error: null }))
-      .catch((e) => alive && setSchema({ scope: v.scope, data: null, error: (e as Error).message }));
-    return () => { alive = false; };
-  }, [v.scope, guidedMode]);
+      .catch((e) => {
+        if (!alive) return;
+        setSchema({ scope: v.scope, data: null, error: (e as Error).message });
+        timer = setTimeout(() => setRetry((n) => n + 1), SCHEMA_RETRY_MS);
+      });
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [v.scope, guidedMode, retry]);
   const ready = guided && schema?.scope === v.scope && schema.data ? schema.data : null;
   // A operação em edição fica fora do schema mostrado: o editor parte do estado de antes dela.
   const eff = useMemo(() => (ready && guided ? effective(ready, guided.filter((_, i) => i !== active)) : null), [ready, guided, active]);
 
-  function add(type: OpType) {
-    if (!guided) return;
-    setOps([...guided, newOp(type)]);
-    setActive(guided.length);
-  }
   function move(i: number, d: -1 | 1) {
     if (!guided) return;
     const j = i + d;
@@ -104,8 +107,6 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     finally { setBusy(false); }
   }
 
-  const q = search.trim().toLowerCase();
-  const matches = q ? OPS.filter((o) => o.label.toLowerCase().includes(q) || o.category.toLowerCase().includes(q) || o.type.includes(q)) : [];
 
   const opList = guided && (
     <>
@@ -141,30 +142,6 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
 
   return (
     <form className={`builder ${sql ? "sql" : ""} ${eff ? "schema" : ""}`} onSubmit={submit}>
-      {guided && !eff && (
-        <aside className="panel palette" aria-label="Operações disponíveis">
-          <label className="eyebrow">Adicionar operação
-            <input aria-label="Buscar operação" value={search} placeholder="Buscar: índice, renomear…" onChange={(e) => setSearch(e.target.value)} />
-          </label>
-          {q ? (
-            <div className="palette-items">
-              {matches.map((o) => <button type="button" key={o.type} onClick={() => { add(o.type); setSearch(""); }}>+ {o.label}</button>)}
-              {!matches.length && <p className="muted small">Nada encontrado. Operações sem rollback automático (drops, mudar tipo, views) ficam no modo SQL.</p>}
-            </div>
-          ) : CATEGORIES.map((c) => {
-            const items = OPS.filter((o) => o.category === c);
-            return (
-              <details key={c} open={c === "Colunas"}>
-                <summary><span className="cat">{c.toUpperCase()}</span> <span className="muted">· {items.length}</span></summary>
-                <div className="palette-items">
-                  {items.map((o) => <button type="button" key={o.type} onClick={() => add(o.type)}>+ {o.label}</button>)}
-                </div>
-              </details>
-            );
-          })}
-        </aside>
-      )}
-
       <section className="stack" style={{ gap: 10 }} aria-label="Conteúdo da requisição">
         {modeSwitch}
         {guided && eff && (
@@ -174,14 +151,19 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
             onCancelEdit={() => setActive(null)} />
         )}
         {guided && !eff && (
-          <>
-            {schema?.scope === v.scope && schema.error && (
-              <div className="alert warn small" role="status">{schema.error} Enquanto isso, monte as operações pela lista à esquerda.</div>
-            )}
-            <div className="row"><h2 style={{ margin: 0 }}>Operações</h2><span className="muted small">aplicadas nesta ordem, num changeset só</span></div>
-            {opList}
-            {!guided.length && <div className="drop-hint">Escolha uma operação na lista à esquerda.</div>}
-          </>
+          <section className="panel schema-wait" role="status" aria-label="Lendo o schema">
+            <span className="spinner" aria-hidden="true" />
+            {!SCOPE_RE.test(v.scope) ? <span>Escolha o escopo para ver o schema.</span>
+              : schema?.scope === v.scope && schema.error && !schema.error.includes("ainda não foi lido") ? (
+                <span>Não deu para carregar o schema de <code>{v.scope}</code>: {schema.error} Tentando de novo…</span>
+              ) : schema?.scope === v.scope && schema.error ? (
+                <span>
+                  O schema de <code>{v.scope}</code> ainda está sendo lido. O hub lê o schema de cada banco quando entra
+                  uma v0 ou uma versão nova; leva alguns segundos (mais num banco grande). A tela abre sozinha quando ficar
+                  pronto. Enquanto isso, dá para usar o modo SQL.
+                </span>
+              ) : <span>Carregando o schema de <code>{v.scope}</code>…</span>}
+          </section>
         )}
 
         {sql && <SqlEditors sql={sql} onChange={(input) => setV({ ...v, input })} />}
@@ -193,10 +175,11 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           {scopes ? (
             <label>Escopo<select id="scope" className="mono" value={v.scope} onChange={(e) => setV({ ...v, scope: e.target.value })}>
               {!scopes.some((s) => s.scope === v.scope) && <option value={v.scope}>{v.scope}</option>}
-              {scopes.map((s) => <option key={s.scope} value={s.scope}>{s.scope}</option>)}
+              {scopes.map((s) => <option key={s.scope} value={s.scope}>
+                {s.scope}{s.scope.startsWith("whitelabel:") ? " (todos os bancos)" : ""}</option>)}
             </select></label>
           ) : (
-            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="whitelabel ou client:nome"
+            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="cliente:dev ou whitelabel:dev"
               onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
           )}
           {eff && ready && <span className="muted small">Schema da <code>main</code> v{ready.main_version} · {ready.baseline}</span>}

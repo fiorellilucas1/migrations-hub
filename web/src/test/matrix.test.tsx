@@ -1,16 +1,16 @@
-import { screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ANA, DEV_USERS, fakeApi, TARGETS } from "./fakeApi";
 import { renderAt } from "./render";
 import type { MatrixState, VersionMatrix } from "../types";
 
 const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }];
-const v = (n: number, scope = "whitelabel") => ({ version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope });
+const v = (n: number, scope = "whitelabel:dev") => ({ version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope });
 const cells = (states: Record<number, MatrixState>) =>
   Object.entries(states).sort(([a], [b]) => Number(b) - Number(a)).map(([n, state]) => ({ version_number: Number(n), state }));
 
 const MATRIX: VersionMatrix = {
-  versions: [v(4), v(3, "client:outro"), v(2), v(1)],
+  versions: [v(4), v(3, "outro:dev"), v(2), v(1)],
   targets: [
     { ...TARGETS[0], current_version: 2, pending_count: 1, cells: cells({ 4: "failed", 3: "not_applicable", 2: "applied", 1: "applied" }) },
     { ...TARGETS[1], current_version: 1, pending_count: 2, cells: cells({ 4: "pending", 3: "not_applicable", 2: "running", 1: "applied" }) },
@@ -28,11 +28,11 @@ describe("matriz de versões", () => {
     expect(screen.getByRole("link", { name: "#14 Versão 4" })).toHaveAttribute("href", "/requests/14");
   });
 
-  it("compara cada banco com o dev do mesmo cliente", async () => {
+  it("não compara ambientes: cada um tem as versões dele", async () => {
     fakeApi([...base, { path: "/version-matrix", body: MATRIX }]);
     renderAt("/matrix");
-    const box = (await screen.findByText("Comparação com o dev")).closest("section")!;
-    expect(within(box).getByText("clientea/prod está 1 versão atrás de clientea/dev")).toBeInTheDocument();
+    await screen.findByRole("link", { name: "#14 Versão 4" });
+    expect(screen.queryByText("Comparação com o dev")).not.toBeInTheDocument();
   });
 
   it("sem versões avisa", async () => {

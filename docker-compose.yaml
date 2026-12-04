@@ -81,6 +81,8 @@ services:
       # O merge (POST /requests/{id}/merge) escreve na main do repositório de changelogs.
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
+      # Cifra das senhas dos bancos de destino cadastrados na Gestão (só a API e o deployer têm). Ver .env.example.
+      HUB_SECRETS_KEY: ${HUB_SECRETS_KEY:-}
     ports:
       - "127.0.0.1:${HUB_API_PORT:-8000}:8000"
     volumes:
@@ -144,12 +146,11 @@ services:
       - ${HUB_BASELINES_DIR:-./db/seed/baselines}:/baselines:ro
     networks: [default, checks]
 
-  # Aplica as versões nos bancos de destino (fila em hub.deployments).
-  # Mesma imagem do runner (Liquibase). Não há banco de destino no compose: cada pessoa cadastra os seus
-  # (scripts/add-target.sh) e põe a conexão no targets.env, fora do Git (ver targets.env.example). A conexão de cada
-  # banco vem de HUB_TARGET_<REF>_*, onde <REF> é o connection_ref sem "secret/" (secret/teste-dev ->
-  # HUB_TARGET_TESTE_DEV_*); banco na máquina ou em outro compose é alcançado por host.docker.internal. A senha nunca
-  # vai para o banco do hub nem para o log. O deployer só conecta nos host:porta de HUB_TARGET_ALLOWED.
+  # Aplica as versões nos bancos de destino (fila em hub.deployments) e tira o schema dos bancos cadastrados (a v0,
+  # que o worker registra no repositório de changelogs).
+  # Mesma imagem do runner (Liquibase). Os bancos são cadastrados na tela de Gestão (aba Bancos), com a senha cifrada
+  # no banco do hub (HUB_SECRETS_KEY); banco na máquina ou em outro compose é alcançado por host.docker.internal. A
+  # senha nunca vai para o log. O deployer só conecta nos host:porta de HUB_TARGET_ALLOWED.
   hub-deployer:
     build:
       context: backend
@@ -158,9 +159,6 @@ services:
     depends_on:
       hub-migrate:
         condition: service_completed_successfully
-    env_file:
-      - path: targets.env
-        required: false
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
@@ -169,6 +167,9 @@ services:
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
       HUB_DEPLOY_TIMEOUT: ${HUB_DEPLOY_TIMEOUT:-300}
       HUB_DEPLOY_LOCK_TIMEOUT: ${HUB_DEPLOY_LOCK_TIMEOUT:-10s}
+      HUB_SECRETS_KEY: ${HUB_SECRETS_KEY:-}
+      # Os host:porta em que o deployer pode conectar, separados por vírgula. Sem nada, nenhum.
+      HUB_TARGET_ALLOWED: ${HUB_TARGET_ALLOWED:-}
     volumes:
       - hub-git:/var/lib/hub-git:ro
 

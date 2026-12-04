@@ -32,7 +32,7 @@ from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
 from ..schema_state import KNOWN_SCOPES
-from ..generation import scope_label
+from ..generation import is_shared, scope_label, scope_parts, target_labels
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
 from . import schema
@@ -126,13 +126,12 @@ def _local_source(path: Path | None, name: str) -> BaselineSource:
 
 
 def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> BaselineSource:
-    """A baseline do escopo, nesta ordem:
+    """A baseline do banco (escopo `<cliente>:<ambiente>`), nesta ordem:
 
-    1. a registrada no repositório de changelogs (hub.baselines): a do escopo ou, se não tem, a da `whitelabel`;
-    2. transição, enquanto nada foi registrado: a pasta HUB_BASELINES_DIR (`client-<nome>.dump|.sql`, depois
-       `whitelabel.dump|.sql`);
+    1. a registrada no repositório de changelogs (hub.baselines), tirada do banco no cadastro;
+    2. transição, enquanto nada foi registrado: `<cliente>-<ambiente>.dump|.sql` na pasta HUB_BASELINES_DIR;
     3. a baseline única de HUB_BASELINE_FILE.
-    Uma migration `whitelabel` é checada só contra a `whitelabel` (checar contra a de cada cliente fica para depois).
+    O escopo compartilhado (`whitelabel:<ambiente>`) não tem baseline: o check dele usa a de cada banco.
     """
     if hub is not None:
         row = baselines_mod.current(hub, scope)
@@ -141,11 +140,9 @@ def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> Ba
                                   commit=row["commit_sha"], file_path=row["file_path"])
     d = cfg.baselines_dir
     if d is not None and d.is_dir():
-        names = ([scope_label(scope)] if scope != "whitelabel" else []) + ["whitelabel"]
-        for name in names:
-            for ext in (".dump", ".sql"):
-                if (d / f"{name}{ext}").is_file():
-                    return _local_source(d / f"{name}{ext}", f"{name}{ext}")
+        for ext in (".dump", ".sql"):
+            if (d / f"{scope_label(scope)}{ext}").is_file():
+                return _local_source(d / f"{scope_label(scope)}{ext}", f"{scope_label(scope)}{ext}")
     return _local_source(cfg.baseline_path, DEFAULT_BASELINE)
 
 
@@ -245,7 +242,8 @@ def cleanup_leftovers(cfg: RunnerConfig) -> None:
 # --- changelog montado na hora ---------------------------------------------
 
 def _labels(scope: str) -> str:
-    return "whitelabel" if scope == "whitelabel" else f"whitelabel or {scope_label(scope)}"
+    """Filtro de label de um banco (escopo `<cliente>:<ambiente>`): o dele e o compartilhado do ambiente."""
+    return target_labels(*scope_parts(scope))
 
 
 def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path,
@@ -277,11 +275,23 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
 # --- execução --------------------------------------------------------------
 
 def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
+    """O check da migration num banco (`job["db_scope"]`), contra a baseline dele. Numa migration de
+    `whitelabel:<ambiente>`, cada banco do ambiente tem o próprio check (app.checks.enqueue)."""
+    scope = job.get("db_scope") or (None if is_shared(job["scope"]) else job["scope"])
+    if scope is None:
+        out = Outcome(error=f"InfraError: nenhum banco ativo no ambiente de {job['scope']}; cadastre um banco antes")
+        out.step("preparar", FAILED, 0.0, out.error)
+        return out
+    return _execute_one(cfg, hub, provider, job, scope, f"run_{job['check_run_id']}")
+
+
+def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict, scope: str,
+                 database: str) -> Outcome:
+    """O check num banco: copia o modelo dele (baseline + main até a vN), aplica, desfaz e reaplica."""
     out = Outcome()
     lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
                    timeout=cfg.step_timeout)
-    database = f"run_{job['check_run_id']}"
-    labels = _labels(job["scope"])
+    labels = _labels(scope)
     snap = dict(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
                 database=database, timeout=cfg.step_timeout)
 
@@ -298,9 +308,9 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
             # Preparar: falha aqui é problema do hub, não da migration
             t0 = time.monotonic()
             try:
-                src = choose_baseline(cfg, hub, job["scope"])
+                src = choose_baseline(cfg, hub, scope)
                 out.baseline = src.name
-                template, version = main_template(cfg, hub, provider, job["scope"], src)
+                template, version = main_template(cfg, hub, provider, scope, src)
                 out.log.append(f"### baseline: {out.baseline}\n### modelo: {template} (baseline + main até v{version})")
                 master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
                 with cfg.admin_conn() as admin:
@@ -479,7 +489,8 @@ def stale_scopes(hub: Connection) -> tuple[list[str], int]:
     rows = hub.execute(
         f"""SELECT s.scope FROM ({KNOWN_SCOPES}) s
             LEFT JOIN scope_schema ss ON ss.scope = s.scope
-            WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
+            WHERE ss.scope IS NULL OR ss.main_version <> %s
+            ORDER BY s.scope LIKE 'whitelabel:%%', s.scope""", (current,)).fetchall()
     return [r["scope"] for r in rows], current
 
 
@@ -496,6 +507,8 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
     if not scopes:
         return False
     scope = scopes[0]
+    if is_shared(scope):
+        return _refresh_shared(hub, scope)
     try:
         src = choose_baseline(cfg, hub, scope)
         template, version = main_template(cfg, hub, provider, scope, src)
@@ -515,6 +528,41 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
     return True
 
 
+def shared_schema(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, list]]:
+    """O que todos os bancos têm em comum (colunas, índices, FKs e sequences com o mesmo nome): o schema do escopo
+    compartilhado. Uma migration `whitelabel:<ambiente>` roda em todos, então o modo guiado mostra só isso."""
+    first, rest = rows[0], rows[1:]
+    columns = {k: v for k, v in first["columns"].items() if all(k in r["columns"] for r in rest)}
+
+    def common(kind: str) -> list:
+        key = (lambda o: o) if kind == "sequences" else (lambda o: (o["schema"], o["table"], o["name"]))
+        others = [{key(o) for o in r["objects"].get(kind, [])} for r in rest]
+        return [o for o in first["objects"].get(kind, []) if all(key(o) in other for other in others)]
+    return columns, {k: common(k) for k in ("indexes", "foreign_keys", "sequences")}
+
+
+def _refresh_shared(hub: Connection, scope: str) -> bool:
+    """Schema do compartilhado = o comum aos bancos do ambiente; espera todos estarem lidos na versão atual."""
+    env = scope_parts(scope)[1]
+    current = main_version(hub)
+    rows = hub.execute(
+        """SELECT s.scope, s.main_version, s.columns, s.objects FROM target_databases t
+           LEFT JOIN scope_schema s ON s.scope = t.client || ':' || t.environment
+           WHERE t.is_active AND t.environment = %s ORDER BY t.client""", (env,)).fetchall()
+    if not rows or any(r["main_version"] != current for r in rows):
+        return False                      # algum banco ainda não foi lido: o compartilhado espera
+    columns, objects = shared_schema(rows)
+    hub.execute(
+        """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
+           VALUES (%s, %s, %s, %s, %s, now())
+           ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version,
+             baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, objects = EXCLUDED.objects, taken_at = now()""",
+        (scope, current, f"comum a {len(rows)} banco(s): {', '.join(r['scope'] for r in rows)}", Jsonb(columns),
+         Jsonb(objects)))
+    log.info("estado do escopo %s: o comum a %s banco(s), %s colunas", scope, len(rows), len(columns))
+    return True
+
+
 def _last_error(output: str) -> str:
     lines = [l for l in output.splitlines() if "ERROR" in l or "Error" in l or "ERRO" in l]
     return (lines[-1] if lines else output[-500:]).strip()[:1000]
@@ -523,8 +571,8 @@ def _last_error(output: str) -> str:
 # --- fila e registro -------------------------------------------------------
 
 PICK = """
-    SELECT cr.id AS check_run_id, m.id AS migration_id, m.request_id, m.commit_sha, m.file_path,
-           m.changeset_id, m.scope
+    SELECT cr.id AS check_run_id, cr.scope AS db_scope, cr.batch, m.id AS migration_id, m.request_id, m.commit_sha,
+           m.file_path, m.changeset_id, m.scope
     FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
     WHERE cr.status = 'queued' {only}
     ORDER BY cr.created_at, cr.id
@@ -533,8 +581,12 @@ PICK = """
 """
 
 
-def _reason(outcome: Outcome) -> str:
-    parts = [f"{s['name']}: {s['detail'] or 'falhou'}" for s in outcome.failed_steps()]
+def _reason(runs: list[dict]) -> str:
+    """O motivo da reprovação: os passos que falharam em cada banco da rodada (com o banco, se for mais de um)."""
+    many = len(runs) > 1
+    parts = [f"{(r['scope'] or '?') + ' · ' if many else ''}{s['name']}: {s['detail'] or 'falhou'}"
+             for r in runs if r["status"] == "failed" for s in (r["result"] or {}).get("steps", [])
+             if s["status"] == FAILED]
     return "Checks reprovaram. " + " | ".join(parts)
 
 
@@ -563,22 +615,31 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
     status = outcome.status()
 
     with hub.transaction():
+        # Trava a migration: dois runners terminando checks da mesma rodada decidem um depois do outro.
+        hub.execute("SELECT 1 FROM migrations WHERE id = %s FOR UPDATE", (job["migration_id"],))
         hub.execute(
             """UPDATE check_runs SET status = %s, result = %s, log = %s, finished_at = now() WHERE id = %s""",
             (status, Jsonb(outcome.result()), "\n\n".join(outcome.log)[-LOG_LIMIT:], job["check_run_id"]))
         latest = hub.execute("SELECT max(id) AS id FROM migrations WHERE request_id = %s",
                              (job["request_id"],)).fetchone()["id"] == job["migration_id"]
-        if latest and status == "failed":
+        runs = hub.execute("SELECT id, scope, status, result FROM check_runs WHERE migration_id = %s AND batch = %s "
+                           "ORDER BY id", (job["migration_id"], job["batch"])).fetchall()
+        newest = hub.execute("SELECT max(batch) AS b FROM check_runs WHERE migration_id = %s",
+                             (job["migration_id"],)).fetchone()["b"] == job["batch"]
+        done = all(r["status"] not in ("queued", "running") for r in runs)
+        batch = ("failed" if any(r["status"] == "failed" for r in runs)
+                 else "error" if any(r["status"] == "error" for r in runs) else "succeeded")
+        if latest and newest and done and batch == "failed":
             hub.execute(
                 """INSERT INTO decisions (migration_id, decision, origin, check_run_id, reason)
                    VALUES (%s, 'rejected', 'automatic', %s, %s)""",
-                (job["migration_id"], job["check_run_id"], _reason(outcome)[:4000]))
+                (job["migration_id"], job["check_run_id"], _reason(runs)[:4000]))
             hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() "
                         "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
-        elif latest and status == "succeeded":
+        elif latest and newest and done and batch == "succeeded":
             hub.execute("UPDATE requests SET status = 'awaiting_dba', updated_at = now() "
                         "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
-        elif latest and status == "error":
+        elif latest and newest and done and batch == "error":
             # Problema do hub: sem decisão. Volta a esperar um check (o DBA usa o "testar agora").
             hub.execute("UPDATE requests SET status = 'awaiting_checks', updated_at = now() "
                         "WHERE id = %s AND status = 'checking'", (job["request_id"],))

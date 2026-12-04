@@ -4,6 +4,9 @@ type S = components["schemas"];
 
 export type User = S["User"];
 export type UserAdmin = S["UserAdmin"];
+export type TargetAdmin = S["TargetAdmin"];
+export type TargetCreate = S["TargetCreate"];
+export type TargetUpdate = S["TargetUpdate"];
 export type UserChange = S["UserChange"];
 export type AuthConfig = paths["/auth/config"]["get"]["responses"]["200"]["content"]["application/json"];
 export type UserSummary = S["UserSummary"];
@@ -46,7 +49,8 @@ export type GitCommit = GitBranch["commits"][number];
 export type DevUser = { github_id: number; github_login: string; name?: string | null; role: S["Role"]; can_approve: boolean };
 
 /** `CheckRun.result` vem como objeto livre no contrato; este é o formato que o runner grava. */
-export type CheckStep = { name: string; status: "passed" | "failed" | "skipped"; seconds: number; detail: string | null };
+export type CheckStep = { name: string; status: "passed" | "failed" | "skipped"; seconds: number; detail: string | null;
+  scope?: string };
 export type CheckResult = {
   steps?: CheckStep[];
   generated_sql?: string | null;

@@ -19,3 +19,24 @@ export function stepTone(step: CheckStep, run: CheckRun): StepTone {
 }
 
 export const TONE_MARK: Record<StepTone, string> = { ok: "✓", warn: "!", bad: "✗", na: "–" };
+
+/** Os checks agrupados por rodada (um check por banco), da rodada mais recente para a mais antiga. */
+export function batchesOf(runs: CheckRun[]): CheckRun[][] {
+  const by = new Map<number, CheckRun[]>();
+  for (const r of runs) by.set(r.batch, [...(by.get(r.batch) ?? []), r]);
+  return [...by.values()].map((b) => b.sort((x, y) => x.id - y.id)).sort((a, b) => b[0].batch - a[0].batch);
+}
+
+/** O estado da rodada, como no hub: rodando enquanto algum banco roda; reprovada se algum reprovou. */
+export function batchStatus(batch: CheckRun[]): CheckRun["status"] {
+  const st = batch.map((r) => r.status);
+  if (st.every((x) => x === "queued")) return "queued";
+  if (st.some((x) => x === "queued" || x === "running")) return "running";
+  if (st.includes("failed")) return "failed";
+  if (st.includes("error")) return "error";
+  return "succeeded";
+}
+
+/** O check a mostrar de uma rodada: o que reprovou, senão o que está rodando, senão o primeiro. */
+export const pickRun = (batch: CheckRun[]) =>
+  batch.find((r) => r.status === "failed" || r.status === "error") ?? batch.find((r) => r.status === "running") ?? batch[0];

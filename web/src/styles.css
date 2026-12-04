@@ -684,3 +684,24 @@ select.role.changed { border-color: var(--warn-mark); }
 .integrar table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .integrar th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 8px; }
 .integrar td { padding: 7px 8px; border-top: 1px solid var(--line-soft); }
+
+/* Abas de página (Gestão) */
+.page-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-soft); margin: 0 0 12px; }
+.page-tabs button { font: inherit; background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; display: inline-flex; gap: 6px; align-items: center; }
+.page-tabs button[aria-selected="true"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--brand-2); }
+
+/* Gestão > Bancos */
+.bancos-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
+.bancos-form .wide { grid-column: span 2; }
+.bancos-table td { vertical-align: top; }
+.bancos-erro { max-width: 420px; white-space: pre-wrap; }
+
+/* Modo guiado esperando o schema do escopo ser lido */
+.schema-wait { display: flex; gap: 12px; align-items: center; min-height: 120px; }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.check-batch { display: flex; flex-direction: column; gap: 4px; }
+.check-batch .batch-toggle { align-self: flex-start; padding: 0 2px; }
+.check-batch .batch-runs { padding-left: 12px; border-left: 2px solid var(--line-soft); }
+.check-card.nested { padding: 6px 10px; }

@@ -1,7 +1,7 @@
 # Só para os testes (scripts/test.sh usa -f docker-compose.yaml -f docker-compose.test.yaml): um Postgres de destino
 # fictício, com clientea_dev e clientea_prod criados a partir da baseline fictícia (db/targets/init.sh), na rede
 # interna "targets", que só o deployer enxerga. O uso normal do hub não sobe isto: os bancos de destino são
-# cadastrados por quem desenvolve (scripts/add-target.sh + targets.env).
+# cadastrados na tela de Gestão (aba Bancos).
 services:
   target-db:
     image: ${HUB_CHECK_PG_IMAGE:-postgres:16}
@@ -24,7 +24,7 @@ services:
       target-db:
         condition: service_healthy
     environment:
-      # environment vence o targets.env: os testes nunca conectam num banco cadastrado por alguém.
+      # Nos testes, a conexão vem destas variáveis (connection_ref secret/clientea-dev e -prod), não do cadastro.
       HUB_TARGET_ALLOWED: target-db:5432
       HUB_TARGET_CLIENTEA_DEV_HOST: target-db
       HUB_TARGET_CLIENTEA_DEV_DATABASE: clientea_dev

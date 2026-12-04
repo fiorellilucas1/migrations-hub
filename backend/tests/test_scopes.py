@@ -35,17 +35,17 @@ def test_arvore_do_schema_ordena_e_agrupa():
 
 def test_schema_do_escopo(client):
     sql(client, """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects)
-                   VALUES ('client:arvore', 4, 'client-arvore.dump', %s, %s)
+                   VALUES ('arvore:dev', 4, 'arvore-dev.dump', %s, %s)
                    ON CONFLICT (scope) DO UPDATE SET columns = EXCLUDED.columns, objects = EXCLUDED.objects""",
         (Jsonb(COLUMNS), Jsonb(OBJECTS)))
     cli = login(client)
-    r = cli.get(f"{API}/scopes/client:arvore/schema")
+    r = cli.get(f"{API}/scopes/arvore:dev/schema")
     assert r.status_code == 200
     out = r.json()
-    assert (out["scope"], out["main_version"], out["baseline"]) == ("client:arvore", 4, "client-arvore.dump")
+    assert (out["scope"], out["main_version"], out["baseline"]) == ("arvore:dev", 4, "arvore-dev.dump")
     assert [s["name"] for s in out["schemas"]] == ["event", "iam", "log"]
 
-    missing = cli.get(f"{API}/scopes/client:naolido/schema")
+    missing = cli.get(f"{API}/scopes/naolido:dev/schema")
     assert missing.status_code == 404 and "ainda não foi lido" in missing.json()["detail"]
     assert cli.get(f"{API}/scopes/nada/schema").status_code == 400
 
@@ -53,8 +53,12 @@ def test_schema_do_escopo(client):
 def test_lista_de_escopos(client):
     sql(client, "INSERT INTO target_databases (client, environment, connection_ref) VALUES ('listado', 'dev', 'X') "
                 "ON CONFLICT DO NOTHING")
-    sql(client, "INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES ('client:listado', 1, 'b', '{}') "
+    sql(client, "INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES ('listado:dev', 1, 'b', '{}') "
                 "ON CONFLICT DO NOTHING")
-    items = login(client).get(f"{API}/scopes").json()["items"]
-    assert items[0]["scope"] == "whitelabel"
-    assert {"scope": "client:listado", "schema_ready": True} in items
+    try:
+        items = login(client).get(f"{API}/scopes").json()["items"]
+        assert items[0]["scope"] == "whitelabel:dev"
+        assert {"scope": "listado:dev", "schema_ready": True} in items
+    finally:   # o banco listado:dev não pode sobrar: o check de whitelabel:dev rodaria nele também
+        sql(client, "DELETE FROM scope_schema WHERE scope = 'listado:dev'")
+        sql(client, "DELETE FROM target_databases WHERE client = 'listado'")

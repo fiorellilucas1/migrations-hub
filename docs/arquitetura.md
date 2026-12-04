@@ -23,7 +23,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | `hub-seed` | Aplica o seed de desenvolvimento (`db/seed/dev_seed.sql`: usuários) a cada subida, depois do `hub-migrate`, e termina. A `hub-api` só sobe depois dele. | imagem `postgres:16` |
 | `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
 
-Não há banco de destino no compose: quem desenvolve cadastra os seus (`scripts/add-target.sh`) e põe a conexão no `targets.env`. Os testes sobem um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) pelo `docker-compose.test.yaml`.
+Não há banco de destino no compose: o gestor cadastra os bancos na tela de Gestão (aba Bancos), com a senha cifrada no banco do hub (`HUB_SECRETS_KEY`). Os testes sobem um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) pelo `docker-compose.test.yaml`.
 
 O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branches) e a API (merge na `main`) escrevem; o runner e o deployer só leem.
 
@@ -155,7 +155,7 @@ Algumas operações do modo guiado precisam saber como a coluna está antes da m
 - `set_not_null` / `drop_not_null`: se a coluna já está no estado pedido, a operação não muda nada e o rollback inverteria um estado que a migration não criou.
 - `add_primary_key`: o Postgres torna NOT NULL as colunas da PK, e o rollback automático (`dropPrimaryKey`) não devolve a nulabilidade. Se alguma coluna aceitava nulo no ponto da requisição (pelos fatos, ou por uma operação anterior que a criou ou mudou), o rollback explícito ganha um `dropNotNullConstraint` dela logo depois do `dropPrimaryKey`.
 
-Com a fila de checks vazia, o runner pega cada escopo (`whitelabel` e os de requisições) sem estado em dia, monta ou reaproveita o modelo do escopo (baseline + `main` até a vN, ver [Baseline e modelo da main](#baseline-versão-0-e-modelo-da-main)), lê o `pg_catalog` dele e grava em `hub.scope_schema`, com a versão da `main`:
+Com a fila de checks vazia, o runner pega cada escopo (um por banco ativo, o compartilhado de cada ambiente, os de requisições e os com v0) sem estado em dia, monta ou reaproveita o modelo do escopo (v0 + versões até a vN, ver [Bancos cadastrados e v0 automática](#bancos-cadastrados-e-v0-automática)), lê o `pg_catalog` dele e grava em `hub.scope_schema`, com a versão da `main`:
 
 - `columns`: `{"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}}`;
 - `objects`: `{indexes, foreign_keys, sequences}`.
@@ -171,25 +171,42 @@ Na criação e na correção, a API pega desse estado só as colunas que as oper
 
 O estado é o da criação. Se outra versão mudar a coluna antes do deploy, o rollback guardado fica desatualizado; comparar com o estado atual é o card de comparação de schema.
 
-## Baseline (versão 0) e modelo da main
+## Escopo por banco
 
-A baseline é a versão 0 de cada escopo: o schema do banco de referência, num dump só de schema em SQL puro.
+Cada banco de destino é um escopo, `<cliente>:<ambiente>` (ex.: `flamengo:dev`), com a baseline (v0) e as versões dele. `whitelabel:<ambiente>` é o escopo compartilhado: vale para todos os bancos daquele ambiente. O cliente `whitelabel` é reservado.
 
-- Fica no repositório de changelogs, na `main`: `baselines/whitelabel.sql` e `baselines/client-<nome>.sql`. Registrar ou trocar é um commit `baseline: <escopo>` na `main` e uma linha em `hub.baselines` (escopo, arquivo, commit, sha256, tamanho, quem registrou). Vale a linha mais recente do escopo; o histórico fica.
-- Registro: `POST /baselines/{escopo}` (DBA) ou `scripts/set-baseline.sh <escopo> <arquivo>`, que roda `python -m app.baselines` no container da API e converte `.dump` (formato custom) para SQL puro antes. A API recusa o formato custom.
-- Escolha no runner, por escopo: a registrada do escopo; senão a registrada da `whitelabel`; senão, na transição, a pasta `HUB_BASELINES_DIR`; por fim a `HUB_BASELINE_FILE`. Uma migration `whitelabel` usa só a `whitelabel`.
-- A baseline nunca é aplicada nem marcada (`changelog-sync`) nos bancos de destino. Ela só é o ponto de partida dos bancos de teste e do estado do schema. Adotar um banco existente na versão 0 e detectar drift (DB-294 a DB-298) ficaram para depois.
-- Registrar uma baseline marca o estado do escopo como desatualizado (`scope_schema.main_version = -1`; a `whitelabel` marca todos), e o runner refaz.
+| | Escopo de um banco (`flamengo:dev`) | Compartilhado (`whitelabel:dev`) |
+| --- | --- | --- |
+| Label do Liquibase e pasta do arquivo | `flamengo-dev` | `whitelabel-dev` |
+| Check | na v0 do banco + as versões dele e do compartilhado do ambiente | um check por banco ativo do ambiente (`check_runs.scope`), todos na mesma rodada (`check_runs.batch`); a decisão sai quando a rodada termina (`check_batch_status`): reprova se algum banco reprovou |
+| Deploy num banco | o deployer aplica com o filtro `whitelabel-<amb> or <cliente>-<amb>` | idem |
+| Schema do modo guiado | o do modelo do banco | o que todos os bancos do ambiente têm em comum (colunas, índices, FKs, sequences) |
+
+As versões continuam com um número só, em ordem; cada banco recebe as que valem para ele, e a matriz mostra "não se aplica" no resto. Levar uma mudança do dev ao prod é outra requisição, no escopo do prod.
+
+## Bancos cadastrados e v0 automática
+
+O gestor cadastra cada banco na tela de Gestão (aba Bancos): cliente, ambiente, host, porta, banco, usuário e senha (`/admin/target-databases`). A senha vai cifrada para `target_databases.password_enc` (Fernet, chave `HUB_SECRETS_KEY`, fora do Git); só a API (para cifrar) e o deployer (para conectar) têm a chave, e a senha nunca sai pela API. O deployer só conecta nos `host:porta` de `HUB_TARGET_ALLOWED`.
+
+No cadastro (e no "Tirar a v0 de novo"), o deployer, com a fila de deploys vazia naquele banco:
+
+1. conecta com a conexão cadastrada e tira `pg_dump --schema-only --no-owner --no-privileges` em SQL puro;
+2. registra a baseline do escopo do banco: `baselines/<cliente>-<ambiente>.sql` na `main` do repositório de changelogs (o deployer escreve no `hub-git` para isso) e uma linha em `hub.baselines`. As linhas `\restrict`/`\unrestrict` do pg_dump (chave aleatória) saem, então o mesmo schema não cria commit novo;
+3. marca `baseline_status` `ok` ou `error`, com o motivo sem a senha.
+
+Só lê o banco. A v0 nunca é aplicada nem marcada (`changelog-sync`) no banco: é o ponto de partida dos checks e do schema do escopo. Registrar uma v0 marca o schema do escopo e o do compartilhado do ambiente como desatualizados (`scope_schema.main_version = -1`), e o runner refaz.
+
+Também dá para registrar uma v0 de arquivo: `POST /baselines/{escopo}` (DBA) ou `scripts/set-baseline.sh <escopo> <arquivo>`. Na transição, escopo sem v0 usa `<cliente>-<ambiente>.*` de `HUB_BASELINES_DIR` e, por fim, `HUB_BASELINE_FILE`.
 
 Bancos no `check-db`:
 
 | Banco | O que é | Quando muda |
 | --- | --- | --- |
-| `baseline_<sha256>` | a baseline restaurada (modelo, sem conexões) | um por conteúdo de baseline |
-| `main_<escopo>_<baseline>_v<N>` | a baseline + as versões da `main` até a N com o label do escopo (modelo) | quando entra versão nova na `main` ou a baseline muda; o antigo do escopo é apagado |
-| `run_<id>` | o banco de um check, copiado do modelo do escopo | apagado no fim do check |
+| `baseline_<sha256>` | a v0 restaurada (modelo, sem conexões) | um por conteúdo de v0 |
+| `main_<escopo>_<v0>_v<N>` | a v0 + as versões até a N que valem para o banco (modelo) | quando entra versão nova ou a v0 muda; o antigo do escopo é apagado |
+| `run_<id>` (`run_<id>_<n>` no compartilhado) | o banco de um check, copiado do modelo do banco | apagado no fim do check |
 
-O check copia o modelo e roda `update` da `main` mesmo assim: se entrou uma versão depois que o modelo foi montado, ela é aplicada ali, e o modelo novo é montado na próxima vez. Depois aplica só o changeset da requisição. O estado do schema (`hub.scope_schema`) é lido do mesmo modelo.
+O check copia o modelo e roda `update` das versões mesmo assim: se entrou uma versão depois que o modelo foi montado, ela é aplicada ali, e o modelo novo é montado na próxima vez. Depois aplica só o changeset da requisição. O estado do schema (`hub.scope_schema`) é lido do mesmo modelo; o do compartilhado é o comum aos bancos do ambiente.
 
 ## Onde está cada parte no código
 

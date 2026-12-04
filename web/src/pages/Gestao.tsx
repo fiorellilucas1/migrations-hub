@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { GestaoBancos } from "../components/GestaoBancos";
 import { Switch } from "../components/Switch";
 import { useSession } from "../session";
 import type { UserAdmin, UserChange } from "../types";
@@ -50,8 +51,26 @@ function lockReason(u: UserAdmin, flag: Flag, isSelf: boolean): string | null {
 const initials = (u: UserAdmin) =>
   (u.name || u.github_login).split(/[\s-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
-/** Gestão: o gestor vê todos os usuários e muda o que cada um pode fazer. As mudanças se acumulam e vão juntas no Salvar. */
+/** Gestão: duas abas, Usuários (permissões) e Bancos (os bancos de destino e a v0 de cada um). Só gestor. */
 export function Gestao() {
+  const [tab, setTab] = useState<"users" | "targets">(window.location.hash === "#bancos" ? "targets" : "users");
+  function pick(t: "users" | "targets") {
+    setTab(t);
+    window.history.replaceState(null, "", t === "targets" ? "#bancos" : window.location.pathname);
+  }
+  return (
+    <>
+      <div className="page-tabs" role="tablist" aria-label="Gestão">
+        <button type="button" role="tab" aria-selected={tab === "users"} onClick={() => pick("users")}>Usuários</button>
+        <button type="button" role="tab" aria-selected={tab === "targets"} onClick={() => pick("targets")}>Bancos</button>
+      </div>
+      {tab === "users" ? <GestaoUsuarios /> : <GestaoBancos />}
+    </>
+  );
+}
+
+/** Usuários: o gestor vê todos e muda o que cada um pode fazer. As mudanças se acumulam e vão juntas no Salvar. */
+function GestaoUsuarios() {
   const { me, reload } = useSession();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");

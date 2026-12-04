@@ -58,12 +58,11 @@ def _summary(app: FastAPI, detail: dict[str, Any]) -> dict[str, Any]:
     if migrations:
         last = migrations[0]
         runs = last.get("check_runs") or []
-        if runs:
-            run = runs[0]
-            result = run.get("result") or {}
-            out["last_check"] = {"status": run["status"], "failed_steps": [
-                {"name": s.get("name"), "detail": s.get("detail")}
-                for s in result.get("steps", []) if s.get("status") == "failed"]}
+        if runs:  # a rodada mais recente: um check por banco
+            batch = [r for r in runs if r.get("batch") == runs[0].get("batch")]
+            out["last_check"] = {"status": last.get("latest_check_status") or runs[0]["status"], "failed_steps": [
+                {"database": r.get("scope"), "name": s.get("name"), "detail": s.get("detail")}
+                for r in batch for s in (r.get("result") or {}).get("steps", []) if s.get("status") == "failed"]}
         out["decisions"] = [{"decision": d["decision"], "reason": d.get("reason"), "origin": d.get("origin")}
                             for d in last.get("decisions") or []]
     return out
@@ -100,7 +99,8 @@ def build(app: FastAPI) -> FastMCP:
 
     @mcp.tool()
     async def listar_escopos(ctx: Context) -> dict:
-        """Escopos do hub: `whitelabel` (vale para todos os clientes) e `client:<nome>` (um cliente). `schema_ready`
+        """Escopos do hub: um por banco, `<cliente>:<ambiente>` (ex.: flamengo:dev), e `whitelabel:<ambiente>`, que vale
+        para todos os bancos daquele ambiente. `schema_ready`
         diz se o schema do escopo já foi lido (sem ele, descrever_schema e a prévia do modo guiado não funcionam)."""
         return await run(ctx, lambda conn, user: list_scopes(user=user, conn=conn))
 

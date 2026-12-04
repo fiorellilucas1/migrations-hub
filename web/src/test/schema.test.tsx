@@ -8,7 +8,7 @@ import { renderAt } from "./render";
 const col = (name: string, type: string, over: object = {}) =>
   ({ name, type, nullable: true, default: null, primary_key: false, identity: false, ...over });
 const SCHEMA: ScopeSchema = {
-  scope: "whitelabel", main_version: 2, baseline: "whitelabel.dump", taken_at: "2026-12-02T12:00:00Z",
+  scope: "whitelabel:dev", main_version: 2, baseline: "whitelabel.dump", taken_at: "2026-12-02T12:00:00Z",
   schemas: [
     { name: "event", tables: [{ name: "show", columns: [col("id", "bigint", { nullable: false, primary_key: true })], indexes: [], foreign_keys: [] }], sequences: [] },
     { name: "iam", sequences: ["member_code_seq"], tables: [
@@ -24,8 +24,8 @@ const SCHEMA: ScopeSchema = {
   ],
 };
 const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS },
-  { path: "/scopes", body: { items: [{ scope: "whitelabel", schema_ready: true }, { scope: "client:clientea", schema_ready: false }] } },
-  { path: "/scopes/whitelabel/schema", body: SCHEMA },
+  { path: "/scopes", body: { items: [{ scope: "whitelabel:dev", schema_ready: true }, { scope: "clientea:dev", schema_ready: false }] } },
+  { path: "/scopes/whitelabel%3Adev/schema", body: SCHEMA },
   { method: "POST", path: "/requests/preview", body: { file: { file_path: "x.yaml", content: "" }, errors: [] } }];
 
 async function openTable(schema: string, table: string) {
@@ -59,7 +59,7 @@ describe("modo guiado pelo schema (AB1)", () => {
     const calls = fakeApi([...base, { method: "POST", path: "/requests", status: 201, body: detail() }, { path: "/requests/7", body: detail() }]);
     const browser = await openTable("iam", "member");
     expect(screen.queryByRole("complementary", { name: "Operações disponíveis" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Escopo")).toHaveDisplayValue("whitelabel");
+    expect(screen.getByLabelText("Escopo")).toHaveValue("whitelabel:dev");
     expect(within(browser).getByRole("heading", { name: "iam.member" })).toBeInTheDocument();
     expect(within(browser).getByRole("button", { name: "+ Chave primária · já tem" })).toBeDisabled();
 
@@ -80,7 +80,7 @@ describe("modo guiado pelo schema (AB1)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/requests")).toBe(true));
     expect(calls.find((c) => c.method === "POST" && c.path === "/requests")!.body).toEqual({
-      title: "Email obrigatório", scope: "whitelabel", mode: "guided",
+      title: "Email obrigatório", scope: "whitelabel:dev", mode: "guided",
       input: { operations: [{ type: "set_not_null", table: "iam.member", column: "email" }] },
     });
   });
@@ -220,11 +220,12 @@ describe("modo guiado pelo schema (AB1)", () => {
     expect(handle).toHaveAttribute("aria-valuenow", "280");
   });
 
-  it("sem o schema lido, avisa e mantém a lista de operações", async () => {
-    fakeApi([...base.filter((r) => r.path !== "/scopes/whitelabel/schema"),
-      { path: "/scopes/whitelabel/schema", status: 404, body: { title: "Não encontrado", status: 404, detail: "O schema do escopo whitelabel ainda não foi lido." } }]);
+  it("sem o schema lido, mostra a espera em vez do navegador", async () => {
+    fakeApi([...base.filter((r) => r.path !== "/scopes/whitelabel%3Adev/schema"),
+      { path: "/scopes/whitelabel%3Adev/schema", status: 404, body: { title: "Não encontrado", status: 404, detail: "O schema do escopo whitelabel:dev ainda não foi lido." } }]);
     renderAt("/requests/new");
-    expect(await screen.findByText(/ainda não foi lido/)).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "Operações disponíveis" })).toBeInTheDocument();
+    const wait = await screen.findByRole("status", { name: "Lendo o schema" });
+    await waitFor(() => expect(wait).toHaveTextContent("ainda está sendo lido"));
+    expect(screen.queryByRole("region", { name: "Schema do escopo" })).not.toBeInTheDocument();
   });
 });

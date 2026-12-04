@@ -4,7 +4,7 @@ import yaml
 from app.generation import GenerationError, generate, slugify
 
 
-def gen(mode, input, scope="whitelabel", title="Adicionar email em member", request_id=42, facts=None):
+def gen(mode, input, scope="whitelabel:dev", title="Adicionar email em member", request_id=42, facts=None):
     # facts={} por padrão: estado do escopo lido, sem as colunas citadas (vale o rollback automático).
     return generate(request_id=request_id, title=title, mode=mode, scope=scope, input=input, author="dev-ana",
                     facts={} if facts is None else facts)
@@ -25,11 +25,11 @@ def test_create_table_yaml():
             {"name": "created_at", "data_type": "timestamptz", "default": "now()"},
         ],
     }]}, title="Criar member_email")
-    assert f.file_path == "changelogs/whitelabel/r42_criar-member-email.yaml"
+    assert f.file_path == "changelogs/whitelabel-dev/r42_criar-member-email.yaml"
     cs = yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]
     assert cs["id"] == "r42-criar-member-email"
     assert cs["author"] == "dev-ana"
-    assert cs["labels"] == "whitelabel"
+    assert cs["labels"] == "whitelabel-dev"
     ct = cs["changes"][0]["createTable"]
     assert (ct["schemaName"], ct["tableName"]) == ("iam", "member_email")
     cols = {c["column"]["name"]: c["column"] for c in ct["columns"]}
@@ -43,10 +43,10 @@ def test_add_column_client_scope():
     f = gen("guided", {"operations": [{
         "type": "add_column", "table": "iam.member",
         "column": {"name": "email", "data_type": "varchar(255)"},
-    }]}, scope="client:clientea")
-    assert f.file_path == "changelogs/client-clientea/r42_adicionar-email-em-member.yaml"
+    }]}, scope="clientea:dev")
+    assert f.file_path == "changelogs/clientea-dev/r42_adicionar-email-em-member.yaml"
     cs = yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]
-    assert cs["labels"] == "client-clientea"
+    assert cs["labels"] == "clientea-dev"
     assert cs["changes"][0]["addColumn"]["columns"][0]["column"] == {"name": "email", "type": "varchar(255)"}
 
 
@@ -74,10 +74,10 @@ def test_sql_em_yaml_com_rollback_separado():
         "sql": "CREATE INDEX CONCURRENTLY ix_member_email ON iam.member (email);",
         "rollback_sql": "DROP INDEX CONCURRENTLY iam.ix_member_email;",
     }, title="Índice em email")
-    assert f.file_path == "changelogs/whitelabel/r42_indice-em-email.yaml"
+    assert f.file_path == "changelogs/whitelabel-dev/r42_indice-em-email.yaml"
     assert f.content.startswith("# Gerado pelo hub")
     cs = cs_of(f)
-    assert (cs["id"], cs["author"], cs["labels"]) == ("r42-indice-em-email", "dev-ana", "whitelabel")
+    assert (cs["id"], cs["author"], cs["labels"]) == ("r42-indice-em-email", "dev-ana", "whitelabel-dev")
     assert cs["runInTransaction"] is False
     assert cs["changes"] == [{"sql": {"sql": "CREATE INDEX CONCURRENTLY ix_member_email ON iam.member (email);"}}]
     assert cs["rollback"] == [{"sql": {"sql": "DROP INDEX CONCURRENTLY iam.ix_member_email;"}}]
@@ -374,10 +374,10 @@ def test_not_null_que_muda_passa():
 
 def test_sem_estado_lido_recusa_so_quem_precisa():
     with pytest.raises(GenerationError) as e:
-        generate(request_id=1, title="x", mode="guided", scope="whitelabel", input={"operations": [DEFAULT_OP]},
+        generate(request_id=1, title="x", mode="guided", scope="whitelabel:dev", input={"operations": [DEFAULT_OP]},
                  author="dev-ana", facts=None)
     assert "estado do schema" in e.value.errors[0]
     # add_column não precisa do estado
-    generate(request_id=1, title="x", mode="guided", scope="whitelabel", author="dev-ana", facts=None,
+    generate(request_id=1, title="x", mode="guided", scope="whitelabel:dev", author="dev-ana", facts=None,
              input={"operations": [{"type": "add_column", "table": "iam.member",
                                     "column": {"name": "email", "data_type": "text"}}]})

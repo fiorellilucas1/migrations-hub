@@ -10,7 +10,7 @@ MIGRATION_COLUMNS = """m.id, m.request_id, m.changeset_id, m.file_path, m.scope,
     m.id = (SELECT max(id) FROM migrations l WHERE l.request_id = m.request_id) AS is_latest_commit"""
 
 
-CHECK_RUN_SELECT = """SELECT c.id, c.migration_id, c.status, c.result, c.log, c.created_at, c.started_at,
+CHECK_RUN_SELECT = """SELECT c.id, c.migration_id, c.scope, c.batch, c.status, c.result, c.log, c.created_at, c.started_at,
                               c.finished_at, u.id AS user_id, u.github_login AS user_login, u.name AS user_name
                        FROM check_runs c LEFT JOIN users u ON u.id = c.requested_by"""
 
@@ -60,9 +60,23 @@ def migration_out(conn: Connection, m: dict[str, Any], *, runs: list[dict[str, A
     out["generated_sql"] = next((c["result"]["generated_sql"] for c in runs
                                  if c["result"] and c["result"].get("generated_sql")), None)
     out["warnings"] = (last["result"].get("warnings") or []) if last else []
-    out["latest_check_status"] = runs[0]["status"] if runs else None
+    out["latest_check_status"] = batch_status(runs)
     out["check_outdated"] = check_outdated(conn, m, last)
     return out
+
+
+def batch_status(runs: list[dict[str, Any]]) -> str | None:
+    """O estado da rodada mais recente (um check por banco), como `check_batch_status` no banco do hub."""
+    if not runs:
+        return None
+    last = max(r["batch"] for r in runs)
+    st = [r["status"] for r in runs if r["batch"] == last]
+    if all(x == "queued" for x in st):
+        return "queued"
+    for state in ("running", "failed", "error"):
+        if state in st or (state == "running" and "queued" in st):
+            return state
+    return "succeeded"
 
 
 def check_outdated(conn: Connection, m: dict[str, Any], last: dict[str, Any] | None) -> bool:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prova que os arquivos gerados pelo hub rodam no Liquibase de verdade.
 # Gera os casos de backend/tests/liquibase_cases.py, cria o banco descartável lb_proof no hub-db
-# e roda update-sql, update, status (filtro de outro cliente), rollback-count e confere o schema.
+# e roda update-sql, update, status (filtro de outro banco), rollback-count e confere o schema.
 # Uso (com a stack de pé):  scripts/check-generated-with-liquibase.sh [args extras do docker compose]
 #   ex.: scripts/check-generated-with-liquibase.sh -p hub-test --env-file /caminho/test.env
 set -euo pipefail
@@ -38,15 +38,15 @@ lb() {
     -e LIQUIBASE_SEARCH_PATH=/liquibase/proof -e LIQUIBASE_COMMAND_CHANGELOG_FILE=master.yaml \
     hub-migrate "$@" --url=jdbc:postgresql://hub-db:5432/lb_proof
 }
-labels="--label-filter=whitelabel or client-clientea"
+labels="--label-filter=whitelabel-dev or clientea-dev"
 
 echo "== update-sql";  lb update-sql "$labels" > "$work/updsql.log" 2>&1 || { cat "$work/updsql.log"; fail "update-sql"; }
 echo "== update";      lb update "$labels"     > "$work/upd.log" 2>&1    || { cat "$work/upd.log"; fail "update"; }
 ran=$(grep -c 'Running Changeset' "$work/upd.log" || true)
 [ "$ran" = "$n" ] || fail "update aplicou $ran de $n changesets"
 
-echo "== filtro de outro cliente pula o changeset do clientea"
-lb status "--label-filter=whitelabel or client-outro" > "$work/status.log" 2>&1 || fail "status"
+echo "== filtro de outro banco pula o changeset do clientea:dev"
+lb status "--label-filter=whitelabel-dev or outro-dev" > "$work/status.log" 2>&1 || fail "status"
 grep -q 'is up to date' "$work/status.log" || { cat "$work/status.log"; fail "o filtro não pulou o clientea"; }
 
 echo "== rollback-count $n"

@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Connection
 
-from .. import views
+from .. import checks, views
 from ..auth import current_user
 from ..db import get_conn
 from ..schemas import DecisionCreate
@@ -62,7 +62,7 @@ def review_queue(limit: int = Query(25, ge=1, le=100), cursor: str | None = None
         REQUEST_SELECT + """
         JOIN LATERAL (SELECT max(id) AS id FROM migrations WHERE request_id = r.id) lm ON true
         WHERE r.status = 'awaiting_dba' AND r.id > %s
-          AND (SELECT status FROM check_runs WHERE migration_id = lm.id ORDER BY id DESC LIMIT 1) = 'succeeded'
+          AND check_batch_status(lm.id) = 'succeeded'
           AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.migration_id = lm.id AND d.origin = 'dba')
         ORDER BY r.id LIMIT %s""",
         (after, limit + 1)).fetchall()
@@ -92,8 +92,8 @@ def create_decision(migration_id: int, body: DecisionCreate, user=Depends(requir
     if req["status"] != "awaiting_dba":
         raise HTTPException(409, f"A requisição está em '{req['status']}', não em awaiting_dba.")
     runs = views.check_runs(conn, migration_id)
-    if not runs or runs[0]["status"] != "succeeded":
-        raise HTTPException(409, "O último check deste commit não passou.")
+    if views.batch_status(runs) != "succeeded":
+        raise HTTPException(409, "A última rodada de checks deste commit não passou em todos os bancos.")
     irreversible = [w for w in (runs[0]["result"] or {}).get("warnings", []) if w.get("rule") == "irreversible"]
     if body.decision == "approved" and irreversible and not body.acknowledge_irreversible:
         raise HTTPException(409, "A migration tem operação irreversível; para aprovar, confirme com "
@@ -121,8 +121,7 @@ def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection 
     if conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s AND status IN ('queued', 'running')",
                     (migration_id,)).fetchone():
         raise HTTPException(409, "Já existe um check na fila ou rodando para este commit.")
-    run_id = conn.execute("INSERT INTO check_runs (migration_id, requested_by) VALUES (%s, %s) RETURNING id",
-                          (migration_id, user["id"])).fetchone()["id"]
+    run_id = checks.enqueue(conn, migration_id, m["scope"], user["id"])[0]   # a rodada: um check por banco
     if m["is_latest_commit"] and not views.has_dba_decision(conn, migration_id):
         conn.execute("""UPDATE requests SET status = 'awaiting_checks', updated_at = now()
                         WHERE id = %s AND status IN ('awaiting_dba', 'rejected', 'awaiting_checks')""", (m["request_id"],))

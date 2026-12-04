@@ -25,7 +25,7 @@ def provider(client, tmp_path):
                 "WHERE version_number IS NOT NULL")
 
 
-def approved(c, provider, title, *, requester=1001, decided=True, scope="whitelabel"):
+def approved(c, provider, title, *, requester=1001, decided=True, scope="whitelabel:dev"):
     """Requisição aprovada de verdade: branch publicada no Git, check que passou e aprovação do DBA."""
     uid = user_id(c, requester)
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status)
@@ -52,7 +52,7 @@ def merge(cli, rid):
 
 def test_merge_da_versao_na_ordem_e_atualiza_o_changelog(client, provider):
     a, _ = approved(client, provider, "A")
-    b, _ = approved(client, provider, "B", scope="client:clientea")
+    b, _ = approved(client, provider, "B", scope="clientea:dev")
     dba = client_as(client, 1002)
 
     rb = merge(dba, b)                                     # B entra primeiro
@@ -66,13 +66,13 @@ def test_merge_da_versao_na_ordem_e_atualiza_o_changelog(client, provider):
     assert ra.json()["migrations"][0]["merge_commit_sha"] == main
     assert git(provider.repo, "log", "-1", "--format=%s", main) == f"merge: versão {va} (requisição {a})"
     changelog = git(provider.repo, "show", "main:changelogs/changelog.yaml")
-    assert changelog.index(f"file: client-clientea/r{b}_t.yaml") < changelog.index(f"file: whitelabel/r{a}_t.yaml")
+    assert changelog.index(f"file: clientea-dev/r{b}_t.yaml") < changelog.index(f"file: whitelabel-dev/r{a}_t.yaml")
     assert f"# versão {vb} (requisição {b})" in changelog and "relativeToChangelogFile: true" in changelog
 
     versions = login(client).get(f"{API}/versions").json()["items"]
     assert [v["version_number"] for v in versions[:2]] == [va, vb]
     assert versions[0]["request_id"] == a and versions[0]["title"] == "A" and versions[0]["merge_commit_sha"] == main
-    only_client = client.get(f"{API}/versions", params={"scope": "client:clientea"}).json()["items"]
+    only_client = client.get(f"{API}/versions", params={"scope": "clientea:dev"}).json()["items"]
     assert [v["request_id"] for v in only_client] == [b]
 
 
