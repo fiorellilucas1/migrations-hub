@@ -20,7 +20,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from . import baselines
+from . import baselines, checks
 from .generation import GenerationError, generate, slugify
 from .git import GitError, GitProvider, make_provider
 
@@ -64,7 +64,7 @@ def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
     ).fetchone()
     status = "awaiting_checks"
     if mig is not None:
-        conn.execute("INSERT INTO check_runs (migration_id) VALUES (%s)", (mig["id"],))
+        checks.enqueue(conn, mig["id"], row["scope"])   # um check por banco do escopo
     else:
         # O conteúdo gerado é igual a um commit que já existe (ex.: correção que não mudou nada).
         # Não há commit novo: vale o que esse commit já tem.
@@ -76,7 +76,7 @@ def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
             status = dba["decision"]  # approved | rejected
         elif not conn.execute("""SELECT 1 FROM check_runs WHERE migration_id = %s
                                  AND status IN ('queued', 'running')""", (mig["id"],)).fetchone():
-            conn.execute("INSERT INTO check_runs (migration_id) VALUES (%s)", (mig["id"],))
+            checks.enqueue(conn, mig["id"], row["scope"])
     conn.execute(
         """UPDATE requests SET status = %s, branch = %s, publish_error = NULL, updated_at = now()
            WHERE id = %s""", (status, branch, row["id"]))

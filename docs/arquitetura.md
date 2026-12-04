@@ -178,7 +178,7 @@ Cada banco de destino é um escopo, `<cliente>:<ambiente>` (ex.: `flamengo:dev`)
 | | Escopo de um banco (`flamengo:dev`) | Compartilhado (`whitelabel:dev`) |
 | --- | --- | --- |
 | Label do Liquibase e pasta do arquivo | `flamengo-dev` | `whitelabel-dev` |
-| Check | na v0 do banco + as versões dele e do compartilhado do ambiente | em cada banco ativo do ambiente, um depois do outro; cada passo leva o banco em `result.steps[].scope` e `result.databases` tem o estado de cada um (aguardando, rodando, passou, reprovou), gravado enquanto roda; falha se falhar em qualquer um |
+| Check | na v0 do banco + as versões dele e do compartilhado do ambiente | um check por banco ativo do ambiente (`check_runs.scope`), todos na mesma rodada (`check_runs.batch`); a decisão sai quando a rodada termina (`check_batch_status`): reprova se algum banco reprovou |
 | Deploy num banco | o deployer aplica com o filtro `whitelabel-<amb> or <cliente>-<amb>` | idem |
 | Schema do modo guiado | o do modelo do banco | o que todos os bancos do ambiente têm em comum (colunas, índices, FKs, sequences) |
 

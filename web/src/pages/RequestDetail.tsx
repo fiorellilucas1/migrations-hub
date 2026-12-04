@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import { fmtTime, resultOf } from "../components/CheckRunView";
+import { batchesOf, fmtTime, pickRun, resultOf } from "../components/CheckRunView";
 import { DiffBlock, SqlBlock } from "../components/Code";
 import { DecisionForm } from "../components/DecisionForm";
 import { HoldButton } from "../components/HoldButton";
@@ -51,9 +51,11 @@ export function RequestDetail() {
   const canDecide = isDba && req.status === "awaiting_dba" && latest && !dbaDecided
     && latest.latest_check_status === "succeeded";
 
-  // Check mostrado: o escolhido na lista, ou o mais recente do commit mais recente.
+  // Check mostrado: o escolhido na lista, ou, na rodada mais recente do commit mais recente, o que reprovou (ou o
+  // que está rodando).
   const allRuns = req.migrations.flatMap((m) => m.check_runs);
-  const run: CheckRun | null = allRuns.find((c) => c.id === runId) ?? latest?.check_runs[0] ?? null;
+  const lastBatch = latest ? batchesOf(latest.check_runs)[0] : undefined;
+  const run: CheckRun | null = allRuns.find((c) => c.id === runId) ?? (lastBatch ? pickRun(lastBatch) : null);
   const runMigration = req.migrations.find((m) => m.check_runs.some((c) => c.id === run?.id)) ?? latest;
   const sql = (run && resultOf(run).generated_sql) ?? runMigration?.generated_sql ?? null;
   const diff = run ? resultOf(run).schema_diff : null;

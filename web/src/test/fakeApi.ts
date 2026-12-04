@@ -31,7 +31,7 @@ export const BIA: User = { id: 2, github_id: 1002, github_login: "dba-bia", name
 export const VIEWER: User = { ...ANA, id: 3, github_id: 1003, github_login: "leitor-leo", name: "Léo", role: "viewer", ...NO_WRITE };
 export const DEV_USERS = { items: [ANA, BIA].map(({ github_id, github_login, name, role, can_approve }) => ({ github_id, github_login, name, role, can_approve })) };
 
-const NOW = "2026-11-28T12:00:00Z";
+export const NOW = "2026-11-28T12:00:00Z";
 
 export const request = (over: Partial<Request> = {}): Request => ({
   id: 7, requester: { id: 1, github_login: "dev-ana", name: "Ana" }, title: "Adicionar email em member",
@@ -43,7 +43,7 @@ export const request = (over: Partial<Request> = {}): Request => ({
 });
 
 export const checkRun = (over: Partial<CheckRun> = {}): CheckRun => ({
-  id: 3, migration_id: 5, status: "succeeded", requested_by: null, created_at: NOW, finished_at: NOW, log: null,
+  id: 3, migration_id: 5, scope: "clientea:dev", batch: over.id ?? 3, status: "succeeded", requested_by: null, created_at: NOW, finished_at: NOW, log: null,
   result: {
     steps: [
       { name: "preparar", status: "passed", seconds: 1.2, detail: null },

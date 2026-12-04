@@ -454,9 +454,9 @@ export interface paths {
         put?: never;
         /**
          * Rodar os checks de novo ("testar agora")
-         * @description Coloca uma nova execução na fila do runner, com o mesmo fluxo de sempre, do zero. Só DBA. Se o
-         *     commit é o mais recente e não tem decisão de DBA, a requisição volta para `awaiting_checks` e o
-         *     resultado do novo check vale para ela.
+         * @description Coloca uma nova rodada na fila do runner (um check por banco do escopo), com o mesmo fluxo de sempre, do
+         *     zero. Só DBA. Se o commit é o mais recente e não tem decisão de DBA, a requisição volta para
+         *     `awaiting_checks` e o resultado da nova rodada vale para ela.
          *
          */
         post: operations["rerunChecks"];
@@ -1386,6 +1386,7 @@ export interface components {
             generated_sql?: string | null;
             /** @description Avisos do lint no último check que terminou (operação irreversível, índice sem CONCURRENTLY...). */
             warnings?: components["schemas"]["LintFinding"][];
+            /** @description Estado da rodada mais recente (rodando enquanto algum banco roda; `failed` se algum reprovou). */
             latest_check_status?: components["schemas"]["CheckRunStatus"] | null;
             /** @description O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
              *     automático fica para depois; por enquanto o DBA usa o "testar agora".
@@ -1404,6 +1405,17 @@ export interface components {
             id: components["schemas"]["Id"];
             /** Format: int64 */
             migration_id: number;
+            /** @description O banco (`cliente:ambiente`) em que o check roda. Numa migration de `whitelabel:<ambiente>`, cada banco
+             *     ativo do ambiente tem o próprio check. `null` nos checks antigos e quando o ambiente não tem banco ativo.
+             *      */
+            scope: string | null;
+            /**
+             * Format: int64
+             * @description A rodada: os checks da migration criados juntos, um por banco. A requisição só anda quando a rodada
+             *     inteira termina (reprovada se algum banco reprovou; `awaiting_dba` se todos passaram).
+             *
+             */
+            batch: number;
             status: components["schemas"]["CheckRunStatus"];
             /** @description Quem disparou o check pelo "testar agora". `null` quando foi o fluxo automático. */
             requested_by: components["schemas"]["UserSummary"] | null;
@@ -2380,7 +2392,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Execução criada em `queued`. */
+            /** @description Rodada criada em `queued`; a resposta é o primeiro check dela. */
             202: {
                 headers: {
                     [name: string]: unknown;

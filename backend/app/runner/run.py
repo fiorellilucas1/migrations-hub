@@ -23,7 +23,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import psycopg
 from psycopg import Connection, sql
@@ -86,8 +86,6 @@ class Outcome:
     schema_diff: str | None = None
     error: str | None = None
     baseline: str | None = None
-    # Um item por banco do check: {scope, status (waiting, running, succeeded, failed, error), baseline}.
-    databases: list[dict[str, Any]] = field(default_factory=list)
 
     def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None) -> None:
         self.steps.append({"name": name, "status": status, "seconds": seconds, "detail": detail})
@@ -103,8 +101,7 @@ class Outcome:
     def result(self) -> dict[str, Any]:
         return {"steps": self.steps, "generated_sql": self.generated_sql, "rollback_sql": self.rollback_sql, "lint": self.findings,
                 "warnings": [f for f in self.findings if f["level"] == lint_mod.WARNING],
-                "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline,
-                "databases": self.databases}
+                "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline}
 
 
 # --- baseline --------------------------------------------------------------
@@ -249,17 +246,6 @@ def _labels(scope: str) -> str:
     return target_labels(*scope_parts(scope))
 
 
-def db_scopes(hub: Connection, scope: str) -> list[str]:
-    """Os bancos (escopos) em que uma migration do escopo é checada: o próprio banco, ou, para
-    `whitelabel:<ambiente>`, cada banco ativo daquele ambiente."""
-    if not is_shared(scope):
-        return [scope]
-    env = scope_parts(scope)[1]
-    return [r["scope"] for r in hub.execute(
-        """SELECT client || ':' || environment AS scope FROM target_databases
-           WHERE is_active AND environment = %s ORDER BY client""", (env,)).fetchall()]
-
-
 def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path,
                       upto: int | None = None) -> tuple[str, str]:
     """Escreve os arquivos da `main` (na ordem do version_number, até `upto`) e o do PR. Devolve (master_main,
@@ -288,46 +274,15 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
 
 # --- execução --------------------------------------------------------------
 
-def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict,
-            progress: Callable[[Outcome], None] | None = None) -> Outcome:
-    """O check da migration. No escopo de um banco, contra a baseline dele. Em `whitelabel:<ambiente>`, contra a
-    de cada banco do ambiente, um depois do outro. Cada passo leva o banco em `scope`; o log de cada banco começa com
-    `## banco <escopo>`. `progress` recebe o resultado parcial quando um banco começa e quando termina."""
-    scopes = db_scopes(hub, job["scope"])
-    if not scopes:
+def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
+    """O check da migration num banco (`job["db_scope"]`), contra a baseline dele. Numa migration de
+    `whitelabel:<ambiente>`, cada banco do ambiente tem o próprio check (app.checks.enqueue)."""
+    scope = job.get("db_scope") or (None if is_shared(job["scope"]) else job["scope"])
+    if scope is None:
         out = Outcome(error=f"InfraError: nenhum banco ativo no ambiente de {job['scope']}; cadastre um banco antes")
         out.step("preparar", FAILED, 0.0, out.error)
         return out
-    dbs = [{"scope": s, "status": "waiting", "baseline": None} for s in scopes]
-    outs: list[tuple[str, Outcome]] = []
-    for i, scope in enumerate(scopes):
-        dbs[i]["status"] = "running"
-        if progress:
-            progress(_combine(outs, dbs))
-        database = f"run_{job['check_run_id']}" if len(scopes) == 1 else f"run_{job['check_run_id']}_{i}"
-        o = _execute_one(cfg, hub, provider, job, scope, database)
-        dbs[i].update(status=o.status(), baseline=o.baseline)
-        outs.append((scope, o))
-    return _combine(outs, dbs)
-
-
-def _combine(outs: list[tuple[str, Outcome]], dbs: list[dict]) -> Outcome:
-    """Junta os checks dos bancos num resultado só: cada passo com o banco em `scope`, o SQL do primeiro que gerou."""
-    out = Outcome(databases=[dict(d) for d in dbs])
-    for scope, o in outs:
-        out.steps += [{**st, "scope": scope} for st in o.steps]
-        out.log.append(f"## banco {scope} (baseline {o.baseline})")
-        out.log += o.log
-        out.generated_sql = out.generated_sql or o.generated_sql
-        out.rollback_sql = out.rollback_sql or o.rollback_sql
-        out.findings = out.findings or o.findings
-        if o.schema_diff:
-            out.schema_diff = (out.schema_diff + "\n\n" if out.schema_diff else "") + f"## {scope}\n{o.schema_diff}"
-        if o.error:
-            out.error = (out.error + " | " if out.error else "") + (f"{scope}: {o.error}" if len(dbs) > 1 else o.error)
-    out.baseline = (outs[0][1].baseline if len(dbs) == 1 and outs
-                    else ", ".join(f"{s}: {o.baseline}" for s, o in outs) or None)
-    return out
+    return _execute_one(cfg, hub, provider, job, scope, f"run_{job['check_run_id']}")
 
 
 def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict, scope: str,
@@ -616,8 +571,8 @@ def _last_error(output: str) -> str:
 # --- fila e registro -------------------------------------------------------
 
 PICK = """
-    SELECT cr.id AS check_run_id, m.id AS migration_id, m.request_id, m.commit_sha, m.file_path,
-           m.changeset_id, m.scope
+    SELECT cr.id AS check_run_id, cr.scope AS db_scope, cr.batch, m.id AS migration_id, m.request_id, m.commit_sha,
+           m.file_path, m.changeset_id, m.scope
     FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
     WHERE cr.status = 'queued' {only}
     ORDER BY cr.created_at, cr.id
@@ -626,9 +581,12 @@ PICK = """
 """
 
 
-def _reason(outcome: Outcome) -> str:
-    many = len(outcome.databases) > 1
-    parts = [f"{s['scope'] + ' · ' if many else ''}{s['name']}: {s['detail'] or 'falhou'}" for s in outcome.failed_steps()]
+def _reason(runs: list[dict]) -> str:
+    """O motivo da reprovação: os passos que falharam em cada banco da rodada (com o banco, se for mais de um)."""
+    many = len(runs) > 1
+    parts = [f"{(r['scope'] or '?') + ' · ' if many else ''}{s['name']}: {s['detail'] or 'falhou'}"
+             for r in runs if r["status"] == "failed" for s in (r["result"] or {}).get("steps", [])
+             if s["status"] == FAILED]
     return "Checks reprovaram. " + " | ".join(parts)
 
 
@@ -650,32 +608,38 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
 
     log.info("check %s (requisição %s, commit %s)", job["check_run_id"], job["request_id"], job["commit_sha"][:12])
     try:
-        def progress(partial: Outcome) -> None:  # a tela mostra em que banco o check está
-            hub.execute("UPDATE check_runs SET result = %s, log = %s WHERE id = %s AND status = 'running'",
-                        (Jsonb(partial.result()), "\n\n".join(partial.log)[-LOG_LIMIT:], job["check_run_id"]))
-        outcome = execute(cfg, hub, provider, job, progress)
+        outcome = execute(cfg, hub, provider, job)
     except Exception as e:  # qualquer coisa inesperada é problema do hub
         outcome = Outcome(error=f"{type(e).__name__}: {e}")
         log.exception("erro inesperado no check %s", job["check_run_id"])
     status = outcome.status()
 
     with hub.transaction():
+        # Trava a migration: dois runners terminando checks da mesma rodada decidem um depois do outro.
+        hub.execute("SELECT 1 FROM migrations WHERE id = %s FOR UPDATE", (job["migration_id"],))
         hub.execute(
             """UPDATE check_runs SET status = %s, result = %s, log = %s, finished_at = now() WHERE id = %s""",
             (status, Jsonb(outcome.result()), "\n\n".join(outcome.log)[-LOG_LIMIT:], job["check_run_id"]))
         latest = hub.execute("SELECT max(id) AS id FROM migrations WHERE request_id = %s",
                              (job["request_id"],)).fetchone()["id"] == job["migration_id"]
-        if latest and status == "failed":
+        runs = hub.execute("SELECT id, scope, status, result FROM check_runs WHERE migration_id = %s AND batch = %s "
+                           "ORDER BY id", (job["migration_id"], job["batch"])).fetchall()
+        newest = hub.execute("SELECT max(batch) AS b FROM check_runs WHERE migration_id = %s",
+                             (job["migration_id"],)).fetchone()["b"] == job["batch"]
+        done = all(r["status"] not in ("queued", "running") for r in runs)
+        batch = ("failed" if any(r["status"] == "failed" for r in runs)
+                 else "error" if any(r["status"] == "error" for r in runs) else "succeeded")
+        if latest and newest and done and batch == "failed":
             hub.execute(
                 """INSERT INTO decisions (migration_id, decision, origin, check_run_id, reason)
                    VALUES (%s, 'rejected', 'automatic', %s, %s)""",
-                (job["migration_id"], job["check_run_id"], _reason(outcome)[:4000]))
+                (job["migration_id"], job["check_run_id"], _reason(runs)[:4000]))
             hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() "
                         "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
-        elif latest and status == "succeeded":
+        elif latest and newest and done and batch == "succeeded":
             hub.execute("UPDATE requests SET status = 'awaiting_dba', updated_at = now() "
                         "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
-        elif latest and status == "error":
+        elif latest and newest and done and batch == "error":
             # Problema do hub: sem decisão. Volta a esperar um check (o DBA usa o "testar agora").
             hub.execute("UPDATE requests SET status = 'awaiting_checks', updated_at = now() "
                         "WHERE id = %s AND status = 'checking'", (job["request_id"],))

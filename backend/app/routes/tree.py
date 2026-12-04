@@ -36,10 +36,10 @@ BRANCHES = """
 """
 
 COMMITS = """
-    SELECT m.request_id, m.id AS migration_id, m.commit_sha, m.created_at, c.status AS check_status,
+    SELECT m.request_id, m.id AS migration_id, m.commit_sha, m.created_at, check_batch_status(m.id) AS check_status,
            coalesce(jsonb_array_length(c.result -> 'lint'), 0) AS lint_findings
     FROM migrations m
-    LEFT JOIN LATERAL (SELECT status, result FROM check_runs cr WHERE cr.migration_id = m.id
+    LEFT JOIN LATERAL (SELECT result FROM check_runs cr WHERE cr.migration_id = m.id AND cr.result IS NOT NULL
                        ORDER BY cr.id DESC LIMIT 1) c ON true
     ORDER BY m.id DESC
 """

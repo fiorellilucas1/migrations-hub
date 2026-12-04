@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request, SCHEMA_ROUTE, VIEWER } from "./fakeApi";
+import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, NOW, request, SCHEMA_ROUTE, VIEWER } from "./fakeApi";
 import type { CheckRun } from "../types";
 import { hold } from "./hold";
 import { renderAt } from "./render";
@@ -428,30 +428,35 @@ describe("linha do tempo e passos e log", () => {
     expect(within(box).queryByRole("tablist")).not.toBeInTheDocument();
   });
 
-  it("vários bancos: uma aba por banco com o estado de cada um", async () => {
-    const log = "## banco a:dev (baseline a.sql)\n### aplicar: update (exit 0, 1s)\nsaida do a\n"
-      + "## banco b:dev (baseline None)\n";
-    const st = (scope: string, name: string, status: string) => ({ name, status, seconds: 1, detail: null, scope });
-    const multi = detail({ scope: "whitelabel:dev" }); const m = multi.migrations[0];
-    m.check_runs = [checkRun({ status: "running", finished_at: null, log, result: {
-      steps: [st("a:dev", "preparar", "passed"), st("a:dev", "aplicar", "passed")],
-      databases: [{ scope: "a:dev", status: "succeeded", baseline: "a.sql" }, { scope: "b:dev", status: "running", baseline: null },
-        { scope: "c:dev", status: "waiting", baseline: null }] } as never })];
+  it("rodada em vários bancos: um card com o resumo; expandir mostra um check por banco", async () => {
+    const st = (name: string, status: string) => ({ name, status, seconds: 1, detail: status === "failed" ? `falhou em ${name}` : null });
+    const run = (id: number, scope: string, status: string, steps: object[]) =>
+      checkRun({ id, batch: 20, scope, status: status as never, finished_at: status === "running" ? null : NOW,
+        log: `### aplicar: update (exit 0, 1s)\nsaida de ${scope}\n`, result: { steps } as never });
+    const multi = detail({ scope: "whitelabel:dev", status: "checking" }); const m = multi.migrations[0];
+    m.check_runs = [run(23, "c:dev", "queued", []), run(22, "b:dev", "failed", [st("preparar", "passed"), st("aplicar", "failed")]),
+      run(21, "a:dev", "succeeded", [st("preparar", "passed"), st("aplicar", "passed")])];
     fakeApi([...base(ANA), { path: "/requests/7", body: multi }]);
     renderAt("/requests/7");
-    const box = await screen.findByRole("region", { name: "Passos e log" });
-    expect(within(box).getByRole("status", { name: "Bancos do check" })).toHaveTextContent(
-      "Rodando em b:dev · a:dev: passou · b:dev: rodando · c:dev: aguardando");
-    const tabs = within(box).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["a:dev passou", "b:dev rodando", "c:dev aguardando"]);
-    expect(tabs[1]).toHaveAttribute("aria-selected", "true");         // abre no banco que está rodando
-    expect(within(box).getByText("Rodando: a tela atualiza sozinha.")).toBeInTheDocument();
-    await userEvent.click(tabs[0]);
-    const panel = within(box).getByRole("tabpanel", { name: "Passos em a:dev" });
-    expect(panel.querySelectorAll("details")).toHaveLength(2);
-    expect(within(panel).getByText("saida do a")).toBeInTheDocument();
-    await userEvent.click(tabs[2]);
-    expect(within(box).getByText(/Aguardando: o runner roda os bancos/)).toBeInTheDocument();
+    const tl = await screen.findByRole("region", { name: "Linha do tempo" });
+    const card = within(tl).getByRole("button", { name: "Checks #21–23" });
+    expect(card).toHaveTextContent("3 bancos");
+    expect(card).toHaveTextContent("1/3 passaram");
+    expect(card.querySelectorAll(".seg")).toHaveLength(4);
+    // abre no banco que reprovou
+    const box = screen.getByRole("region", { name: "Passos e log" });
+    expect(within(box).getByText(/check #22/)).toBeInTheDocument();
+    expect(within(box).getByText("b:dev")).toBeInTheDocument();
+    expect(within(box).getByText("falhou em aplicar")).toBeInTheDocument();
+
+    expect(within(tl).queryByRole("button", { name: "Check #21" })).not.toBeInTheDocument();
+    await userEvent.click(within(tl).getByRole("button", { name: "expandir checks" }));
+    expect(within(tl).getByRole("button", { name: "Check #23" })).toHaveTextContent("c:dev");
+    await userEvent.click(within(tl).getByRole("button", { name: "Check #21" }));
+    expect(within(box).getByText(/check #21/)).toBeInTheDocument();
+    expect(within(box).getByText("saida de a:dev")).toBeInTheDocument();
+    await userEvent.click(within(tl).getByRole("button", { name: "Check #23" }));
+    expect(within(box).getByText("Na fila: o runner ainda não pegou este check.")).toBeInTheDocument();
   });
 
   it("a barrinha do check tem uma cor por passo", async () => {

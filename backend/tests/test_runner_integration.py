@@ -53,9 +53,10 @@ def checked(hub, provider, cfg, *, mode, inp, scope="clientea:dev", title="Migra
                       (dev, title, mode, scope, Jsonb(inp), Jsonb(facts) if version is not None else None,
                        version)).fetchone()["id"]
     assert publish_one(hub, provider, only_request_id=rid)
-    cr = hub.execute("""SELECT cr.id FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
-                        WHERE m.request_id = %s""", (rid,)).fetchone()["id"]
-    assert run_check_one(hub, provider, cfg, only_check_run_id=cr)
+    crs = [r["id"] for r in hub.execute("""SELECT cr.id FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
+                                           WHERE m.request_id = %s ORDER BY cr.id""", (rid,)).fetchall()]
+    for cr in crs:   # a rodada: um check por banco do escopo; devolve o último
+        assert run_check_one(hub, provider, cfg, only_check_run_id=cr)
     req = hub.execute("SELECT * FROM requests WHERE id = %s", (rid,)).fetchone()
     run = hub.execute("SELECT * FROM check_runs WHERE id = %s", (cr,)).fetchone()
     decisions = hub.execute("SELECT * FROM decisions WHERE check_run_id = %s", (cr,)).fetchall()
@@ -264,8 +265,7 @@ def test_migration_do_banco_usa_a_baseline_dele(hub, provider, baselines):
     req, run, _ = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="x:dev")
     assert run["status"] == "succeeded", run["result"]
     assert run["result"]["baseline"] == "x-dev.sql"
-    assert run["result"]["databases"] == [{"scope": "x:dev", "status": "succeeded", "baseline": "x-dev.sql"}]
-    assert {x["scope"] for x in run["result"]["steps"]} == {"x:dev"}
+    assert run["scope"] == "x:dev"
     assert "### baseline: x-dev.sql" in run["log"]
     assert "--label-filter=whitelabel-dev or x-dev" in run["log"]
     assert req["status"] == "awaiting_dba"
@@ -278,32 +278,33 @@ def test_banco_sem_baseline_propria_usa_a_padrao(hub, provider, baselines):
     assert run["status"] == "failed"                      # iam.only_x só existe no banco x:dev
 
 
-def test_whitelabel_do_ambiente_e_checado_em_cada_banco_dele(hub, provider, baselines, banco_x, monkeypatch):
-    """whitelabel:dev roda no clientea:dev (baseline padrão, sem iam.only_x) e no x:dev (com): passa num, falha no outro,
-    e o check falha. Cada passo leva o banco em `scope`; enquanto roda, o check mostra em que banco está."""
-    import app.runner.run as rr
-    seen = []
-    real = rr._execute_one
+def test_whitelabel_do_ambiente_tem_um_check_por_banco(hub, provider, baselines, banco_x):
+    """whitelabel:dev ganha um check no clientea:dev (baseline padrão, sem iam.only_x) e outro no x:dev (com), na mesma
+    rodada. O primeiro reprova, mas a requisição só é reprovada quando a rodada inteira termina."""
+    dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
+    rid = hub.execute("""INSERT INTO requests (requester_id, title, mode, scope, input)
+                         VALUES (%s, 'Só no x', 'sql', 'whitelabel:dev', %s) RETURNING id""", (dev, Jsonb(ONLY_X))).fetchone()["id"]
+    assert publish_one(hub, provider, only_request_id=rid)
+    runs = hub.execute("""SELECT cr.id, cr.scope, cr.batch FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
+                          WHERE m.request_id = %s ORDER BY cr.id""", (rid,)).fetchall()
+    assert [r["scope"] for r in runs] == ["clientea:dev", "x:dev"] and len({r["batch"] for r in runs}) == 1
 
-    def spy(cfg_, hub_, provider_, job, scope, database):
-        r = hub.execute("SELECT result, log FROM check_runs WHERE id = %s", (job["check_run_id"],)).fetchone()
-        seen.append(([(d["scope"], d["status"]) for d in r["result"]["databases"]],
-                     [(x["scope"], x["name"]) for x in r["result"]["steps"]], r["log"]))
-        return real(cfg_, hub_, provider_, job, scope, database)
+    assert run_check_one(hub, provider, baselines, only_check_run_id=runs[0]["id"])
+    first = hub.execute("SELECT status, result FROM check_runs WHERE id = %s", (runs[0]["id"],)).fetchone()
+    assert first["status"] == "failed"
+    assert {s["name"]: s["status"] for s in first["result"]["steps"]}["aplicar"] == "failed"   # sem prefixo do banco
+    req = hub.execute("SELECT status FROM requests WHERE id = %s", (rid,)).fetchone()
+    assert req["status"] == "checking"                                       # o x:dev ainda está na fila
+    mig = hub.execute("SELECT migration_id FROM check_runs WHERE id = %s", (runs[0]["id"],)).fetchone()["migration_id"]
+    assert hub.execute("SELECT check_batch_status(%s) AS s", (mig,)).fetchone()["s"] == "running"
 
-    monkeypatch.setattr(rr, "_execute_one", spy)
-    _, run, decisions = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="whitelabel:dev")
-    assert seen[0][0] == [("clientea:dev", "running"), ("x:dev", "waiting")] and seen[0][1] == []
-    assert seen[1][0] == [("clientea:dev", "failed"), ("x:dev", "running")]
-    assert ("clientea:dev", "reaplicar") in seen[1][1] and "## banco clientea:dev" in seen[1][2]
-
-    st = {(x["scope"], x["name"]): x["status"] for x in run["result"]["steps"]}
-    assert (st[("clientea:dev", "aplicar")], st[("x:dev", "aplicar")]) == ("failed", "passed")
-    assert [(d["scope"], d["status"]) for d in run["result"]["databases"]] == [("clientea:dev", "failed"), ("x:dev", "succeeded")]
-    assert run["status"] == "failed"
-    assert run["result"]["baseline"] == "clientea:dev: padrão (HUB_BASELINE_FILE), x:dev: x-dev.sql"
-    assert "## banco x:dev" in run["log"]
-    assert "clientea:dev · aplicar:" in decisions[0]["reason"]
+    assert run_check_one(hub, provider, baselines, only_check_run_id=runs[1]["id"])
+    second = hub.execute("SELECT status, result FROM check_runs WHERE id = %s", (runs[1]["id"],)).fetchone()
+    assert (second["status"], second["result"]["baseline"]) == ("succeeded", "x-dev.sql")
+    assert hub.execute("SELECT status FROM requests WHERE id = %s", (rid,)).fetchone()["status"] == "rejected"
+    [d] = hub.execute("""SELECT d.reason, d.check_run_id FROM decisions d JOIN migrations m ON m.id = d.migration_id
+                         WHERE m.request_id = %s""", (rid,)).fetchall()
+    assert "clientea:dev · aplicar:" in d["reason"] and d["check_run_id"] == runs[1]["id"]
 
 
 def test_whitelabel_de_ambiente_sem_banco_e_erro_do_hub(hub, provider, cfg):

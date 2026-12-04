@@ -637,12 +637,12 @@ paths:
       operationId: rerunChecks
       summary: Rodar os checks de novo ("testar agora")
       description: |
-        Coloca uma nova execução na fila do runner, com o mesmo fluxo de sempre, do zero. Só DBA. Se o
-        commit é o mais recente e não tem decisão de DBA, a requisição volta para `awaiting_checks` e o
-        resultado do novo check vale para ela.
+        Coloca uma nova rodada na fila do runner (um check por banco do escopo), com o mesmo fluxo de sempre, do
+        zero. Só DBA. Se o commit é o mais recente e não tem decisão de DBA, a requisição volta para
+        `awaiting_checks` e o resultado da nova rodada vale para ela.
       responses:
         "202":
-          description: Execução criada em `queued`.
+          description: Rodada criada em `queued`; a resposta é o primeiro check dela.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CheckRun" }
@@ -1942,6 +1942,7 @@ components:
           description: Avisos do lint no último check que terminou (operação irreversível, índice sem CONCURRENTLY...).
           items: { $ref: "#/components/schemas/LintFinding" }
         latest_check_status:
+          description: Estado da rodada mais recente (rodando enquanto algum banco roda; `failed` se algum reprovou).
           oneOf:
             - $ref: "#/components/schemas/CheckRunStatus"
             - type: "null"
@@ -1963,10 +1964,21 @@ components:
 
     CheckRun:
       type: object
-      required: [id, migration_id, status, requested_by, created_at]
+      required: [id, migration_id, scope, batch, status, requested_by, created_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         migration_id: { type: integer, format: int64 }
+        scope:
+          type: [string, "null"]
+          description: |
+            O banco (`cliente:ambiente`) em que o check roda. Numa migration de `whitelabel:<ambiente>`, cada banco
+            ativo do ambiente tem o próprio check. `null` nos checks antigos e quando o ambiente não tem banco ativo.
+        batch:
+          type: integer
+          format: int64
+          description: |
+            A rodada: os checks da migration criados juntos, um por banco. A requisição só anda quando a rodada
+            inteira termina (reprovada se algum banco reprovou; `awaiting_dba` se todos passaram).
         status: { $ref: "#/components/schemas/CheckRunStatus" }
         requested_by:
           description: Quem disparou o check pelo "testar agora". `null` quando foi o fluxo automático.

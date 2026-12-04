@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { SqlBlock } from "../components/Code";
-import { resultOf } from "../components/CheckRunView";
+import { batchesOf, resultOf } from "../components/CheckRunView";
 import { useSession } from "../session";
 import type { CheckRun, RequestDetail, ReviewQueueItem } from "../types";
 
@@ -84,9 +84,10 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
   const [detail, setDetail] = useState<RequestDetail | null>(null);
   useEffect(() => { api.getRequest(r.id).then(setDetail).catch(() => setDetail(null)); }, [r.id]);
   const runs: CheckRun[] = detail?.migrations.find((x) => x.id === m.id)?.check_runs ?? [];
-  const run = runs.at(-1) ?? null;
-  const steps = run ? resultOf(run).steps ?? [] : [];
-  const baseline = run ? (resultOf(run) as { baseline?: string }).baseline : undefined;
+  const batch = batchesOf(runs)[0] ?? [];          // a rodada mais recente: um check por banco
+  const steps = batch.flatMap((b) => (resultOf(b).steps ?? []).map((s) => ({ ...s, scope: b.scope ?? undefined })));
+  const baseline = batch.map((b) => resultOf(b).baseline && (batch.length > 1 ? `${b.scope}: ${resultOf(b).baseline}` : resultOf(b).baseline))
+    .filter(Boolean).join(", ") || undefined;
   const f = flags(item);
   return (
     <section className="queue-preview" aria-label={`Resumo da requisição ${r.id}`}>
@@ -116,7 +117,7 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
           {!detail ? <span className="muted small">Carregando…</span> : !steps.length ? <span className="muted small">Sem passos.</span> : (
             <ul className="queue-steps">
               {steps.map((s) => (
-                <li key={`${s.scope}-${s.name}`}><span>{(resultOf(run!).databases?.length ?? 0) > 1 ? `${s.scope} · ${s.name}` : s.name}</span><span className={s.status === "passed" ? "ok-text" : s.status === "failed" ? "bad-text" : "muted"}>{STEP_LABEL[s.status] ?? s.status}</span></li>
+                <li key={`${s.scope}-${s.name}`}><span>{batch.length > 1 ? `${s.scope} · ${s.name}` : s.name}</span><span className={s.status === "passed" ? "ok-text" : s.status === "failed" ? "bad-text" : "muted"}>{STEP_LABEL[s.status] ?? s.status}</span></li>
               ))}
             </ul>
           )}

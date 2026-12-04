@@ -65,3 +65,6 @@ databaseChangeLog:
   - include:
       file: changes/0021_target_baseline_captured.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0022_check_run_per_database.sql
+      relativeToChangelogFile: true
