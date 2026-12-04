@@ -272,7 +272,7 @@ describe("fila do DBA", () => {
     expect(within(list).getByText("irreversível")).toBeInTheDocument();
     const preview = screen.getByRole("region", { name: "Resumo da requisição 7" });
     expect(within(preview).getByRole("link", { name: "Abrir para decidir" })).toHaveAttribute("href", "/requests/7");
-    expect(within(preview).getByText("operação irreversível")).toBeInTheDocument();
+    expect(within(preview).getByText("Operação irreversível")).toBeInTheDocument();
     expect(await within(preview).findByText("preparar")).toBeInTheDocument();
     expect(screen.queryByLabelText("Motivo da decisão")).not.toBeInTheDocument();   // a decisão é no detalhe
 
@@ -280,6 +280,52 @@ describe("fila do DBA", () => {
     const second = screen.getByRole("region", { name: "Resumo da requisição 8" });
     expect(within(second).getByRole("link", { name: "Abrir para decidir" })).toHaveAttribute("href", "/requests/8");
     expect(second).toHaveTextContent("CREATE INDEX ix ON fin.feng_antifraud");
+  });
+
+  it("requisição feita por IA mostra o card no resumo; a feita pela tela não", async () => {
+    const m = detail().migrations[0];
+    const ai = { request: request({ id: 7, created_via: "mcp" }), migration: m };
+    const web = { request: request({ id: 8, title: "Feita na tela" }), migration: { ...m, id: 6 } };
+    fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [ai, web] } },
+      { path: "/requests/7", body: detail({ migrations: [m] }) }, { path: "/requests/8", body: detail({ id: 8, migrations: [] }) }]);
+    renderAt("/review");
+    const first = await screen.findByRole("region", { name: "Resumo da requisição 7" });
+    expect(within(first).getByText("Feita por IA")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /#8 Feita na tela/ }));
+    expect(within(screen.getByRole("region", { name: "Resumo da requisição 8" })).queryByText("Feita por IA")).not.toBeInTheDocument();
+  });
+
+  it("pagina a lista (7 por página) e junta as páginas da API pelo cursor", async () => {
+    const m = detail().migrations[0];
+    const mk = (id: number) => ({ request: request({ id, title: `Req ${id}` }), migration: { ...m, id: 100 + id } });
+    const calls = fakeApi([...base(BIA),
+      { path: "/review-queue?limit=50", body: { items: Array.from({ length: 6 }, (_, i) => mk(i + 1)), next_cursor: "abc" } },
+      { path: "/review-queue?cursor=abc&limit=50", body: { items: Array.from({ length: 5 }, (_, i) => mk(i + 7)), next_cursor: null } },
+      { path: /^\/requests\/\d+$/, body: detail({ migrations: [] }) }]);
+    renderAt("/review");
+    const list = await screen.findByRole("navigation", { name: "Requisições aguardando decisão" });
+    expect(calls.filter((c) => c.path.startsWith("/review-queue"))).toHaveLength(2);
+    expect(within(list).getByText("Aguardando decisão · 11")).toBeInTheDocument();
+    expect(within(list).getAllByRole("button", { name: /^#\d+ Req/ })).toHaveLength(7);
+    expect(within(list).getByText("1–7 de 11")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Anterior" })).toBeDisabled();
+
+    await userEvent.click(within(list).getByRole("button", { name: "Próxima" }));
+    expect(within(list).getAllByRole("button", { name: /^#\d+ Req/ })).toHaveLength(4);
+    expect(within(list).getByText("8–11 de 11")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Próxima" })).toBeDisabled();
+    expect(await screen.findByRole("region", { name: "Resumo da requisição 8" })).toBeInTheDocument();   // seleciona a 1ª da página
+    await userEvent.click(within(list).getByRole("button", { name: "Anterior" }));
+    expect(within(list).getByRole("button", { name: /^#1 Req 1/ })).toBeInTheDocument();
+  });
+
+  it("com até 7 requisições não mostra paginação", async () => {
+    const m = detail().migrations[0];
+    fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: m }] } },
+      { path: "/requests/7", body: detail({ migrations: [m] }) }]);
+    renderAt("/review");
+    await screen.findByRole("navigation", { name: "Requisições aguardando decisão" });
+    expect(screen.queryByRole("group", { name: "Paginação" })).not.toBeInTheDocument();
   });
 
   it("irreversível: aprovar fica vermelho e só libera depois da confirmação", async () => {

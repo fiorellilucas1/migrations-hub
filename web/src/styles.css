@@ -592,6 +592,23 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 .queue-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
 .queue-steps li { display: flex; justify-content: space-between; gap: 8px; }
 .queue-baseline { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.queue-pager { display: grid; justify-items: center; gap: 8px; padding: 10px 6px 4px; margin-top: 4px; border-top: 1px solid var(--line); }
+.queue-pager button { min-width: 34px; padding: 5px 10px; font-size: 13px; }
+.queue-pager button.current { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+/* Avisos do resumo: todos do mesmo tamanho (largura fixa, linhas da grade iguais), lado a lado, quebrando antes do botão. */
+.queue-notes { display: grid; grid-template-columns: repeat(auto-fill, 300px); grid-auto-rows: 1fr; gap: 10px; margin-top: 8px; }
+.note-card { --tone: var(--accent); display: flex; align-items: center; gap: 10px; box-sizing: border-box; min-width: 0;
+  padding: 8px 14px 8px 8px; border-radius: 10px; border: 1px solid var(--accent-wash-line); background: var(--accent-wash); color: var(--muted); }
+.note-card strong { font-size: 13px; font-weight: 600; color: var(--accent-dark); }
+/* A linha de apoio reserva sempre 2 linhas: o bloco de texto tem a mesma altura em todos os cards, e título e ícone
+   ficam na mesma altura mesmo quando o texto cabe numa linha só. */
+.note-card .small { min-height: 2lh; }
+.note-card-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 16%, transparent); }
+.note-card.warn { --tone: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+.note-card.warn strong { color: var(--warn-text); }
+.note-card.bad { --tone: var(--bad); background: var(--bad-bg); border-color: var(--bad-line); }
+.note-card.bad strong { color: var(--bad-text); }
 
 /* Nova requisição pelo schema: três painéis com fundos diferentes (schemas mais fundo, tabelas, detalhe) e
    o detalhe com cabeçalho elevado e abas Colunas / Índices e restrições / Sequências. */
