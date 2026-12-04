@@ -69,7 +69,8 @@ function CheckCard({ run, selected, onSelect }: { run: CheckRun; selected: boole
       aria-label={`Check #${run.id}`} onClick={onSelect}>
       <span className="row" style={{ gap: 6 }}><strong>Check #{run.id}</strong><StatusBadge status={run.status} /></span>
       <span className="step-bar" aria-hidden="true">
-        {steps.length ? steps.map((s) => <span key={s.name} className={`seg ${stepTone(s, run)}`} title={`${s.name}: ${s.status}`} />)
+        {steps.length ? steps.map((s) => <span key={`${s.scope}-${s.name}`} className={`seg ${stepTone(s, run)}`}
+          title={`${s.scope ? `${s.scope} · ` : ""}${s.name}: ${s.status}`} />)
           : <span className="seg na" style={{ flex: 6 }} />}
       </span>
       <span className="tl-meta">{who(run)} · {fmtHour(run.finished_at ?? run.created_at)}{n > 0 && ` · ${n} achado(s) do lint`}</span>

@@ -23,7 +23,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import psycopg
 from psycopg import Connection, sql
@@ -86,6 +86,8 @@ class Outcome:
     schema_diff: str | None = None
     error: str | None = None
     baseline: str | None = None
+    # Um item por banco do check: {scope, status (waiting, running, succeeded, failed, error), baseline}.
+    databases: list[dict[str, Any]] = field(default_factory=list)
 
     def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None) -> None:
         self.steps.append({"name": name, "status": status, "seconds": seconds, "detail": detail})
@@ -101,7 +103,8 @@ class Outcome:
     def result(self) -> dict[str, Any]:
         return {"steps": self.steps, "generated_sql": self.generated_sql, "rollback_sql": self.rollback_sql, "lint": self.findings,
                 "warnings": [f for f in self.findings if f["level"] == lint_mod.WARNING],
-                "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline}
+                "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline,
+                "databases": self.databases}
 
 
 # --- baseline --------------------------------------------------------------
@@ -285,25 +288,34 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
 
 # --- execução --------------------------------------------------------------
 
-def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
+def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict,
+            progress: Callable[[Outcome], None] | None = None) -> Outcome:
     """O check da migration. No escopo de um banco, contra a baseline dele. Em `whitelabel:<ambiente>`, contra a
-    de cada banco do ambiente, um depois do outro; os passos vêm com o nome do banco ("flamengo:dev · aplicar")."""
+    de cada banco do ambiente, um depois do outro. Cada passo leva o banco em `scope`; o log de cada banco começa com
+    `## banco <escopo>`. `progress` recebe o resultado parcial quando um banco começa e quando termina."""
     scopes = db_scopes(hub, job["scope"])
     if not scopes:
         out = Outcome(error=f"InfraError: nenhum banco ativo no ambiente de {job['scope']}; cadastre um banco antes")
         out.step("preparar", FAILED, 0.0, out.error)
         return out
-    if scopes == [job["scope"]]:
-        return _execute_one(cfg, hub, provider, job, job["scope"], f"run_{job['check_run_id']}")
-    return _combine([(s, _execute_one(cfg, hub, provider, job, s, f"run_{job['check_run_id']}_{i}"))
-                     for i, s in enumerate(scopes)])
+    dbs = [{"scope": s, "status": "waiting", "baseline": None} for s in scopes]
+    outs: list[tuple[str, Outcome]] = []
+    for i, scope in enumerate(scopes):
+        dbs[i]["status"] = "running"
+        if progress:
+            progress(_combine(outs, dbs))
+        database = f"run_{job['check_run_id']}" if len(scopes) == 1 else f"run_{job['check_run_id']}_{i}"
+        o = _execute_one(cfg, hub, provider, job, scope, database)
+        dbs[i].update(status=o.status(), baseline=o.baseline)
+        outs.append((scope, o))
+    return _combine(outs, dbs)
 
 
-def _combine(outs: list[tuple[str, Outcome]]) -> Outcome:
-    """Junta os checks de vários bancos num resultado só: passos com o nome do banco, o SQL do primeiro que gerou."""
-    out = Outcome()
+def _combine(outs: list[tuple[str, Outcome]], dbs: list[dict]) -> Outcome:
+    """Junta os checks dos bancos num resultado só: cada passo com o banco em `scope`, o SQL do primeiro que gerou."""
+    out = Outcome(databases=[dict(d) for d in dbs])
     for scope, o in outs:
-        out.steps += [{**st, "name": f"{scope} · {st['name']}"} for st in o.steps]
+        out.steps += [{**st, "scope": scope} for st in o.steps]
         out.log.append(f"## banco {scope} (baseline {o.baseline})")
         out.log += o.log
         out.generated_sql = out.generated_sql or o.generated_sql
@@ -312,8 +324,9 @@ def _combine(outs: list[tuple[str, Outcome]]) -> Outcome:
         if o.schema_diff:
             out.schema_diff = (out.schema_diff + "\n\n" if out.schema_diff else "") + f"## {scope}\n{o.schema_diff}"
         if o.error:
-            out.error = (out.error + " | " if out.error else "") + f"{scope}: {o.error}"
-    out.baseline = ", ".join(f"{s}: {o.baseline}" for s, o in outs)
+            out.error = (out.error + " | " if out.error else "") + (f"{scope}: {o.error}" if len(dbs) > 1 else o.error)
+    out.baseline = (outs[0][1].baseline if len(dbs) == 1 and outs
+                    else ", ".join(f"{s}: {o.baseline}" for s, o in outs) or None)
     return out
 
 
@@ -614,7 +627,8 @@ PICK = """
 
 
 def _reason(outcome: Outcome) -> str:
-    parts = [f"{s['name']}: {s['detail'] or 'falhou'}" for s in outcome.failed_steps()]
+    many = len(outcome.databases) > 1
+    parts = [f"{s['scope'] + ' · ' if many else ''}{s['name']}: {s['detail'] or 'falhou'}" for s in outcome.failed_steps()]
     return "Checks reprovaram. " + " | ".join(parts)
 
 
@@ -636,7 +650,10 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
 
     log.info("check %s (requisição %s, commit %s)", job["check_run_id"], job["request_id"], job["commit_sha"][:12])
     try:
-        outcome = execute(cfg, hub, provider, job)
+        def progress(partial: Outcome) -> None:  # a tela mostra em que banco o check está
+            hub.execute("UPDATE check_runs SET result = %s, log = %s WHERE id = %s AND status = 'running'",
+                        (Jsonb(partial.result()), "\n\n".join(partial.log)[-LOG_LIMIT:], job["check_run_id"]))
+        outcome = execute(cfg, hub, provider, job, progress)
     except Exception as e:  # qualquer coisa inesperada é problema do hub
         outcome = Outcome(error=f"{type(e).__name__}: {e}")
         log.exception("erro inesperado no check %s", job["check_run_id"])

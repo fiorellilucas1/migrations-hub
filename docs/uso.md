@@ -459,7 +459,7 @@ curl -s -b dba2.txt -H 'content-type: application/json' "$API/migrations/$MIG/de
 
 ### 4.8 Escopos: um banco ou todos os do ambiente
 
-Cada requisição vale para um escopo. Com `"scope": "teste:dev"`, ela vale só para o banco `teste/dev`: o arquivo vai para `changelogs/teste-dev/`, e o check roda na v0 dele com o filtro `whitelabel-dev or teste-dev`. Com `"scope": "whitelabel:dev"`, ela vale para todos os bancos de dev: o check roda na v0 de cada um, e os passos vêm com o nome do banco ("teste:dev · aplicar"). Levar a mesma mudança para o prod é outra requisição, no escopo do prod.
+Cada requisição vale para um escopo. Com `"scope": "teste:dev"`, ela vale só para o banco `teste/dev`: o arquivo vai para `changelogs/teste-dev/`, e o check roda na v0 dele com o filtro `whitelabel-dev or teste-dev`. Com `"scope": "whitelabel:dev"`, ela vale para todos os bancos de dev: o check roda na v0 de cada um, e a tela do check mostra uma aba por banco, com o estado de cada um (aguardando, rodando, passou, reprovou). Levar a mesma mudança para o prod é outra requisição, no escopo do prod.
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{

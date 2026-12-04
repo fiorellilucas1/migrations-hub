@@ -225,7 +225,7 @@ def test_status_checking_so_enquanto_o_runner_roda(hub, provider, cfg, monkeypat
     hub.execute("UPDATE requests SET status = 'awaiting_checks' WHERE id = %s", (req["id"],))
     seen = {}
 
-    def fake_execute(cfg_, hub_, provider_, job):
+    def fake_execute(cfg_, hub_, provider_, job, progress=None):
         seen["status"] = hub.execute("SELECT status FROM requests WHERE id = %s", (req["id"],)).fetchone()["status"]
         return rr.Outcome(error="InfraError: simulado")
 
@@ -264,6 +264,8 @@ def test_migration_do_banco_usa_a_baseline_dele(hub, provider, baselines):
     req, run, _ = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="x:dev")
     assert run["status"] == "succeeded", run["result"]
     assert run["result"]["baseline"] == "x-dev.sql"
+    assert run["result"]["databases"] == [{"scope": "x:dev", "status": "succeeded", "baseline": "x-dev.sql"}]
+    assert {x["scope"] for x in run["result"]["steps"]} == {"x:dev"}
     assert "### baseline: x-dev.sql" in run["log"]
     assert "--label-filter=whitelabel-dev or x-dev" in run["log"]
     assert req["status"] == "awaiting_dba"
@@ -276,17 +278,32 @@ def test_banco_sem_baseline_propria_usa_a_padrao(hub, provider, baselines):
     assert run["status"] == "failed"                      # iam.only_x só existe no banco x:dev
 
 
-def test_whitelabel_do_ambiente_e_checado_em_cada_banco_dele(hub, provider, baselines, banco_x):
+def test_whitelabel_do_ambiente_e_checado_em_cada_banco_dele(hub, provider, baselines, banco_x, monkeypatch):
     """whitelabel:dev roda no clientea:dev (baseline padrão, sem iam.only_x) e no x:dev (com): passa num, falha no outro,
-    e o check falha. Os passos vêm com o nome do banco."""
-    _, run, _ = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="whitelabel:dev")
-    names = [st["name"] for st in run["result"]["steps"]]
-    assert names[0] == "clientea:dev · preparar" and "x:dev · reaplicar" in names
-    st = {x["name"]: x["status"] for x in run["result"]["steps"]}
-    assert (st["clientea:dev · aplicar"], st["x:dev · aplicar"]) == ("failed", "passed")
+    e o check falha. Cada passo leva o banco em `scope`; enquanto roda, o check mostra em que banco está."""
+    import app.runner.run as rr
+    seen = []
+    real = rr._execute_one
+
+    def spy(cfg_, hub_, provider_, job, scope, database):
+        r = hub.execute("SELECT result, log FROM check_runs WHERE id = %s", (job["check_run_id"],)).fetchone()
+        seen.append(([(d["scope"], d["status"]) for d in r["result"]["databases"]],
+                     [(x["scope"], x["name"]) for x in r["result"]["steps"]], r["log"]))
+        return real(cfg_, hub_, provider_, job, scope, database)
+
+    monkeypatch.setattr(rr, "_execute_one", spy)
+    _, run, decisions = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="whitelabel:dev")
+    assert seen[0][0] == [("clientea:dev", "running"), ("x:dev", "waiting")] and seen[0][1] == []
+    assert seen[1][0] == [("clientea:dev", "failed"), ("x:dev", "running")]
+    assert ("clientea:dev", "reaplicar") in seen[1][1] and "## banco clientea:dev" in seen[1][2]
+
+    st = {(x["scope"], x["name"]): x["status"] for x in run["result"]["steps"]}
+    assert (st[("clientea:dev", "aplicar")], st[("x:dev", "aplicar")]) == ("failed", "passed")
+    assert [(d["scope"], d["status"]) for d in run["result"]["databases"]] == [("clientea:dev", "failed"), ("x:dev", "succeeded")]
     assert run["status"] == "failed"
     assert run["result"]["baseline"] == "clientea:dev: padrão (HUB_BASELINE_FILE), x:dev: x-dev.sql"
     assert "## banco x:dev" in run["log"]
+    assert "clientea:dev · aplicar:" in decisions[0]["reason"]
 
 
 def test_whitelabel_de_ambiente_sem_banco_e_erro_do_hub(hub, provider, cfg):

@@ -49,8 +49,12 @@ export type GitCommit = GitBranch["commits"][number];
 export type DevUser = { github_id: number; github_login: string; name?: string | null; role: S["Role"]; can_approve: boolean };
 
 /** `CheckRun.result` vem como objeto livre no contrato; este é o formato que o runner grava. */
-export type CheckStep = { name: string; status: "passed" | "failed" | "skipped"; seconds: number; detail: string | null };
+export type CheckStep = { name: string; status: "passed" | "failed" | "skipped"; seconds: number; detail: string | null;
+  scope?: string };
+/** Um banco do check (whitelabel:<ambiente> roda em cada banco do ambiente, um depois do outro). */
+export type CheckDatabase = { scope: string; status: "waiting" | "running" | "succeeded" | "failed" | "error"; baseline: string | null };
 export type CheckResult = {
+  databases?: CheckDatabase[];
   steps?: CheckStep[];
   generated_sql?: string | null;
   lint?: LintFinding[];

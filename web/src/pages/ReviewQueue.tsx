@@ -116,7 +116,7 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
           {!detail ? <span className="muted small">Carregando…</span> : !steps.length ? <span className="muted small">Sem passos.</span> : (
             <ul className="queue-steps">
               {steps.map((s) => (
-                <li key={s.name}><span>{s.name}</span><span className={s.status === "passed" ? "ok-text" : s.status === "failed" ? "bad-text" : "muted"}>{STEP_LABEL[s.status] ?? s.status}</span></li>
+                <li key={`${s.scope}-${s.name}`}><span>{(resultOf(run!).databases?.length ?? 0) > 1 ? `${s.scope} · ${s.name}` : s.name}</span><span className={s.status === "passed" ? "ok-text" : s.status === "failed" ? "bad-text" : "muted"}>{STEP_LABEL[s.status] ?? s.status}</span></li>
               ))}
             </ul>
           )}
