@@ -529,3 +529,38 @@ def test_escopo_de_cliente_so_com_banco_cadastrado_tem_o_schema_lido(hub, provid
     finally:
         hub.execute("DELETE FROM scope_schema WHERE scope = 'so_banco:dev'")
         hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))
+
+
+def test_banco_com_v0_em_andamento_nao_e_lido_com_a_baseline_errada(hub, provider, cfg, monkeypatch):
+    """A corrida do cadastro: enquanto a v0 do banco está na fila, o runner não lê o schema dele (pegaria a baseline
+    padrão). E se a baseline muda no meio da leitura, a leitura é descartada."""
+    import app.runner.run as rr
+    tid = hub.execute("""INSERT INTO target_databases (client, environment, connection_ref, baseline_status)
+                         VALUES ('corrida', 'dev', 'secret/corrida', 'pending') RETURNING id""").fetchone()["id"]
+    try:
+        hub.execute("DELETE FROM scope_schema WHERE scope = 'corrida:dev'")
+        while refresh_scope_schema(cfg, hub, provider):
+            pass
+        assert hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'corrida:dev'").fetchone() is None
+
+        hub.execute("UPDATE target_databases SET baseline_status = 'ok' WHERE id = %s", (tid,))
+        real, calls = rr.choose_baseline, []
+
+        def changes_midway(cfg_, hub_, scope):
+            src = real(cfg_, hub_, scope)
+            if scope == "corrida:dev":
+                calls.append(scope)
+                if len(calls) == 2:                     # a v0 registrou durante a leitura
+                    return rr.BaselineSource(name="nova", digest="0" * 64, path=src.path)
+            return src
+        monkeypatch.setattr(rr, "choose_baseline", changes_midway)
+        for _ in range(40):
+            if hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'corrida:dev'").fetchone() or len(calls) >= 6:
+                break
+            refresh_scope_schema(cfg, hub, provider)
+        assert len(calls) >= 3                            # a primeira leitura foi descartada e refeita
+        row = hub.execute("SELECT baseline FROM scope_schema WHERE scope = 'corrida:dev'").fetchone()
+        assert row is not None
+    finally:
+        hub.execute("DELETE FROM scope_schema WHERE scope LIKE 'corrida%%' OR scope LIKE 'whitelabel%%'")
+        hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))

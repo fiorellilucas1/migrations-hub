@@ -502,25 +502,47 @@ REFRESH_RETRY_SECONDS = 60.0
 _REFRESH_FAILED: dict[str, float] = {}  # escopo → quando falhou; tenta de novo depois de REFRESH_RETRY_SECONDS
 
 
+V0_IN_PROGRESS = ("pending", "running", "captured")
+
+
+def _v0_in_progress(hub: Connection, db: str) -> bool:
+    """O banco cadastrado ainda está com a v0 na fila ou sendo tirada: ler agora pegaria a baseline errada."""
+    client, env = scope_parts(db)
+    return hub.execute("SELECT 1 FROM target_databases WHERE client = %s AND environment = %s AND is_active "
+                       "AND baseline_status = ANY(%s)", (client, env, list(V0_IN_PROGRESS))).fetchone() is not None
+
+
 def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvider) -> bool:
     """Com a fila vazia: monta (ou reaproveita) o modelo de um escopo desatualizado e lê o schema dele.
-    Devolve False se não havia nada para refazer. Erros ficam no log; a próxima volta tenta de novo."""
+    Devolve False se não havia nada para refazer agora. Erros ficam no log; a próxima volta tenta de novo.
+
+    Um banco com a v0 em andamento espera (não lê com a baseline de antes). E se a baseline do banco mudar enquanto
+    ele é lido (a v0 registrou no meio), a leitura é descartada e o banco fica para a próxima volta."""
     scopes, _ = stale_scopes(hub)
     now = time.monotonic()
-    scopes = [s for s in scopes if now - _REFRESH_FAILED.get(s, -REFRESH_RETRY_SECONDS) >= REFRESH_RETRY_SECONDS]
-    if not scopes:
-        return False
-    scope = scopes[0]
-    if "@" not in scope and is_shared(scope):
-        if _refresh_shared(hub, scope):
-            return True
-        _REFRESH_FAILED[scope] = time.monotonic()   # espera os bancos dele; segue para os outros
-        return False
-    db = scope.replace("@", ":")                     # whitelabel@dev é o banco whitelabel:dev
+    for scope in scopes:
+        if now - _REFRESH_FAILED.get(scope, -REFRESH_RETRY_SECONDS) < REFRESH_RETRY_SECONDS:
+            continue
+        if "@" not in scope and is_shared(scope):
+            if _refresh_shared(hub, scope):
+                return True
+            _REFRESH_FAILED[scope] = time.monotonic()   # espera os bancos dele; segue para os outros
+            continue
+        db = scope.replace("@", ":")                     # whitelabel@dev é o banco whitelabel:dev
+        if _v0_in_progress(hub, db):
+            continue
+        return _refresh_db(cfg, hub, provider, scope, db)
+    return False
+
+
+def _refresh_db(cfg: RunnerConfig, hub: Connection, provider: GitProvider, scope: str, db: str) -> bool:
     try:
         src = choose_baseline(cfg, hub, db)
         template, version = main_template(cfg, hub, provider, db, src)
         columns, objects = read_schema(cfg, template)
+        if _v0_in_progress(hub, db) or choose_baseline(cfg, hub, db).digest != src.digest:
+            log.info("a baseline de %s mudou durante a leitura; lê de novo na próxima volta", scope)
+            return True
         hub.execute(
             """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
                VALUES (%s, %s, %s, %s, %s, now())
