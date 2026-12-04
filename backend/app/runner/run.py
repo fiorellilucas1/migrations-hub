@@ -31,6 +31,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
+from ..schema_state import KNOWN_SCOPES
 from ..generation import scope_label
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
@@ -476,9 +477,9 @@ def stale_scopes(hub: Connection) -> tuple[list[str], int]:
     Registrar uma baseline marca o estado com main_version = -1 (ver app/baselines.py)."""
     current = main_version(hub)
     rows = hub.execute(
-        """SELECT s.scope FROM (SELECT 'whitelabel' AS scope UNION SELECT DISTINCT scope FROM requests) s
-           LEFT JOIN scope_schema ss ON ss.scope = s.scope
-           WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
+        f"""SELECT s.scope FROM ({KNOWN_SCOPES}) s
+            LEFT JOIN scope_schema ss ON ss.scope = s.scope
+            WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
     return [r["scope"] for r in rows], current
 
 

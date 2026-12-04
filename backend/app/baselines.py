@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import os
 import sys
 from typing import Any
@@ -34,6 +35,15 @@ def file_path(scope: str) -> str:
     return f"baselines/{scope_label(scope)}.sql"
 
 
+# Linhas que o pg_dump/pg_restore recentes põem com uma chave aleatória a cada execução (proteção do psql contra
+# meta-comandos no dump). Fora delas, o mesmo dump dá o mesmo arquivo: mesmo sha256 e nenhum commit novo.
+_VOLATILE = re.compile(r"^\\(un)?restrict\s.*$\n?", re.M)
+
+
+def normalize(content: str) -> str:
+    return _VOLATILE.sub("", content)
+
+
 def validate(scope: str, content: str) -> None:
     if not SCOPE.match(scope):
         raise BaselineError(f"escopo '{scope}' inválido; use whitelabel ou client:<nome>")
@@ -50,6 +60,7 @@ def register(conn: Connection, provider: GitProvider, *, scope: str, content: st
     cria commit novo (o registro aponta para o mesmo commit). O estado do schema do escopo (e, para a `whitelabel`,
     o de todos os escopos) fica desatualizado e o runner refaz."""
     validate(scope, content)
+    content = normalize(content)
     if user:
         from .worker import author_email
         author = (user.get("name") or user["github_login"], author_email(user["github_id"], user["github_login"]))

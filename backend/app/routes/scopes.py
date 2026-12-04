@@ -13,19 +13,18 @@ from psycopg import Connection
 from ..auth import current_user
 from ..db import get_conn
 from ..generation import SCOPE
+from ..schema_state import KNOWN_SCOPES
 
 router = APIRouter(tags=["scopes"])
 
 
 @router.get("/scopes")
 def list_scopes(user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")) -> dict[str, Any]:
-    """`whitelabel`, um `client:<nome>` por cliente com banco ativo e os escopos já usados em requisições, cada um
-    dizendo se o schema já foi lido."""
+    """`whitelabel`, um `client:<nome>` por cliente com banco ativo, os escopos já usados em requisições e os que têm
+    baseline registrada, cada um dizendo se o schema já foi lido. O runner lê o schema desses mesmos escopos."""
     rows = conn.execute(
-        """SELECT s.scope, ss.main_version
-           FROM (SELECT 'whitelabel' AS scope
-                 UNION SELECT 'client:' || client FROM target_databases WHERE is_active
-                 UNION SELECT scope FROM requests) s
+        f"""SELECT s.scope, ss.main_version
+           FROM ({KNOWN_SCOPES}) s
            LEFT JOIN scope_schema ss ON ss.scope = s.scope
            ORDER BY s.scope <> 'whitelabel', s.scope""").fetchall()
     return {"items": [{"scope": r["scope"], "schema_ready": r["main_version"] is not None} for r in rows]}
