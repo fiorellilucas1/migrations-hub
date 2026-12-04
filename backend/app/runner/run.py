@@ -31,8 +31,9 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
-from ..schema_state import KNOWN_SCOPES
-from ..generation import is_shared, scope_label, scope_parts, target_labels
+from .. import checks
+from ..schema_state import STATE_KEYS
+from ..generation import is_shared, scope_label, scope_parts, state_key, target_labels
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
 from . import schema
@@ -131,7 +132,8 @@ def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> Ba
     1. a registrada no repositório de changelogs (hub.baselines), tirada do banco no cadastro;
     2. transição, enquanto nada foi registrado: `<cliente>-<ambiente>.dump|.sql` na pasta HUB_BASELINES_DIR;
     3. a baseline única de HUB_BASELINE_FILE.
-    O escopo compartilhado (`whitelabel:<ambiente>`) não tem baseline: o check dele usa a de cada banco.
+    Um escopo de vários bancos (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`) não tem baseline: o check dele
+    usa a de cada banco.
     """
     if hub is not None:
         row = baselines_mod.current(hub, scope)
@@ -242,7 +244,7 @@ def cleanup_leftovers(cfg: RunnerConfig) -> None:
 # --- changelog montado na hora ---------------------------------------------
 
 def _labels(scope: str) -> str:
-    """Filtro de label de um banco (escopo `<cliente>:<ambiente>`): o dele e o compartilhado do ambiente."""
+    """Filtro de label de um banco (escopo `<cliente>:<ambiente>`): os escopos que valem para ele."""
     return target_labels(*scope_parts(scope))
 
 
@@ -275,11 +277,11 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
 # --- execução --------------------------------------------------------------
 
 def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
-    """O check da migration num banco (`job["db_scope"]`), contra a baseline dele. Numa migration de
-    `whitelabel:<ambiente>`, cada banco do ambiente tem o próprio check (app.checks.enqueue)."""
+    """O check da migration num banco (`job["db_scope"]`), contra a baseline dele. Numa migration de vários bancos
+    (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`), cada banco tem o próprio check (app.checks.enqueue)."""
     scope = job.get("db_scope") or (None if is_shared(job["scope"]) else job["scope"])
     if scope is None:
-        out = Outcome(error=f"InfraError: nenhum banco ativo no ambiente de {job['scope']}; cadastre um banco antes")
+        out = Outcome(error=f"InfraError: nenhum banco ativo no escopo {job['scope']}; cadastre um banco antes")
         out.step("preparar", FAILED, 0.0, out.error)
         return out
     return _execute_one(cfg, hub, provider, job, scope, f"run_{job['check_run_id']}")
@@ -483,14 +485,16 @@ def read_schema(cfg: RunnerConfig, database: str) -> tuple[dict[str, dict[str, A
 
 
 def stale_scopes(hub: Connection) -> tuple[list[str], int]:
-    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`.
-    Registrar uma baseline marca o estado com main_version = -1 (ver app/baselines.py)."""
+    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`: primeiro os de um
+    banco, depois os de vários (que são o comum deles). Registrar uma baseline marca o estado com main_version = -1
+    (ver app/baselines.py)."""
     current = main_version(hub)
     rows = hub.execute(
-        f"""SELECT s.scope FROM ({KNOWN_SCOPES}) s
+        f"""SELECT s.scope FROM ({STATE_KEYS}) s
             LEFT JOIN scope_schema ss ON ss.scope = s.scope
             WHERE ss.scope IS NULL OR ss.main_version <> %s
-            ORDER BY s.scope LIKE 'whitelabel:%%', s.scope""", (current,)).fetchall()
+            ORDER BY split_part(s.scope, ':', 1) = 'whitelabel' OR s.scope NOT LIKE '%%:%%', s.scope""",
+        (current,)).fetchall()
     return [r["scope"] for r in rows], current
 
 
@@ -507,11 +511,15 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
     if not scopes:
         return False
     scope = scopes[0]
-    if is_shared(scope):
-        return _refresh_shared(hub, scope)
+    if "@" not in scope and is_shared(scope):
+        if _refresh_shared(hub, scope):
+            return True
+        _REFRESH_FAILED[scope] = time.monotonic()   # espera os bancos dele; segue para os outros
+        return False
+    db = scope.replace("@", ":")                     # whitelabel@dev é o banco whitelabel:dev
     try:
-        src = choose_baseline(cfg, hub, scope)
-        template, version = main_template(cfg, hub, provider, scope, src)
+        src = choose_baseline(cfg, hub, db)
+        template, version = main_template(cfg, hub, provider, db, src)
         columns, objects = read_schema(cfg, template)
         hub.execute(
             """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
@@ -529,8 +537,9 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
 
 
 def shared_schema(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, list]]:
-    """O que todos os bancos têm em comum (colunas, índices, FKs e sequences com o mesmo nome): o schema do escopo
-    compartilhado. Uma migration `whitelabel:<ambiente>` roda em todos, então o modo guiado mostra só isso."""
+    """O que todos os bancos têm em comum (colunas, índices, FKs e sequences com o mesmo nome): o schema de um escopo
+    de vários bancos (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`). A migration roda em todos, então o modo
+    guiado mostra só isso."""
     first, rest = rows[0], rows[1:]
     columns = {k: v for k, v in first["columns"].items() if all(k in r["columns"] for r in rest)}
 
@@ -542,23 +551,21 @@ def shared_schema(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str,
 
 
 def _refresh_shared(hub: Connection, scope: str) -> bool:
-    """Schema do compartilhado = o comum aos bancos do ambiente; espera todos estarem lidos na versão atual."""
-    env = scope_parts(scope)[1]
+    """Schema de um escopo de vários bancos = o comum a eles; espera todos estarem lidos na versão atual."""
     current = main_version(hub)
-    rows = hub.execute(
-        """SELECT s.scope, s.main_version, s.columns, s.objects FROM target_databases t
-           LEFT JOIN scope_schema s ON s.scope = t.client || ':' || t.environment
-           WHERE t.is_active AND t.environment = %s ORDER BY t.client""", (env,)).fetchall()
+    members = [state_key(*scope_parts(db)) for db in checks.db_scopes(hub, scope)]
+    rows = [hub.execute("SELECT scope, main_version, columns, objects FROM scope_schema WHERE scope = %s",
+                        (k,)).fetchone() or {"scope": k, "main_version": None} for k in members]
     if not rows or any(r["main_version"] != current for r in rows):
-        return False                      # algum banco ainda não foi lido: o compartilhado espera
+        return False                      # algum banco ainda não foi lido: o escopo espera
     columns, objects = shared_schema(rows)
+    names = [r["scope"].replace("@", ":") for r in rows]
     hub.execute(
         """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
            VALUES (%s, %s, %s, %s, %s, now())
            ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version,
              baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, objects = EXCLUDED.objects, taken_at = now()""",
-        (scope, current, f"comum a {len(rows)} banco(s): {', '.join(r['scope'] for r in rows)}", Jsonb(columns),
-         Jsonb(objects)))
+        (scope, current, f"comum a {len(rows)} banco(s): {', '.join(names)}", Jsonb(columns), Jsonb(objects)))
     log.info("estado do escopo %s: o comum a %s banco(s), %s colunas", scope, len(rows), len(columns))
     return True
 

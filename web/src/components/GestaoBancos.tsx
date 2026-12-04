@@ -78,9 +78,10 @@ export function GestaoBancos() {
       <div className="stack" style={{ gap: 4 }}>
         <h1>Bancos</h1>
         <span className="muted small">
-          Cada banco é um escopo (<code>cliente:ambiente</code>), com as versões dele. <code>whitelabel:ambiente</code> vale
-          para todos os bancos do ambiente. No cadastro, o hub testa a conexão e tira a v0: o schema do banco, que é a
-          baseline dos checks. Nada é gravado no banco.
+          Cada banco é um escopo (<code>cliente:ambiente</code>). <code>cliente</code> vale para os bancos do cliente em
+          todos os ambientes; <code>whitelabel:ambiente</code>, para todos os bancos do ambiente; <code>whitelabel</code>,
+          para todos. O whitelabel também é um cliente: cadastre os bancos dele aqui. No cadastro, o hub testa a conexão
+          e tira a v0: o schema do banco, que é a baseline dos checks. Nada é gravado no banco.
         </span>
       </div>
       {error && <div className="alert bad" role="alert">{error}</div>}

@@ -12,7 +12,8 @@ const STATE: Record<MatrixState, { mark: string; label: string; cls: string }> =
 };
 
 /** Matriz de versões: as versões nas linhas, os bancos nas colunas (agrupados por cliente), o estado em cada célula.
- * Cada banco só tem as versões do escopo dele e as do whitelabel do ambiente; o resto é "não se aplica". */
+ * Cada banco só tem as versões dos escopos que valem para ele (o dele, o do cliente, o whitelabel do ambiente e o
+ * whitelabel); o resto é "não se aplica". */
 export function VersionMatrix() {
   const [data, setData] = useState<Matrix | null>(null);
   const [error, setError] = useState<string | null>(null);

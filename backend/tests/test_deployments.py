@@ -138,6 +138,23 @@ def test_cada_ambiente_so_recebe_as_versoes_dele(hub):
     assert [p["version_number"] for p in pend] == [v1]
 
 
+def test_versao_sem_ambiente_vale_para_todos_os_ambientes(hub):
+    """`clientea` vale para o clientea em todos os ambientes; `whitelabel`, para todos os bancos. A mesma versão vai
+    para o dev e para o prod pelo deploy, sem requisição nova."""
+    v1, _ = merged(hub, scope="clientea")
+    v2, _ = merged(hub, scope="whitelabel")
+    v3, _ = merged(hub, scope="outro")                 # outro cliente: não vale para o clientea
+    dev, prod = target(hub, "dev"), target(hub, "prod")
+    dba = client_as(hub, 1002)
+    for t in (dev, prod):
+        pend = [p["version_number"] for p in dba.get(f"{API}/target-databases/{t}/pending").json()["items"]]
+        assert v1 in pend and v2 in pend and v3 not in pend
+    m = dba.get(f"{API}/version-matrix").json()
+    for t in (x for x in m["targets"] if x["id"] in (dev, prod)):
+        cells = {c["version_number"]: c["state"] for c in t["cells"]}
+        assert (cells[v1], cells[v2], cells[v3]) == ("pending", "pending", "not_applicable")
+
+
 def test_regras_do_post(hub):
     v1, m1 = merged(hub)
     dev = target(hub, "dev")

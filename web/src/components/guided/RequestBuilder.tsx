@@ -5,14 +5,13 @@ import type { GuidedOp, RequestCreate, RequestPreview, ScopeItem, ScopeSchema, S
 import { cleanOp, opDef } from "./catalog";
 import { OpEditor } from "./OpEditor";
 import { SchemaBrowser } from "./SchemaBrowser";
+import { describeScope, SCOPE_GROUPS, SCOPE_RE, scopeKind } from "../../scope";
 import { effective } from "./schema";
 
 export type FormValue = { title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput };
 export const EMPTY: FormValue = { title: "", scope: "whitelabel:dev", mode: "guided", input: { operations: [] } };
 
 const PREVIEW_DELAY_MS = 400;
-// Um banco (<cliente>:<ambiente>) ou whitelabel:<ambiente> (todos os bancos do ambiente)
-const SCOPE_RE = /^[a-z0-9_-]+:(dev|stg|prod)$/;
 const SCHEMA_RETRY_MS = 3000;
 
 function toBody(v: FormValue): RequestCreate {
@@ -175,13 +174,19 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           {scopes ? (
             <label>Escopo<select id="scope" className="mono" value={v.scope} onChange={(e) => setV({ ...v, scope: e.target.value })}>
               {!scopes.some((s) => s.scope === v.scope) && <option value={v.scope}>{v.scope}</option>}
-              {scopes.map((s) => <option key={s.scope} value={s.scope}>
-                {s.scope}{s.scope.startsWith("whitelabel:") ? " (todos os bancos)" : ""}</option>)}
+              {SCOPE_GROUPS.map((g) => {
+                const items = scopes.filter((s) => scopeKind(s.scope) === g.kind);
+                return items.length > 0 && <optgroup key={g.kind} label={g.label}>
+                  {items.map((s) => <option key={s.scope} value={s.scope}>
+                    {s.scope}{g.kind === "db" ? "" : ` (${describeScope(s.scope)})`}</option>)}
+                </optgroup>;
+              })}
             </select></label>
           ) : (
-            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="cliente:dev ou whitelabel:dev"
+            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="flamengo, flamengo:dev, whitelabel ou whitelabel:dev"
               onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
           )}
+          {SCOPE_RE.test(v.scope) && <span className="muted small">Vale para {describeScope(v.scope)}.</span>}
           {eff && ready && <span className="muted small">Schema da <code>main</code> v{ready.main_version} · {ready.baseline}</span>}
         </section>
         {guided && eff && (

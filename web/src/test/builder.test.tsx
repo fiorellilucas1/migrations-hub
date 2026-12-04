@@ -8,6 +8,26 @@ const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_U
 const PREVIEW = { method: "POST", path: "/requests/preview", body: { file: { file_path: "changelogs/whitelabel-dev/r0_x.yaml", content: "databaseChangeLog:\n- changeSet: {}" }, errors: [] } };
 
 describe("construtor da requisição (modo guiado)", () => {
+  it("o escopo vem em grupos (todos, por ambiente, por cliente, um banco) e diz para quem vale", async () => {
+    const items = ["whitelabel", "whitelabel:dev", "flamengo", "flamengo:dev", "flamengo:prod"]
+      .map((scope) => ({ scope, schema_ready: true }));
+    fakeApi([...base, { path: "/scopes", body: { items } }, PREVIEW]);
+    renderAt("/requests/new");
+    await waitFor(() => expect(screen.getByLabelText("Escopo").tagName).toBe("SELECT"));
+    const select = screen.getByLabelText("Escopo");
+    const groups = [...select.querySelectorAll("optgroup")].map((g) =>
+      [g.label, [...g.querySelectorAll("option")].map((o) => o.textContent)]);
+    expect(groups).toEqual([
+      ["Todos", ["whitelabel (todos os bancos)"]],
+      ["Por ambiente", ["whitelabel:dev (todos os bancos de dev)"]],
+      ["Por cliente", ["flamengo (flamengo em todos os ambientes)"]],
+      ["Um banco", ["flamengo:dev", "flamengo:prod"]],
+    ]);
+    expect(screen.getByText("Vale para todos os bancos de dev.")).toBeInTheDocument();
+    await userEvent.selectOptions(select, "flamengo");
+    expect(screen.getByText("Vale para flamengo em todos os ambientes.")).toBeInTheDocument();
+  });
+
   it("sem o schema lido, mostra a espera e abre sozinho quando fica pronto", async () => {
     const route = { path: "/scopes/whitelabel%3Adev/schema", status: 404, body: { title: "Não encontrado", status: 404,
       detail: "O schema do escopo whitelabel:dev ainda não foi lido." } as unknown };
