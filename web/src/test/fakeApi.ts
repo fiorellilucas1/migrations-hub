@@ -78,9 +78,9 @@ export const applied = (n: number, over: Partial<AppliedMigration> = {}): Applie
   reverted_by: null, revert_request_id: null, ...over,
 });
 
-export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`): PendingVersion => ({
+export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`, blocked_reason: string | null = null): PendingVersion => ({
   version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "whitelabel:dev",
-  file_path: `changelogs/whitelabel-dev/r${10 + n}_v.yaml`, changeset_id: `r${10 + n}-v`, generated_sql: sql,
+  file_path: `changelogs/whitelabel-dev/r${10 + n}_v.yaml`, changeset_id: `r${10 + n}-v`, generated_sql: sql, blocked_reason,
 });
 
 export const deployment = (over: Partial<Deployment> = {}): Deployment => ({

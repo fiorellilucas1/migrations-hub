@@ -151,7 +151,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 ```
 
 - **Arquivo do modo SQL:** um YAML com dois changes `sql`, um para o SQL e outro no `rollback`. Cada lado que tem um bloco `$$` ou `$tag$` (corpo de função, procedure, `DO`) ganha `splitStatements: false`, para o Liquibase não cortar o texto nos `;` de dentro do bloco. Com `CONCURRENTLY`, o changeset ganha `runInTransaction: false`. (O formato "SQL formatado" do Liquibase, usado antes, corta as linhas `--rollback` sempre em `;`, e um rollback com função quebrava.)
-- **`scope`:** um banco, `<cliente>:<ambiente>` (ex.: `teste:dev`), ou `whitelabel:<ambiente>`, que vale para todos os bancos daquele ambiente.
+- **`scope`:** `whitelabel` (todos os bancos), `whitelabel:<ambiente>` (todos os bancos do ambiente), `<cliente>` (o cliente em todos os ambientes) ou `<cliente>:<ambiente>` (um banco, ex.: `teste:dev`).
 - **201:** devolve o detalhe da requisição, como em `GET /requests/{id}`.
   - Se a geração passou: `status = "awaiting_publish"`, com o arquivo em `generated_file`.
   - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
@@ -292,7 +292,7 @@ As versões, da maior para a menor: `version_number`, `request_id`, `title`, `sc
 
 ## `GET /target-databases`
 
-Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo é o dele (`<cliente>:<ambiente>`) ou o compartilhado do ambiente (`whitelabel:<ambiente>`). Filtros `client` e `environment`. A conexão não sai por aqui (ver Bancos de destino, abaixo).
+Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo cobre ele: `whitelabel`, `whitelabel:<ambiente>`, `<cliente>` ou `<cliente>:<ambiente>`. Filtros `client` e `environment`. A conexão não sai por aqui (ver Bancos de destino, abaixo).
 
 ## `GET /version-matrix`
 
@@ -320,7 +320,7 @@ As branches são desenhadas uma depois da outra, sem cruzar: uma branch que saiu
 
 ## `GET /scopes`
 
-Os escopos: um por banco ativo (`<cliente>:<ambiente>`), o compartilhado de cada ambiente (`whitelabel:<ambiente>`, primeiro), os usados em requisições e os com v0 registrada. Cada item tem `scope` e `schema_ready` (o runner já leu o schema do escopo).
+Os escopos, nesta ordem: `whitelabel`, `whitelabel:<ambiente>` de cada ambiente com banco, cada cliente com mais de um banco, cada banco ativo (`<cliente>:<ambiente>`, menos os do whitelabel), os usados em requisições e os com v0 registrada. Cada item tem `scope` e `schema_ready` (o runner já leu o schema do escopo).
 
 ## `GET /scopes/{escopo}/schema`
 
@@ -341,7 +341,7 @@ O schema do escopo na versão atual da `main` (baseline + `main`), lido pelo run
 ## Baselines (versão 0)
 
 - `GET /baselines`: os registros de baseline, do mais novo para o mais antigo (`scope`, `file_path`, `commit_sha`, `sha256`, `size_bytes`, `created_at`, `created_by`). Vale para cada banco (escopo) a mais recente dele.
-- `POST /baselines/{escopo}` `{sql}`: só DBA. Grava o SQL em `baselines/<cliente>-<ambiente>.sql` na `main` do repositório de changelogs (commit `baseline: <escopo>`) e registra. Conteúdo igual ao atual não cria commit novo. Formato custom do `pg_dump` ou SQL vazio: 400. Falha no Git: 502, nada gravado. O schema do escopo e o do compartilhado do ambiente ficam desatualizados e o runner refaz. `whitelabel:<ambiente>` não tem v0 própria (400).
+- `POST /baselines/{escopo}` `{sql}`: só DBA. Grava o SQL em `baselines/<cliente>-<ambiente>.sql` na `main` do repositório de changelogs (commit `baseline: <escopo>`) e registra. Conteúdo igual ao atual não cria commit novo. Formato custom do `pg_dump` ou SQL vazio: 400. Falha no Git: 502, nada gravado. O schema do banco e o dos escopos que o contêm ficam desatualizados e o runner refaz. A v0 é de um banco: escopo sem ambiente dá 400.
 
 ## `GET /target-databases/{id}/applied-migrations`
 

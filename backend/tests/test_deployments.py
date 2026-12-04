@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 
 from tests.test_api import API, GUIDED_OK, client_as, login, user_id
 from tests.test_review import client, sql  # noqa: F401 (client é fixture)
+from tests.test_users import make_user
 
 
 def _reset(c):
@@ -136,6 +137,54 @@ def test_cada_ambiente_so_recebe_as_versoes_dele(hub):
     assert [d["version_number"] for d in r.json()["items"]] == [v2, v3]
     pend = dba.get(f"{API}/target-databases/{dev}/pending").json()["items"]
     assert [p["version_number"] for p in pend] == [v1]
+
+
+def test_versao_sem_ambiente_vale_para_todos_os_ambientes(hub):
+    """`clientea` vale para o clientea em todos os ambientes; `whitelabel`, para todos os bancos. A mesma versão vai
+    para o dev e para o prod pelo deploy, sem requisição nova."""
+    v1, _ = merged(hub, scope="clientea")
+    v2, _ = merged(hub, scope="whitelabel")
+    v3, _ = merged(hub, scope="outro")                 # outro cliente: não vale para o clientea
+    dev, prod = target(hub, "dev"), target(hub, "prod")
+    dba = client_as(hub, 1002)
+    for t in (dev, prod):
+        pend = [p["version_number"] for p in dba.get(f"{API}/target-databases/{t}/pending").json()["items"]]
+        assert v1 in pend and v2 in pend and v3 not in pend
+    m = dba.get(f"{API}/version-matrix").json()
+    for t in (x for x in m["targets"] if x["id"] in (dev, prod)):
+        cells = {c["version_number"]: c["state"] for c in t["cells"]}
+        ready = "pending" if t["id"] == dev else "blocked"         # o prod espera o dev (fase 2)
+        assert (cells[v1], cells[v2], cells[v3]) == (ready, ready, "not_applicable")
+
+
+def test_ordem_de_promocao_e_furar_a_ordem(hub):
+    """Uma versão do cliente só vai para o prod depois do dev; um DBA fura com motivo; outro papel não fura."""
+    v, m = merged(hub, scope="clientea")
+    dev, prod = target(hub, "dev"), target(hub, "prod")
+    dba = client_as(hub, 1002)
+    [pend] = dba.get(f"{API}/target-databases/{prod}/pending").json()["items"]
+    assert pend["blocked_reason"] == "espera dev: falta em clientea/dev"
+    cell = next(c for t in dba.get(f"{API}/version-matrix").json()["targets"] if t["id"] == prod
+                for c in t["cells"] if c["version_number"] == v)
+    assert (cell["state"], cell["reason"]) == ("blocked", "espera dev: falta em clientea/dev")
+
+    r = deploy(dba, prod, v)
+    assert r.status_code == 409 and f"v{v}: espera dev: falta em clientea/dev" in r.json()["detail"]
+    gid, _ = make_user(hub, f"deployer-{v}", role="dev", can_deploy_prod=True)
+    r = client_as(hub, gid).post(f"{API}/deployments", json={"target_database_id": prod, "to_version": v,
+                                                              "override_reason": "hotfix"})
+    assert r.status_code == 403 and "Só DBA" in r.json()["detail"]
+    assert dba.post(f"{API}/deployments", json={"target_database_id": prod, "to_version": v,
+                                                "override_reason": "   "}).status_code == 400
+    r = dba.post(f"{API}/deployments", json={"target_database_id": prod, "to_version": v, "override_reason": "hotfix"})
+    assert r.status_code == 202, r.text
+    assert [d["override_reason"] for d in r.json()["items"]] == ["hotfix"]
+    sql(hub, "DELETE FROM deployments")
+
+    applied(hub, m, dev)                                   # no dev: o prod libera, sem motivo
+    assert dba.get(f"{API}/target-databases/{prod}/pending").json()["items"][0]["blocked_reason"] is None
+    r = deploy(dba, prod, v)
+    assert r.status_code == 202 and r.json()["items"][0]["override_reason"] is None
 
 
 def test_regras_do_post(hub):

@@ -8,6 +8,36 @@ const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_U
 const PREVIEW = { method: "POST", path: "/requests/preview", body: { file: { file_path: "changelogs/whitelabel-dev/r0_x.yaml", content: "databaseChangeLog:\n- changeSet: {}" }, errors: [] } };
 
 describe("construtor da requisição (modo guiado)", () => {
+  it("o seletor de escopo: grupos, quantos bancos cada um cobre, busca e teclado", async () => {
+    const items = ["whitelabel", "whitelabel:dev", "flamengo", "flamengo:dev", "flamengo:prod"]
+      .map((scope) => ({ scope, schema_ready: scope !== "flamengo" }));
+    const targets = [{ id: 1, client: "flamengo", environment: "dev" }, { id: 2, client: "flamengo", environment: "prod" },
+      { id: 3, client: "whitelabel", environment: "dev" }].map((t) => ({ ...t, wave: 1, is_active: true, current_version: null, pending_count: 0 }));
+    fakeApi([...base, { path: "/scopes", body: { items } }, { path: "/target-databases", body: { items: targets } }, PREVIEW]);
+    renderAt("/requests/new");
+    const button = await screen.findByRole("button", { name: /Escopo whitelabel:dev/ });
+    await waitFor(() => expect(button).toHaveTextContent("todos os bancos de dev · 2 bancos"));
+    await userEvent.click(button);
+    const list = screen.getByRole("listbox", { name: "Escopos" });
+    const groups = within(list).getAllByRole("group").map((g) => [g.getAttribute("aria-label"),
+      within(g).getAllByRole("option").map((o) => o.textContent)]);
+    expect(groups).toEqual([
+      ["Todos", ["whitelabeltodos os bancos3 bancos"]],
+      ["Por ambiente", ["whitelabel:devtodos os bancos de dev2 bancos"]],
+      ["Por cliente", ["flamengoflamengo em todos os ambientes · lendo o schema…2 bancos"]],
+      ["Um banco", ["flamengo:dev", "flamengo:prod"]],
+    ]);
+    expect(within(list).getByRole("option", { name: /^whitelabel:dev/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.type(screen.getByLabelText("Buscar escopo"), "prod");
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["flamengo:prod"]);
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Escopo flamengo:prod/ })).toHaveTextContent("um banco · 1 banco");
+    await userEvent.click(screen.getByRole("button", { name: /Escopo flamengo:prod/ }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
   it("sem o schema lido, mostra a espera e abre sozinho quando fica pronto", async () => {
     const route = { path: "/scopes/whitelabel%3Adev/schema", status: 404, body: { title: "Não encontrado", status: 404,
       detail: "O schema do escopo whitelabel:dev ainda não foi lido." } as unknown };

@@ -105,8 +105,33 @@ def test_sql_errors():
 
 
 def test_invalid_scope():
-    with pytest.raises(GenerationError):
-        gen("sql", {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}, scope="foo")
+    for scope in ("Foo", "foo:qa", "foo:dev:x", ""):
+        with pytest.raises(GenerationError):
+            gen("sql", {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}, scope=scope)
+
+
+@pytest.mark.parametrize("scope, label, path", [
+    ("whitelabel", "whitelabel", "changelogs/whitelabel/"),
+    ("whitelabel:prod", "whitelabel-prod", "changelogs/whitelabel-prod/"),
+    ("flamengo", "flamengo", "changelogs/flamengo/"),
+    ("flamengo:dev", "flamengo-dev", "changelogs/flamengo-dev/"),
+])
+def test_escopo_com_e_sem_ambiente(scope, label, path):
+    f = gen("sql", {"sql": "SELECT 1;", "rollback_sql": "SELECT 1;"}, scope=scope)
+    assert f.file_path.startswith(path)
+    assert yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]["labels"] == label
+
+
+def test_o_que_vale_para_cada_banco():
+    from app.generation import covers, is_shared, scopes_of, state_key, target_labels
+    assert target_labels("flamengo", "prod") == "flamengo-prod or flamengo or whitelabel-prod or whitelabel"
+    assert target_labels("whitelabel", "dev") == "whitelabel-dev or whitelabel"   # o banco do whitelabel
+    assert scopes_of("whitelabel", "dev") == ["whitelabel:dev", "whitelabel"]
+    assert [s for s in ("whitelabel", "whitelabel:prod", "whitelabel:dev", "flamengo", "flamengo:prod", "flamengo:dev",
+                        "botafogo", "botafogo:prod") if covers(s, "flamengo", "prod")] == [
+        "whitelabel", "whitelabel:prod", "flamengo", "flamengo:prod"]
+    assert [is_shared(s) for s in ("whitelabel", "whitelabel:dev", "flamengo", "flamengo:dev")] == [True, True, True, False]
+    assert (state_key("flamengo", "dev"), state_key("whitelabel", "dev")) == ("flamengo:dev", "whitelabel@dev")
 
 
 def add_col(column, **kw):

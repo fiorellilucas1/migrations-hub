@@ -61,6 +61,27 @@ describe("deploy, reverter e emergência (linha do tempo)", () => {
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ target_database_id: 1, to_version: 3 });
   });
 
+  it("versão fora da ordem: mostra o motivo; o DBA fura a ordem com motivo, quem não é DBA não", async () => {
+    const travada = [pending(3), pending(4, undefined, "espera dev: falta em clientea/dev")];
+    const calls = fakeApi([...base(BIA), ...target1({ pending: travada }),
+      { method: "POST", path: "/deployments", status: 202,
+        body: { items: [deployment({ id: 61, version_number: 3, status: "queued", log: null })] } }]);
+    renderAt("/databases/1");
+    const card = await screen.findByRole("region", { name: "Deploy" });
+    expect(screen.getByRole("button", { name: "Aplicar até a v4" })).toHaveTextContent("⏸ espera dev: falta em clientea/dev");
+    expect(within(card).getByLabelText("Fora da ordem")).toHaveTextContent("v4: espera dev: falta em clientea/dev");
+    expect(within(card).queryByRole("button", { name: /^Segure para aplicar/ })).not.toBeInTheDocument();
+    const furar = within(card).getByRole("button", { name: "Segure para furar a ordem e aplicar v3 e v4" });
+    expect(furar).toBeDisabled();
+    await userEvent.type(within(card).getByLabelText("Motivo para furar a ordem"), "hotfix do pagamento");
+    await hold(furar);
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual(
+      { target_database_id: 1, to_version: 4, override_reason: "hotfix do pagamento" });
+    // sem a v4 no alvo, nada travado: o deploy normal volta
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar até a v3" }));
+    expect(within(card).getByRole("button", { name: "Segure para aplicar v3" })).toBeInTheDocument();
+  });
+
   it("um 409 da API aparece como mensagem", async () => {
     fakeApi([...base(BIA), ...target1(),
       { method: "POST", path: "/deployments", status: 409,

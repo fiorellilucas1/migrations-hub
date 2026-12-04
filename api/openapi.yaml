@@ -1129,8 +1129,12 @@ paths:
         ordem (as mesmas da prévia em `/target-databases/{id}/pending`). O deployer aplica uma de cada
         vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
         Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
-        banco de cada vez; fora de `dev`, cada versão precisa estar aplicada no `dev` do mesmo cliente.
-        Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`). Deploy em ondas fica para depois.
+        banco de cada vez; e a ordem de promoção. Uma versão sem ambiente (`<cliente>`, `whitelabel`) só vai para
+        um ambiente depois do anterior (dev → stg → prod): a de `<cliente>`, depois do banco do cliente no ambiente
+        anterior; a de `whitelabel`, depois de todos os bancos do ambiente anterior. Numa versão do whitelabel, o
+        banco da onda N espera os da onda menor do mesmo ambiente. Fora da ordem: 409 com o que falta, a menos que
+        um DBA mande `override_reason` (outro papel: 403). Pede a permissão de deploy do ambiente do banco
+        (`can_deploy_<env>`).
       requestBody:
         required: true
         content:
@@ -1153,7 +1157,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Versão não mergeada, nada pendente, versão ainda não aplicada em dev, ou deploy em andamento no banco.
+          description: Versão não mergeada, nada pendente, versão fora da ordem de promoção (sem `override_reason`), ou deploy em andamento no banco.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1349,9 +1353,12 @@ components:
 
     Scope:
       type: string
-      description: "Um banco, `<cliente>:<ambiente>`, ou `whitelabel:<ambiente>` (todos os bancos do ambiente)."
-      pattern: "^[a-z0-9_-]+:(dev|stg|prod)$"
-      examples: ["flamengo:dev", "whitelabel:prod"]
+      description: |
+        Onde a requisição vale. `whitelabel`: todos os bancos. `whitelabel:<ambiente>`: todos os bancos do ambiente.
+        `<cliente>`: os bancos do cliente em todos os ambientes. `<cliente>:<ambiente>`: um banco. O whitelabel também
+        é um cliente (tem bancos próprios), que entra em todo escopo whitelabel.
+      pattern: "^[a-z0-9_-]+(:(dev|stg|prod))?$"
+      examples: ["whitelabel", "whitelabel:prod", "flamengo", "flamengo:dev"]
 
     Environment:
       type: string
@@ -2226,16 +2233,20 @@ components:
                     description: Uma por versão, na mesma ordem de `versions`.
                     items:
                       type: object
-                      required: [version_number, state]
+                      required: [version_number, state, reason]
                       properties:
                         version_number: { type: integer }
                         state:
                           type: string
-                          enum: [applied, pending, running, failed, not_applicable]
+                          enum: [applied, pending, blocked, running, failed, not_applicable]
                           description: |
-                            `not_applicable`: versão de outro cliente. `running`: último deploy da versão no banco na
-                            fila ou rodando. `applied`: aplicada (view `applied_migrations`). `failed`: o último deploy
-                            falhou e a versão não está aplicada. `pending`: vale para o banco e ainda não foi aplicada.
+                            `not_applicable`: o escopo da versão não cobre o banco. `running`: último deploy da versão
+                            no banco na fila ou rodando. `applied`: aplicada (view `applied_migrations`). `failed`: o
+                            último deploy falhou e a versão não está aplicada. `blocked`: pendente, mas fora da ordem de
+                            promoção (`reason`). `pending`: vale para o banco e ainda não foi aplicada.
+                        reason:
+                          type: [string, "null"]
+                          description: 'No `blocked`, o que falta (ex. "espera dev: falta em flamengo/dev").'
 
     AppliedMigration:
       type: object
@@ -2264,10 +2275,18 @@ components:
           type: integer
           minimum: 1
           description: Aplica tudo o que vale para o banco até esta versão, inclusive.
+        override_reason:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 1000
+          pattern: "\\S"
+          description: |
+            Só DBA: aplica mesmo fora da ordem de promoção (ambiente ou onda anterior ainda sem a versão). Fica
+            gravado nos deploys das versões que estavam travadas.
 
     PendingVersion:
       type: object
-      required: [version_number, migration_id, request_id, title, scope, file_path, changeset_id, generated_sql]
+      required: [version_number, migration_id, request_id, title, scope, file_path, changeset_id, generated_sql, blocked_reason]
       properties:
         version_number: { type: integer }
         migration_id: { type: integer, format: int64 }
@@ -2279,6 +2298,11 @@ components:
         generated_sql:
           type: [string, "null"]
           description: SQL do último check que o gerou. Nulo se nenhum check gerou SQL.
+        blocked_reason:
+          type: [string, "null"]
+          description: |
+            Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod de uma versão sem ambiente,
+            ou onda anterior do whitelabel). Nulo se pode.
 
     RollbackCreate:
       type: object
@@ -2303,6 +2327,9 @@ components:
         executed_by: { $ref: "#/components/schemas/UserSummary" }
         liquibase_deployment_id: { type: [string, "null"], maxLength: 10 }
         log: { type: [string, "null"] }
+        override_reason:
+          type: [string, "null"]
+          description: Motivo do DBA para aplicar fora da ordem de promoção. Nulo no deploy normal.
         created_at: { $ref: "#/components/schemas/Timestamp" }
         started_at:
           oneOf:

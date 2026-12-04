@@ -88,8 +88,9 @@ export const api = {
   appliedMigrations: (id: number) => call<{ items: AppliedMigration[] }>(`/target-databases/${id}/applied-migrations`),
   pendingVersions: (id: number, toVersion?: number | null) =>
     call<{ items: PendingVersion[] }>(`/target-databases/${id}/pending${qs({ to_version: toVersion })}`),
-  deploy: (targetId: number, toVersion: number) =>
-    call<{ items: Deployment[] }>("/deployments", { method: "POST", body: JSON.stringify({ target_database_id: targetId, to_version: toVersion }) }),
+  deploy: (targetId: number, toVersion: number, overrideReason?: string) =>
+    call<{ items: Deployment[] }>("/deployments", { method: "POST", body: JSON.stringify({
+      target_database_id: targetId, to_version: toVersion, ...(overrideReason ? { override_reason: overrideReason } : {}) }) }),
   revertVersion: (versionNumber: number) =>
     call<RequestDetail>(`/versions/${versionNumber}/revert`, { method: "POST" }),
   rollback: (targetId: number, toVersion: number) =>

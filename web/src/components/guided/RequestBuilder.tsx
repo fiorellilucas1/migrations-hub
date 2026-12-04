@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../../api";
 import { CodeEditor } from "../CodeEditor";
-import type { GuidedOp, RequestCreate, RequestPreview, ScopeItem, ScopeSchema, SqlInput } from "../../types";
+import type { GuidedOp, RequestCreate, RequestPreview, ScopeItem, ScopeSchema, SqlInput, TargetDatabase } from "../../types";
 import { cleanOp, opDef } from "./catalog";
 import { OpEditor } from "./OpEditor";
 import { SchemaBrowser } from "./SchemaBrowser";
+import { describeScope, SCOPE_RE } from "../../scope";
+import { ScopePicker } from "./ScopePicker";
 import { effective } from "./schema";
 
 export type FormValue = { title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput };
 export const EMPTY: FormValue = { title: "", scope: "whitelabel:dev", mode: "guided", input: { operations: [] } };
 
 const PREVIEW_DELAY_MS = 400;
-// Um banco (<cliente>:<ambiente>) ou whitelabel:<ambiente> (todos os bancos do ambiente)
-const SCOPE_RE = /^[a-z0-9_-]+:(dev|stg|prod)$/;
 const SCHEMA_RETRY_MS = 3000;
 
 function toBody(v: FormValue): RequestCreate {
@@ -59,6 +59,9 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
 
   // Escopos para o select (sem a lista, o escopo vira campo de texto) e o schema do escopo para navegar.
   useEffect(() => { api.listScopes().then((r) => setScopes(r.items)).catch(() => setScopes(null)); }, []);
+  // Os bancos ativos, para o seletor dizer quantos cada escopo cobre.
+  const [targets, setTargets] = useState<TargetDatabase[] | null>(null);
+  useEffect(() => { api.listTargets().then((r) => setTargets(r.items)).catch(() => setTargets(null)); }, []);
   const guidedMode = v.mode === "guided";
   // Schema ainda não lido (ou erro): tenta de novo sozinho até abrir.
   const [retry, setRetry] = useState(0);
@@ -141,7 +144,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   );
 
   return (
-    <form className={`builder ${sql ? "sql" : ""} ${eff ? "schema" : ""}`} onSubmit={submit}>
+    <form className={`builder ${sql ? "sql" : ""}`} onSubmit={submit}>
       <section className="stack" style={{ gap: 10 }} aria-label="Conteúdo da requisição">
         {modeSwitch}
         {guided && eff && (
@@ -173,16 +176,18 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
         <section className="panel">
           <label>Título<input id="title" value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} required /></label>
           {scopes ? (
-            <label>Escopo<select id="scope" className="mono" value={v.scope} onChange={(e) => setV({ ...v, scope: e.target.value })}>
-              {!scopes.some((s) => s.scope === v.scope) && <option value={v.scope}>{v.scope}</option>}
-              {scopes.map((s) => <option key={s.scope} value={s.scope}>
-                {s.scope}{s.scope.startsWith("whitelabel:") ? " (todos os bancos)" : ""}</option>)}
-            </select></label>
+            <ScopePicker value={v.scope} scopes={scopes} targets={targets} onChange={(scope) => setV({ ...v, scope })} />
           ) : (
-            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="cliente:dev ou whitelabel:dev"
+            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="flamengo, flamengo:dev, whitelabel ou whitelabel:dev"
               onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
           )}
-          {eff && ready && <span className="muted small">Schema da <code>main</code> v{ready.main_version} · {ready.baseline}</span>}
+          {!scopes && SCOPE_RE.test(v.scope) && <span className="muted small">Vale para {describeScope(v.scope)}.</span>}
+          {eff && ready && (
+            <span className="muted small" title={ready.baseline}>
+              Schema da <code>main</code> v{ready.main_version} · {ready.baseline.startsWith("comum a ")
+                ? ready.baseline.split(":")[0] : ready.baseline}
+            </span>
+          )}
         </section>
         {guided && eff && (
           <section className="panel ops-aside" aria-label="Nesta requisição">

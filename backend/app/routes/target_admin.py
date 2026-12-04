@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from psycopg import Connection, errors
 from pydantic import BaseModel, Field
 
-from .. import secrets
+from .. import baselines, secrets
 from ..auth import require_manager
 from ..db import get_conn
 
@@ -77,9 +77,6 @@ def list_targets(user=Depends(require_manager), conn: Connection = Depends(get_c
 
 @router.post("", status_code=201)
 def create_target(body: TargetCreate, user=Depends(require_manager), conn: Connection = Depends(get_conn, scope="function")):
-    if body.client == "whitelabel":
-        raise HTTPException(400, "whitelabel é o escopo compartilhado (whitelabel:<ambiente> vale para todos os bancos "
-                                 "do ambiente) e não pode ser nome de cliente.")
     try:
         row = conn.execute(
             """INSERT INTO target_databases (client, environment, wave, host, port, dbname, username, password_enc,
@@ -109,6 +106,8 @@ def update_target(target_id: int, body: TargetUpdate, user=Depends(require_manag
         args.append(_encrypt(body.password))
     if sets:
         conn.execute(f"UPDATE target_databases SET {', '.join(sets)} WHERE id = %s", (*args, target_id))
+    if body.is_active is not None and body.is_active != current["is_active"]:
+        baselines.invalidate(conn, current["client"], current["environment"])   # muda o comum dos escopos dele
     return _get(conn, target_id)
 
 

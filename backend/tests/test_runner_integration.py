@@ -143,7 +143,7 @@ def test_escopo_de_cliente(hub, provider, cfg):
     _, run, _ = checked(hub, provider, cfg, mode="guided", scope="clientea:dev",
                         inp=add_column(name="apelido", data_type="text"))
     assert run["status"] == "succeeded", run["result"]
-    assert "--label-filter=whitelabel-dev or clientea-dev" in run["log"]
+    assert "--label-filter=clientea-dev or clientea or whitelabel-dev or whitelabel" in run["log"]
 
 
 def test_baseline_ausente_e_error_sem_decisao(hub, provider, cfg):
@@ -267,7 +267,7 @@ def test_migration_do_banco_usa_a_baseline_dele(hub, provider, baselines):
     assert run["result"]["baseline"] == "x-dev.sql"
     assert run["scope"] == "x:dev"
     assert "### baseline: x-dev.sql" in run["log"]
-    assert "--label-filter=whitelabel-dev or x-dev" in run["log"]
+    assert "--label-filter=x-dev or x or whitelabel-dev or whitelabel" in run["log"]
     assert req["status"] == "awaiting_dba"
 
 
@@ -305,6 +305,46 @@ def test_whitelabel_do_ambiente_tem_um_check_por_banco(hub, provider, baselines,
     [d] = hub.execute("""SELECT d.reason, d.check_run_id FROM decisions d JOIN migrations m ON m.id = d.migration_id
                          WHERE m.request_id = %s""", (rid,)).fetchall()
     assert "clientea:dev · aplicar:" in d["reason"] and d["check_run_id"] == runs[1]["id"]
+
+
+def rodada(hub, provider, baselines, scope, inp=ONLY_X):
+    """Publica uma requisição do escopo e roda a rodada inteira. Devolve (requisição, checks da rodada)."""
+    dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
+    rid = hub.execute("""INSERT INTO requests (requester_id, title, mode, scope, input)
+                         VALUES (%s, 'Rodada', 'sql', %s, %s) RETURNING id""", (dev, scope, Jsonb(inp))).fetchone()["id"]
+    assert publish_one(hub, provider, only_request_id=rid)
+    ids = [r["id"] for r in hub.execute("""SELECT cr.id FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
+                                           WHERE m.request_id = %s ORDER BY cr.id""", (rid,)).fetchall()]
+    for i in ids:
+        assert run_check_one(hub, provider, baselines, only_check_run_id=i)
+    runs = hub.execute("SELECT * FROM check_runs WHERE id = ANY(%s) ORDER BY id", (ids,)).fetchall()
+    return hub.execute("SELECT * FROM requests WHERE id = %s", (rid,)).fetchone(), runs
+
+
+def test_cliente_sem_ambiente_checa_em_todos_os_bancos_dele(hub, provider, baselines, banco_x):
+    """`x` vale para o x em todos os ambientes: um check no x:dev (baseline com iam.only_x, passa) e outro no x:prod
+    (baseline padrão, reprova). O label do changeset é `x`, que o filtro dos dois bancos pega."""
+    tid = hub.execute("INSERT INTO target_databases (client, environment, connection_ref) VALUES ('x', 'prod', "
+                      "'secret/x-prod') RETURNING id").fetchone()["id"]
+    try:
+        req, runs = rodada(hub, provider, baselines, "x")
+        assert [(r["scope"], r["status"]) for r in runs] == [("x:dev", "succeeded"), ("x:prod", "failed")]
+        assert "--label-filter=x-prod or x or whitelabel-prod or whitelabel" in runs[1]["log"]
+        assert req["status"] == "rejected"
+    finally:
+        hub.execute("DELETE FROM scope_schema WHERE scope = 'x:prod'")
+        hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))
+
+
+def test_whitelabel_sem_ambiente_checa_em_todos_os_bancos(hub, provider, baselines, banco_x):
+    """`whitelabel` vale para todos os bancos ativos, de dev para prod."""
+    _, runs = rodada(hub, provider, baselines, "whitelabel", inp={"sql": "CREATE TABLE iam.wl_todos (id int);",
+                                                                  "rollback_sql": "DROP TABLE iam.wl_todos;"})
+    active = [r["s"] for r in hub.execute(
+        """SELECT client || ':' || environment AS s FROM target_databases WHERE is_active
+           ORDER BY array_position(ARRAY['dev', 'stg', 'prod'], environment), client""").fetchall()]
+    assert [r["scope"] for r in runs] == active and "x:dev" in active and len(active) > 1
+    assert all(r["status"] == "succeeded" for r in runs), [(r["scope"], r["result"]) for r in runs]
 
 
 def test_whitelabel_de_ambiente_sem_banco_e_erro_do_hub(hub, provider, cfg):
@@ -410,8 +450,8 @@ def test_baseline_no_formato_custom_e_recusada(hub, provider):
     from app import baselines
     with pytest.raises(baselines.BaselineError, match="formato custom"):
         baselines.register(hub, provider, scope="x:dev", content="PGDMP\x01...")
-    with pytest.raises(baselines.BaselineError, match="não tem baseline própria"):
-        baselines.register(hub, provider, scope="whitelabel:dev", content="SELECT 1;")
+    with pytest.raises(baselines.BaselineError, match="é de um banco"):
+        baselines.register(hub, provider, scope="whitelabel", content="SELECT 1;")
     with pytest.raises(baselines.BaselineError, match="inválido"):
         baselines.register(hub, provider, scope="Cliente X", content="SELECT 1;")
 
@@ -488,4 +528,39 @@ def test_escopo_de_cliente_so_com_banco_cadastrado_tem_o_schema_lido(hub, provid
         assert hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'so_banco:dev'").fetchone()
     finally:
         hub.execute("DELETE FROM scope_schema WHERE scope = 'so_banco:dev'")
+        hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))
+
+
+def test_banco_com_v0_em_andamento_nao_e_lido_com_a_baseline_errada(hub, provider, cfg, monkeypatch):
+    """A corrida do cadastro: enquanto a v0 do banco está na fila, o runner não lê o schema dele (pegaria a baseline
+    padrão). E se a baseline muda no meio da leitura, a leitura é descartada."""
+    import app.runner.run as rr
+    tid = hub.execute("""INSERT INTO target_databases (client, environment, connection_ref, baseline_status)
+                         VALUES ('corrida', 'dev', 'secret/corrida', 'pending') RETURNING id""").fetchone()["id"]
+    try:
+        hub.execute("DELETE FROM scope_schema WHERE scope = 'corrida:dev'")
+        while refresh_scope_schema(cfg, hub, provider):
+            pass
+        assert hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'corrida:dev'").fetchone() is None
+
+        hub.execute("UPDATE target_databases SET baseline_status = 'ok' WHERE id = %s", (tid,))
+        real, calls = rr.choose_baseline, []
+
+        def changes_midway(cfg_, hub_, scope):
+            src = real(cfg_, hub_, scope)
+            if scope == "corrida:dev":
+                calls.append(scope)
+                if len(calls) == 2:                     # a v0 registrou durante a leitura
+                    return rr.BaselineSource(name="nova", digest="0" * 64, path=src.path)
+            return src
+        monkeypatch.setattr(rr, "choose_baseline", changes_midway)
+        for _ in range(40):
+            if hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'corrida:dev'").fetchone() or len(calls) >= 6:
+                break
+            refresh_scope_schema(cfg, hub, provider)
+        assert len(calls) >= 3                            # a primeira leitura foi descartada e refeita
+        row = hub.execute("SELECT baseline FROM scope_schema WHERE scope = 'corrida:dev'").fetchone()
+        assert row is not None
+    finally:
+        hub.execute("DELETE FROM scope_schema WHERE scope LIKE 'corrida%%' OR scope LIKE 'whitelabel%%'")
         hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))

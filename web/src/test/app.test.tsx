@@ -486,7 +486,7 @@ describe("linha do tempo e passos e log", () => {
     renderAt("/requests/7");
     const tl = await screen.findByRole("region", { name: "Linha do tempo" });
     const card = within(tl).getByRole("button", { name: "Checks #21–23" });
-    expect(card).toHaveTextContent("3 bancos");
+    expect(card).toHaveTextContent("3 bancos de dev");
     expect(card).toHaveTextContent("1/3 passaram");
     expect(card.querySelectorAll(".seg")).toHaveLength(4);
     // abre no banco que reprovou
@@ -496,8 +496,8 @@ describe("linha do tempo e passos e log", () => {
     expect(within(box).getByText("falhou em aplicar")).toBeInTheDocument();
 
     expect(within(tl).queryByRole("button", { name: "Check #21" })).not.toBeInTheDocument();
-    await userEvent.click(within(tl).getByRole("button", { name: "expandir checks" }));
-    expect(within(tl).getByRole("button", { name: "Check #23" })).toHaveTextContent("c:dev");
+    await userEvent.click(within(tl).getByRole("button", { name: /ver por banco/ }));
+    expect(within(tl).getByRole("button", { name: "Check #23" })).toHaveTextContent(/^…c/);   // só o cliente: todos são de dev
     await userEvent.click(within(tl).getByRole("button", { name: "Check #21" }));
     expect(within(box).getByText(/check #21/)).toBeInTheDocument();
     expect(within(box).getByText("saida de a:dev")).toBeInTheDocument();
