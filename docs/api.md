@@ -331,6 +331,11 @@ O schema do escopo na versão atual da `main` (baseline + `main`), lido pelo run
 
 404 enquanto o runner ainda não leu o escopo (ele lê com a fila de checks vazia). Escopo fora do formato (`whitelabel` ou `client:<nome>`): 400.
 
+## Baselines (versão 0)
+
+- `GET /baselines`: os registros de baseline, do mais novo para o mais antigo (`scope`, `file_path`, `commit_sha`, `sha256`, `size_bytes`, `created_at`, `created_by`). Vale para um escopo a mais recente dele; cliente sem baseline própria usa a da `whitelabel`.
+- `POST /baselines/{escopo}` `{sql}`: só DBA. Grava o SQL em `baselines/<whitelabel|client-nome>.sql` na `main` do repositório de changelogs (commit `baseline: <escopo>`) e registra. Conteúdo igual ao atual não cria commit novo. Formato custom do `pg_dump` ou SQL vazio: 400. Falha no Git: 502, nada gravado. O estado do schema do escopo (todos, se for a `whitelabel`) fica desatualizado e o runner refaz.
+
 ## `GET /target-databases/{id}/applied-migrations`
 
 As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`). Cada uma traz `request_id` e `title`, `reverted_by` (a versão que a reverteu, já mergeada) e `revert_request_id` (a requisição de reversão aberta ou mergeada).

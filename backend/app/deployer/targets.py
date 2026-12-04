@@ -5,8 +5,8 @@ HUB_TARGET_CLIENTEA_DEV_HOST, _PORT (padrão 5432), _DATABASE, _USER e _PASSWORD
 Para usar um cofre de segredos depois, só esta função muda. O banco do hub guarda só o nome.
 
 Trava: o deployer só conecta em `host:porta` listado em HUB_TARGET_ALLOWED (separado por vírgula; porta
-padrão 5432). Sem a variável, só o `target-db:5432` do compose. A trava não sabe o que está atrás de uma
-porta liberada: um túnel para banco real numa porta da lista passaria.
+padrão 5432). Sem a variável, nenhum. A trava não sabe o que está atrás de uma porta liberada: um túnel para banco
+real numa porta da lista passaria.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class HostNotAllowed(SecretError):
     """O `host:porta` do secret não está em HUB_TARGET_ALLOWED."""
 
 
-DEFAULT_ALLOWED = "target-db:5432"
+DEFAULT_ALLOWED = ""
 
 
 def allowed_hosts() -> set[tuple[str, int]]:

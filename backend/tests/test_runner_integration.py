@@ -178,7 +178,7 @@ def test_changelog_yaml_da_main_roda_no_liquibase_sem_o_hub(hub, provider, cfg, 
     from psycopg import sql as q
 
     from app.runner.liquibase import Liquibase
-    from app.runner.run import _baseline_template
+    from app.runner.run import _baseline_template, choose_baseline
     from app.versions import CHANGELOG_PATH, changelog_yaml
 
     whitelabel, _, _ = checked(hub, provider, cfg, mode="sql", title="Tabela whitelabel",
@@ -198,7 +198,7 @@ def test_changelog_yaml_da_main_roda_no_liquibase_sem_o_hub(hub, provider, cfg, 
     subprocess.run(["git", "clone", "--quiet", "--branch", "main", str(provider.repo), str(main)], check=True)
 
     lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password)
-    template = _baseline_template(cfg)
+    template = _baseline_template(cfg, provider, choose_baseline(cfg, None, "whitelabel"))
     results = {}
     for name, labels in (("lbmain_clientea", "whitelabel or client-clientea"), ("lbmain_outro", "whitelabel or client-outro")):
         with cfg.admin_conn() as admin:
@@ -275,10 +275,11 @@ def test_cliente_sem_baseline_propria_cai_na_core(hub, provider, baselines):
 
 def test_sem_pasta_de_baselines_usa_a_baseline_unica(hub, provider, cfg, tmp_path):
     from app.runner.run import DEFAULT_BASELINE, choose_baseline
-    assert choose_baseline(replace(cfg, baselines_dir=None), "client:x") == (cfg.baseline_path, DEFAULT_BASELINE)
+    src = choose_baseline(replace(cfg, baselines_dir=None), hub, "client:x")
+    assert (src.path, src.name, src.commit) == (cfg.baseline_path, DEFAULT_BASELINE, None)
     empty = tmp_path / "vazia"
     empty.mkdir()
-    assert choose_baseline(replace(cfg, baselines_dir=empty), "whitelabel") == (cfg.baseline_path, DEFAULT_BASELINE)
+    assert choose_baseline(replace(cfg, baselines_dir=empty), hub, "whitelabel").name == DEFAULT_BASELINE
     _, run, _ = checked(hub, provider, replace(cfg, baselines_dir=empty), mode="guided", inp=add_column(name="bl_padrao"))
     assert run["status"] == "succeeded" and run["result"]["baseline"] == DEFAULT_BASELINE
 
@@ -338,6 +339,68 @@ def test_rollback_com_funcao_dollar_quote_desfaz(hub, provider, cfg):
     assert "Unterminated dollar quote" not in (run["log"] or "")
 
 
+# --- baseline no repositório de changelogs e modelo da main --------------------
+
+@pytest.fixture()
+def git_baselines(hub):
+    yield
+    hub.execute("DELETE FROM baselines")
+
+
+def test_baseline_registrada_no_git_vale_para_o_escopo(hub, provider, cfg, git_baselines):
+    from app import baselines
+    whitelabel = cfg.baseline_path.read_text()
+    row = baselines.register(hub, provider, scope="client:x",
+                             content=whitelabel + "\nCREATE TABLE iam.only_x (id int PRIMARY KEY);\n")
+    assert row["file_path"] == "baselines/client-x.sql" and row["created_by"] is None
+    assert "iam.only_x" in provider.read_file("main", "baselines/client-x.sql")
+    # mesmo conteúdo: mesmo commit
+    assert baselines.register(hub, provider, scope="client:x", content=whitelabel
+                              + "\nCREATE TABLE iam.only_x (id int PRIMARY KEY);\n")["commit_sha"] == row["commit_sha"]
+
+    req, run, _ = checked(hub, provider, cfg, mode="sql", inp=ONLY_X, scope="client:x")
+    assert run["status"] == "succeeded", run["result"]
+    assert run["result"]["baseline"] == f"baselines/client-x.sql@{row['commit_sha'][:12]}"
+    # whitelabel sem baseline registrada: cai na de arquivo, que não tem iam.only_x
+    _, run, _ = checked(hub, provider, cfg, mode="sql", inp=ONLY_X, scope="whitelabel")
+    assert run["status"] == "failed" and not run["result"]["baseline"].startswith("baselines/")
+
+
+def test_baseline_no_formato_custom_e_recusada(hub, provider):
+    from app import baselines
+    with pytest.raises(baselines.BaselineError, match="formato custom"):
+        baselines.register(hub, provider, scope="whitelabel", content="PGDMP\x01...")
+    with pytest.raises(baselines.BaselineError, match="inválido"):
+        baselines.register(hub, provider, scope="Cliente X", content="SELECT 1;")
+
+
+def test_modelo_da_main_e_reaproveitado_e_refeito_quando_entra_versao(hub, provider, cfg):
+    def model(run):
+        return next(l for l in run["log"].splitlines() if l.startswith("### modelo:")).split()[2]
+
+    def exists(name):
+        with cfg.admin_conn() as admin:
+            return admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is not None
+
+    req, run1, _ = checked(hub, provider, cfg, mode="sql", title="Vira versão",
+                           inp={"sql": "CREATE TABLE iam.mdl (id int);", "rollback_sql": "DROP TABLE iam.mdl;"})
+    _, run2, _ = checked(hub, provider, cfg, mode="guided", inp=add_column(name="mdl_a", data_type="text"))
+    first = model(run1)
+    assert first == model(run2) and exists(first)           # o segundo check copiou o mesmo modelo
+    # entra uma versão na main: o próximo check monta o modelo novo (com a tabela) e apaga o antigo
+    mig = hub.execute("SELECT id, commit_sha FROM migrations WHERE request_id = %s", (req["id"],)).fetchone()
+    hub.execute("""UPDATE migrations SET version_number = nextval('migration_version_seq'), merged_at = now(),
+                   merge_commit_sha = commit_sha WHERE id = %s""", (mig["id"],))
+    try:
+        _, run3, _ = checked(hub, provider, cfg, mode="sql", inp={"sql": "ALTER TABLE iam.mdl ADD COLUMN b int;",
+                                                                 "rollback_sql": "ALTER TABLE iam.mdl DROP COLUMN b;"})
+        assert run3["status"] == "succeeded", run3["result"]
+        assert model(run3) != first and exists(model(run3)) and not exists(first)
+    finally:
+        hub.execute("UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL "
+                    "WHERE id = %s", (mig["id"],))
+
+
 def test_estado_do_escopo_e_lido_e_refeito_quando_a_main_muda(hub, provider, cfg):
     hub.execute("DELETE FROM scope_schema")
     while refresh_scope_schema(cfg, hub, provider):
@@ -354,6 +417,8 @@ def test_estado_do_escopo_e_lido_e_refeito_quando_a_main_muda(hub, provider, cfg
     assert not refresh_scope_schema(cfg, hub, provider)  # em dia: nada a refazer
     hub.execute("UPDATE scope_schema SET main_version = main_version - 1 WHERE scope = 'whitelabel'")
     assert refresh_scope_schema(cfg, hub, provider)
+    with cfg.admin_conn() as admin:                       # nenhum banco state_*: o estado vem do modelo da main
+        assert admin.execute("SELECT 1 FROM pg_database WHERE datname LIKE 'state\\_%'").fetchone() is None
 
 
 def test_set_default_sobre_default_existente_desfaz(hub, provider, cfg):
@@ -366,3 +431,19 @@ def test_set_default_sobre_default_existente_desfaz(hub, provider, cfg):
     assert run["status"] == "succeeded", run["result"]
     assert steps(run)["desfazer"] == "passed" and steps(run)["reaplicar"] == "passed"
     assert "set default now()" in run["result"]["rollback_sql"].lower()
+
+
+def test_escopo_de_cliente_so_com_banco_cadastrado_tem_o_schema_lido(hub, provider, cfg):
+    """GET /scopes lista o client:<nome> de todo banco ativo; o runner tem que ler o schema dele mesmo sem nenhuma
+    requisição no escopo (antes ficava para sempre em "ainda não foi lido")."""
+    from app.runner.run import stale_scopes
+    tid = hub.execute("INSERT INTO target_databases (client, environment, connection_ref) VALUES ('so_banco', 'dev', "
+                      "'secret/so_banco-dev') RETURNING id").fetchone()["id"]
+    try:
+        assert "client:so_banco" in stale_scopes(hub)[0]
+        while refresh_scope_schema(cfg, hub, provider):
+            pass
+        assert hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'client:so_banco'").fetchone()
+    finally:
+        hub.execute("DELETE FROM scope_schema WHERE scope = 'client:so_banco'")
+        hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))

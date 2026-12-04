@@ -57,6 +57,9 @@ class FailingProvider(GitProvider):
     def merge(self, **kwargs):
         raise GitError("remoto fora do ar")
 
+    def commit_main(self, **kwargs):
+        raise GitError("remoto fora do ar")
+
 
 def test_publica_e_enfileira_o_check(conn, provider):
     rid = new_request(conn)

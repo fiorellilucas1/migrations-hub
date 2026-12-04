@@ -15,11 +15,10 @@ cd ~/repos-github/migrations-hub
 cp .env.example .env
 ```
 
-No `.env`, preencha as quatro senhas. Pode gerar cada uma com `openssl rand -hex 32`:
+No `.env`, preencha as três senhas. Pode gerar cada uma com `openssl rand -hex 32`:
 - `HUB_DB_PASSWORD`
 - `HUB_SESSION_SECRET`, com pelo menos 32 caracteres
 - `HUB_CHECK_DB_PASSWORD`
-- `HUB_TARGET_DB_PASSWORD`, do Postgres dos bancos de destino fictícios
 
 Depois suba tudo. A primeira vez demora alguns minutos, porque as imagens são construídas:
 
@@ -33,7 +32,7 @@ Confira os serviços:
 docker compose ps
 ```
 
-O `hub-migrate` e o `hub-seed` devem aparecer como `exited (0)`: o primeiro aplica as migrations do hub e o segundo carrega o seed de desenvolvimento ([`db/seed/dev_seed.sql`](../db/seed/dev_seed.sql): usuários e bancos de destino), e os dois terminam. Os outros oito devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-worker`, `check-db`, `hub-runner`, `target-db` e `hub-deployer`.
+O `hub-migrate` e o `hub-seed` devem aparecer como `exited (0)`: o primeiro aplica as migrations do hub e o segundo carrega o seed de desenvolvimento ([`db/seed/dev_seed.sql`](../db/seed/dev_seed.sql): os usuários), e os dois terminam. Os outros sete devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-worker`, `check-db`, `hub-runner` e `hub-deployer`.
 
 O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `dev_seed.sql` e suba de novo (`docker compose up -d`): o seed atualiza quem já existe (`ON CONFLICT DO UPDATE`), sem zerar o hub. Por isso, o que você muda na tela **Gestão** para esses usuários volta ao que está no seed no próximo `up`. Os testes usam outro arquivo, o `test_seed.sql`.
 
@@ -54,7 +53,7 @@ Os DBAs do seed têm todas as permissões de escrita (criar, merge e deploy em d
 
 Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Alves).
 
-**Bancos de destino:** o `target-db` tem dois bancos fictícios, `clientea_dev` e `clientea_prod`, criados com a mesma baseline dos checks na primeira subida. No seed, eles são os bancos de destino `clientea/dev` e `clientea/prod`.
+**Bancos de destino:** o compose não traz nenhum. Quem desenvolve cadastra os seus (um Postgres da máquina, ou de outro compose, com uma cópia do schema), como em [6.1](#61-bancos-de-destino). Os exemplos de deploy abaixo usam um banco `teste/dev` cadastrado assim.
 
 **Baseline dos checks:** os checks partem da baseline fictícia [`db/seed/baseline_dev.sql`](../db/seed/baseline_dev.sql), que tem o schema `iam` com as tabelas `member` e `member_login`. Os exemplos abaixo usam essas tabelas.
 
@@ -87,7 +86,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
    - **esquerda, a linha do tempo:** as versões pendentes em cima, a linha "VERSÃO ATUAL DO BANCO" e as aplicadas embaixo. Clicar numa pendente a escolhe como alvo (padrão: a última); as que vão rodar ficam destacadas e as de cima dela "ficam pendentes". Cada aplicada mostra quando foi aplicada e, para DBA, **Reverter…** (pede confirmação e cria a requisição de reversão; ver 4.11), ou "revertida pela vN" / "reversão #N" quando já existe. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
    - **direita** (DBA): o cartão do deploy, com de onde para onde ("v4 → v6"), o que roda ("v5 e v6, uma por vez"), o SQL em "Ver o SQL" e **Segure para aplicar v5 e v6**. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem. Embaixo, fechada, a **Emergência: desfazer agora neste banco** (ver 4.11);
    - a tela se atualiza sozinha enquanto há algo na fila ou rodando.
-9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), rodando (↻), falhou (✗) ou não se aplica (—, versão de outro cliente). Clicar numa célula abre o banco. No topo, cada banco fora de dev é comparado com o dev do mesmo cliente ("clientea/prod está 2 versões atrás de clientea/dev").
+9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), rodando (↻), falhou (✗) ou não se aplica (—, versão de outro cliente). Clicar numa célula abre o banco. No topo, cada banco fora de dev é comparado com o dev do mesmo cliente ("teste/prod está 2 versões atrás de teste/dev").
 
 O Swagger continua em `http://localhost:8000/docs`.
 
@@ -510,9 +509,8 @@ curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json
 
 Para conferir no banco de destino:
 
-```bash
-docker compose exec target-db psql -U postgres -d clientea_dev -c \
-  'SELECT id, filename, labels, deployment_id FROM databasechangelog ORDER BY orderexecuted'
+```sql
+SELECT id, filename, labels, deployment_id FROM databasechangelog ORDER BY orderexecuted;  -- no banco de destino
 ```
 
 Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as seguintes do mesmo deploy ficam `canceled`. Se a versão já está na `databasechangelog` do banco (aplicada fora do hub), o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz isso.
@@ -550,50 +548,41 @@ A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o
 | Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
 | Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |
 | Deploys e rollbacks | `SELECT id, kind, migration_id, target_database_id, status, liquibase_deployment_id FROM hub.deployments ORDER BY id DESC;` |
-| Banco de destino | `docker compose exec target-db psql -U postgres -d clientea_dev` |
+| Banco de destino | O `psql` (ou o DBeaver) do banco que você cadastrou |
 | Repositório de changelogs | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
 | Arquivo de um commit | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
 
 ## 6. Testar com um schema real
 
-Para os checks rodarem contra um schema de verdade, aponte no `.env` um dump **só de schema**, sem dados. O dump é montado como somente leitura e nunca vai para o repositório. Depois recrie o runner:
+Os checks partem da baseline de cada escopo: um dump **só de schema**, sem dados. Registre a baseline com o script, que grava o arquivo em `baselines/<escopo>.sql` na `main` do repositório de changelogs e registra o commit no hub:
 
 ```bash
-echo "HUB_BASELINE_FILE=$HOME/Documents/Feng/db-poc/db-feng-cli.dump" >> .env
-docker compose up -d hub-runner
+scripts/set-baseline.sh whitelabel ~/baselines-hub/whitelabel.dump
+scripts/set-baseline.sh client:flamengo ~/baselines-hub/client-flamengo.dump
 ```
 
-O primeiro check restaura o dump uma vez num banco modelo, o que leva cerca de 14 s para 782 tabelas. Os seguintes preparam em cerca de 1 s.
+O arquivo pode ser `.sql` (`pg_dump --schema-only -Fp`) ou `.dump` (formato custom), que o script converte para SQL puro com o `pg_restore` de um container `postgres:16`, sem conectar em banco nenhum. Um DBA também registra pela API, com `POST /baselines/{escopo}` e o SQL no corpo.
 
-Com essa baseline, os exemplos acima precisam usar tabelas que existem no dump, no lugar de `iam.member`.
-
-### Uma baseline por cliente
-
-Quando os clientes têm schemas diferentes, ponha uma baseline por escopo numa pasta sua, fora do repositório:
-
-| Arquivo | Usado por |
+| Baseline registrada | Usada por |
 | --- | --- |
-| `whitelabel.sql` ou `whitelabel.dump` | migrations `whitelabel`, e as `client:<nome>` sem arquivo próprio |
-| `client-<nome>.sql` ou `client-<nome>.dump` | migrations `client:<nome>` |
+| `whitelabel` | migrations `whitelabel`, e as `client:<nome>` sem baseline própria |
+| `client:<nome>` | migrations `client:<nome>` |
 
-```bash
-mkdir -p ~/baselines-hub
-pg_dump -Fc --schema-only --no-owner --no-privileges -h localhost -p 15100 -U <usuario> -d <banco> -f ~/baselines-hub/client-teste.dump
-```
+Trocar a baseline é registrar de novo: um commit novo na `main`, e o histórico fica em `GET /baselines`. A baseline nunca é aplicada nos bancos de destino.
 
-Aponte a pasta no `.env`, com `HUB_BASELINES_DIR=$HOME/baselines-hub`, e recrie o runner:
+Cada check mostra qual baseline usou (`baselines/<escopo>.sql@<commit>`): no front, na coluna do check; na API, em `result.baseline`. O log do check diz o modelo copiado (`### modelo: main_..._v<N>`).
 
-```bash
-docker compose up -d hub-runner
-```
+O primeiro check de um escopo restaura a baseline num banco modelo e aplica a `main` em cima, o que leva cerca de 14 s para 782 tabelas. Os seguintes copiam esse modelo e preparam em cerca de 1 s. O modelo é refeito quando entra uma versão nova na `main`.
 
-Cada check mostra qual baseline usou: no front, na coluna do check; na API, em `result.baseline`. Se a pasta não tem `whitelabel`, vale a `HUB_BASELINE_FILE`. Cada arquivo vira o próprio banco modelo no `check-db`, restaurado só no primeiro check que o usa.
+Com uma baseline real, os exemplos acima precisam usar tabelas que existem no dump, no lugar de `iam.member`.
 
-Uma migration `whitelabel` é checada só contra a baseline `whitelabel`. Checar contra a baseline de cada cliente fica para depois.
+### Transição: baseline em arquivo
 
-## 6.1 Bancos de destino locais
+Enquanto nenhuma baseline foi registrada, valem as de arquivo, como antes: a pasta `HUB_BASELINES_DIR` (`whitelabel.sql|.dump`, `client-<nome>.sql|.dump`) e, por fim, a `HUB_BASELINE_FILE`. Elas saem quando todas as baselines estiverem no repositório de changelogs.
 
-Além dos bancos fictícios do `target-db`, dá para cadastrar um Postgres da sua máquina, ou de outro compose, como banco de destino. Depois disso, deploy e rollback funcionam nele como nos outros.
+## 6.1 Bancos de destino
+
+O hub não traz banco de destino: cada pessoa que desenvolve cadastra os seus, um Postgres da sua máquina ou de outro compose. Depois disso, deploy e rollback funcionam nele. Nunca cadastre banco real.
 
 1. Cadastre o banco no hub. O cliente vira o escopo (`client:<client>`), e o `connection_ref` fica `secret/<client>-<ambiente>`:
 
@@ -608,7 +597,7 @@ Além dos bancos fictícios do `target-db`, dá para cadastrar um Postgres da su
    ```
 
    Para um banco publicado numa porta da sua máquina, use `HOST=host.docker.internal` e a porta do host. Por exemplo, o Postgres "liquibase" do `db-poc` está na 5434.
-3. Libere o `host:porta` em `HUB_TARGET_ALLOWED`, no mesmo arquivo, e mantenha o `target-db:5432` na lista. O deployer só conecta nos `host:porta` dessa lista. Um banco fora dela fica com o deploy `failed`, e o hub não chega a tocar nele.
+3. Libere o `host:porta` em `HUB_TARGET_ALLOWED`, no mesmo arquivo. O deployer só conecta nos `host:porta` dessa lista (sem a variável, em nenhum). Um banco fora dela fica com o deploy `failed`, e o hub não chega a tocar nele.
 4. Recrie o deployer para ele ler o arquivo:
 
    ```bash
@@ -653,7 +642,6 @@ Se falhar, `npx playwright show-report` abre o relatório com o trace e o print 
 | Deploy parado em `queued` | O `hub-deployer` não está de pé, ou há outro deploy `running` no mesmo banco. Olhe o log do `hub-deployer`. |
 | Deploy `failed` com "lock timeout" | Outra sessão segurava a tabela no banco de destino por mais que `HUB_DEPLOY_LOCK_TIMEOUT` (padrão `10s`). O comando foi cancelado e nada ficou aplicado; faça o deploy de novo quando a tabela estiver livre. |
 | Deploy `failed` com TIMEOUT | O `liquibase update` passou de `HUB_DEPLOY_TIMEOUT`. Se o banco ficou com a `databasechangeloglock` presa, confira que nada está rodando nele e libere com `liquibase release-locks`. |
-| `target-db` não sobe | Falta `HUB_TARGET_DB_PASSWORD` no `.env`. |
 | Deploy `failed` com "não está em HUB_TARGET_ALLOWED" | O `host:porta` do banco não está liberado no `targets.env`. Libere e rode `docker compose up -d hub-deployer`. |
 | Deploy `failed` com "secret ... incompleto" | Falta variável `HUB_TARGET_<REF>_*` no `targets.env`, ou o deployer não foi recriado depois de mudar o arquivo. |
 | `docker compose up` falha com porta ocupada | Troque `HUB_DB_PORT` ou `HUB_API_PORT` no `.env`. |

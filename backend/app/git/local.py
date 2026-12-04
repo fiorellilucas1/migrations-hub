@@ -107,5 +107,21 @@ class LocalGitProvider(GitProvider):
             self._git("push", "--quiet", "origin", "main", cwd=w)
             return self._git("rev-parse", "HEAD", cwd=w)
 
+    def commit_main(self, *, file_path: str, content: str, message: str, author_name: str, author_email: str) -> str:
+        self.ensure_repo()
+        with tempfile.TemporaryDirectory() as wd:
+            w = Path(wd) / "work"
+            self._git("clone", "--quiet", "--branch", "main", str(self.repo), str(w), cwd=Path(wd))
+            target = w / file_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+            self._git("add", file_path, cwd=w)
+            if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=w, env=self._env(w)).returncode == 0:
+                return self._git("log", "-1", "--format=%H", "HEAD", "--", file_path, cwd=w)
+            self._git("-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}",
+                      "commit", "--quiet", "-m", message, "--author", f"{author_name} <{author_email}>", cwd=w)
+            self._git("push", "--quiet", "origin", "main", cwd=w)
+            return self._git("rev-parse", "HEAD", cwd=w)
+
     def read_file(self, ref: str, path: str) -> str:
         return self._git("--git-dir", str(self.repo), "show", f"{ref}:{path}", cwd=self.repo)

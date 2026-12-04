@@ -32,7 +32,8 @@ HUB_CHECK_DB_PASSWORD=$(openssl rand -hex 16)
 HUB_BASELINES_DIR=$work/baselines
 HUB_TARGET_DB_PASSWORD=$(openssl rand -hex 16)
 EOF
-C=(docker compose -p "$project" --env-file "$env_file")
+# O docker-compose.test.yaml põe o target-db (bancos de destino fictícios) e a conexão deles no deployer.
+C=(docker compose -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file")
 cleanup() { "${C[@]}" down -v --remove-orphans >/dev/null 2>&1; rm -rf "$work"; }
 trap cleanup EXIT
 
@@ -45,7 +46,9 @@ run() {  # run "<nome>" comando...
 
 echo "######## subindo a stack $project"
 # Sem o hub-worker, o hub-runner e o hub-deployer aqui: eles pegariam da fila o que os testes criam. Sobem na etapa própria.
-if ! "${C[@]}" up -d --build hub-db hub-migrate hub-api check-db target-db > "$work/up.log" 2>&1; then cat "$work/up.log"; exit 1; fi
+if ! "${C[@]}" up -d --build hub-db hub-migrate hub-api check-db target-db > "$work/up.log" 2>&1; then
+  cat "$work/up.log"; "${C[@]}" logs hub-migrate hub-seed 2>&1 | tail -40; exit 1
+fi
 if ! "${C[@]}" build hub-runner hub-deployer > "$work/build-runner.log" 2>&1; then cat "$work/build-runner.log"; exit 1; fi
 "${C[@]}" wait hub-migrate >/dev/null 2>&1
 if [ "$(docker inspect -f '{{.State.ExitCode}}' "$("${C[@]}" ps -aq hub-migrate)")" != "0" ]; then
@@ -79,8 +82,8 @@ SQL
   "${C[@]}" logs hub-worker hub-runner | tail -30; echo "a requisição não chegou a awaiting_dba: $status"; return 1
 }
 run "worker e runner no compose (requisição de ponta a ponta até awaiting_dba)" worker_e2e
-run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" --env-file "$env_file"
-run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" --env-file "$env_file"
+run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
+run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
 front() {
   # tsc + Vitest num container Node (não precisa de Node na máquina). Confere também se os tipos
   # gerados do contrato (web/src/api-types.ts) estão em dia com api/openapi.yaml.

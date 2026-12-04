@@ -112,6 +112,9 @@ class FailingMerge(GitProvider):
     def merge(self, **kwargs):
         raise GitError("remoto fora do ar")
 
+    def commit_main(self, **kwargs):
+        raise GitError("remoto fora do ar")
+
 
 def test_falha_no_git_nao_grava_nada(client, provider):
     rid, mig = approved(client, provider, "A")

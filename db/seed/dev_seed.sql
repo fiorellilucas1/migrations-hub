@@ -1,4 +1,5 @@
--- Dados para desenvolvimento local: usuários do time (login no modo dev) e os bancos de destino fictícios.
+-- Dados para desenvolvimento local: usuários do time (login no modo dev). Bancos de destino não vêm do seed: cada
+-- pessoa cadastra os seus com scripts/add-target.sh.
 -- Nunca aplicar fora de dev. O serviço hub-seed do compose aplica a cada `docker compose up`; editar este
 -- arquivo e subir de novo atualiza os usuários (ON CONFLICT DO UPDATE), sem zerar o hub. Por isso, o que se muda
 -- na tela Gestão para estes usuários volta ao que está aqui no próximo `up`.
@@ -20,10 +21,5 @@ ON CONFLICT (github_id) DO UPDATE
         can_approve = EXCLUDED.can_approve, can_create = EXCLUDED.can_create, can_merge = EXCLUDED.can_merge,
         can_deploy_dev = EXCLUDED.can_deploy_dev, can_deploy_stg = EXCLUDED.can_deploy_stg,
         can_deploy_prod = EXCLUDED.can_deploy_prod, can_manage_users = EXCLUDED.can_manage_users;
-
-INSERT INTO hub.target_databases (client, environment, wave, connection_ref) VALUES
-    ('clientea', 'dev', 1, 'secret/clientea-dev'),
-    ('clientea', 'prod', 2, 'secret/clientea-prod')
-ON CONFLICT (client, environment) DO NOTHING;
 
 COMMIT;

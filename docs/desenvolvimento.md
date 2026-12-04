@@ -19,15 +19,16 @@ backend/
     worker.py               fila de publicação (hub-worker)
     runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (secret por variável de ambiente), run
+    baselines.py            baseline (versão 0) de cada escopo no repositório de changelogs
   tests/                    pytest
   Dockerfile                imagem da API e do worker
   runner.Dockerfile         imagem do runner e do deployer (Liquibase + Python + cliente do Postgres)
 db/
   changelog/                migrations do próprio hub (Liquibase)
   liquibase/Dockerfile      imagem do hub-migrate
-  seed/                     dev_seed.sql (usuários do time e bancos fictícios, aplicado pelo hub-seed), test_seed.sql (usuários fixos
+  seed/                     dev_seed.sql (usuários do time, aplicado pelo hub-seed), test_seed.sql (usuários fixos
                             dos testes), a baseline fictícia dos checks e baselines/, a pasta padrão de baselines por escopo
-  targets/init.sh           cria os bancos de destino fictícios (clientea_dev e clientea_prod) no target-db
+  targets/init.sh           só dos testes: cria os bancos de destino fictícios (clientea_dev e clientea_prod) no target-db
 web/                        front (React + Vite + TypeScript)
   src/api-types.ts          tipos gerados do contrato (npm run types); o test.sh confere se estão em dia
   src/api.ts                chamadas à API, erros problem+json viram mensagem
@@ -64,15 +65,14 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
 | `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
 | `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
-| `HUB_BASELINE_FILE` | Baseline dos checks: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
-| `HUB_BASELINES_DIR` | Pasta com uma baseline por escopo (`whitelabel.*`, `client-<nome>.*`); o runner escolhe pelo escopo da migration | `./db/seed/baselines` (só README) |
+| `HUB_BASELINE_FILE` | Baseline dos checks quando nenhuma foi registrada (`scripts/set-baseline.sh`): um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
+| `HUB_BASELINES_DIR` | Transição: pasta com uma baseline por escopo (`whitelabel.*`, `client-<nome>.*`), usada enquanto o escopo não tem baseline registrada no repositório de changelogs | `./db/seed/baselines` (só README) |
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
-| `HUB_TARGET_DB_PASSWORD` | Senha do Postgres dos bancos de destino fictícios (`target-db`) | — |
 | `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
 | `HUB_DEPLOY_LOCK_TIMEOUT` | `lock_timeout` das conexões do deployer (deploy e rollback): quanto um comando espera por lock numa tabela do banco de destino antes de ser cancelado | `10s` |
 | `HUB_SEED_FILE` | Seed que o `hub-seed` aplica a cada `up`. O `scripts/test.sh` troca por `db/seed/test_seed.sql`, com os usuários fixos dos testes | `./db/seed/dev_seed.sql` |
-| `HUB_TARGET_ALLOWED` | No `targets.env`: os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432) | `target-db:5432` |
+| `HUB_TARGET_ALLOWED` | No `targets.env`: os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432) | nenhum |
 | `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | No `targets.env` (ou no compose, para os bancos fictícios): a conexão do banco de destino de `connection_ref` `secret/<ref>` | — |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 
@@ -83,12 +83,12 @@ scripts/test.sh              # tudo
 SKIP_LINT=1 scripts/test.sh  # sem o lint do contrato (npx @redocly/cli)
 ```
 
-O script sobe uma stack descartável, com `.env` e portas gerados na hora, então não mexe no seu ambiente. Ele aplica as migrations e o `test_seed.sql` (pelo `hub-seed`, com `HUB_SEED_FILE`), roda as etapas abaixo e derruba tudo no fim. Todas as etapas rodam, e o resumo mostra quais passaram.
+O script sobe uma stack descartável, com `.env` e portas gerados na hora, então não mexe no seu ambiente. Ele usa o `docker-compose.yaml` mais o `docker-compose.test.yaml`, que põe um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) e a conexão dele no deployer; o seu `targets.env` não vale ali. Aplica as migrations e o `test_seed.sql` (pelo `hub-seed`, com `HUB_SEED_FILE`), roda as etapas abaixo e derruba tudo no fim. Todas as etapas rodam, e o resumo mostra quais passaram.
 
 | Etapa | O que testa |
 | --- | --- |
 | pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, merge, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
-| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo, o SQL de rollback guardado e um check com todas as operações do modo guiado |
+| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado |
 | deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado |
 | ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |

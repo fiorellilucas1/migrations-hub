@@ -42,11 +42,9 @@ def _target_env(monkeypatch, host="target-db", port=None):
     monkeypatch.setenv("HUB_TARGET_LOCAL_DEV_PASSWORD", "s3cr3t-valor")
 
 
-def test_trava_padrao_so_libera_o_target_db(monkeypatch):
+def test_trava_sem_a_variavel_bloqueia_tudo(monkeypatch):
     monkeypatch.delenv("HUB_TARGET_ALLOWED", raising=False)
-    assert targets.allowed_hosts() == {("target-db", 5432)}
-    _target_env(monkeypatch)
-    assert targets.resolve("secret/local-dev").host == "target-db"
+    assert targets.allowed_hosts() == set()
     _target_env(monkeypatch, host="host.docker.internal", port=5434)
     with pytest.raises(targets.HostNotAllowed) as e:
         targets.resolve("secret/local-dev")

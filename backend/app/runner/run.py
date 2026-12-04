@@ -1,6 +1,7 @@
 """Runner de checks: pega um `check_run` em `queued` e roda o fluxo do checker.
 
-Fluxo (quadro "Fluxo do checker"): banco de teste a partir da baseline → aplica a `main` → foto S0 →
+Fluxo (quadro "Fluxo do checker"): banco de teste copiado do modelo do escopo (baseline + `main` até a vN) →
+aplica o que falta da `main` → foto S0 →
 dry-run → lint → aplicar (S1) → desfazer (S2 = S0?) → reaplicar → apaga o banco → grava o resultado.
 Todos os passos rodam, mesmo se um falhar; o passo que depende de outro que falhou fica `skipped`.
 
@@ -29,6 +30,8 @@ from psycopg import Connection, sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .. import baselines as baselines_mod
+from ..schema_state import KNOWN_SCOPES
 from ..generation import scope_label
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
@@ -106,56 +109,135 @@ class Outcome:
 DEFAULT_BASELINE = "padrão (HUB_BASELINE_FILE)"
 
 
-def choose_baseline(cfg: RunnerConfig, scope: str) -> tuple[Path | None, str]:
-    """A baseline do check e o nome dela para o resultado.
+@dataclass(frozen=True)
+class BaselineSource:
+    """De onde vem a baseline (versão 0) de um check: do repositório de changelogs (`commit`) ou de um arquivo local."""
+    name: str                       # o que aparece no resultado do check
+    digest: str = ""                # sha256 do conteúdo: o nome do modelo (`baseline_<digest>`)
+    path: Path | None = None        # arquivo local (pasta HUB_BASELINES_DIR ou HUB_BASELINE_FILE)
+    commit: str | None = None       # commit da main com `file_path` (tabela hub.baselines)
+    file_path: str | None = None
 
-    Na pasta de baselines: `client-<nome>.dump|.sql` para uma migration `client:<nome>`; se não houver, ou se a
-    migration é `whitelabel`, `whitelabel.dump|.sql`. Sem pasta, ou sem `whitelabel` nela, a baseline única de HUB_BASELINE_FILE.
+
+def _local_source(path: Path | None, name: str) -> BaselineSource:
+    if path is None or not path.is_file():
+        return BaselineSource(name=name, path=path)
+    return BaselineSource(name=name, digest=hashlib.sha256(path.read_bytes()).hexdigest(), path=path)
+
+
+def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> BaselineSource:
+    """A baseline do escopo, nesta ordem:
+
+    1. a registrada no repositório de changelogs (hub.baselines): a do escopo ou, se não tem, a da `whitelabel`;
+    2. transição, enquanto nada foi registrado: a pasta HUB_BASELINES_DIR (`client-<nome>.dump|.sql`, depois
+       `whitelabel.dump|.sql`);
+    3. a baseline única de HUB_BASELINE_FILE.
     Uma migration `whitelabel` é checada só contra a `whitelabel` (checar contra a de cada cliente fica para depois).
     """
+    if hub is not None:
+        row = baselines_mod.current(hub, scope)
+        if row:
+            return BaselineSource(name=f"{row['file_path']}@{row['commit_sha'][:12]}", digest=row["sha256"],
+                                  commit=row["commit_sha"], file_path=row["file_path"])
     d = cfg.baselines_dir
     if d is not None and d.is_dir():
         names = ([scope_label(scope)] if scope != "whitelabel" else []) + ["whitelabel"]
         for name in names:
             for ext in (".dump", ".sql"):
                 if (d / f"{name}{ext}").is_file():
-                    return d / f"{name}{ext}", f"{name}{ext}"
-    return cfg.baseline_path, DEFAULT_BASELINE
+                    return _local_source(d / f"{name}{ext}", f"{name}{ext}")
+    return _local_source(cfg.baseline_path, DEFAULT_BASELINE)
 
 
-def _baseline_template(cfg: RunnerConfig, path: Path | None = None) -> str:
-    """Restaura a baseline uma vez num banco modelo; cada check copia o modelo (CREATE DATABASE ... TEMPLATE).
-    O modelo é por conteúdo do arquivo (`baseline_<hash>`), então cada baseline tem o seu."""
-    path = path or cfg.baseline_path
-    if path is None or not path.is_file():
-        raise InfraError(f"baseline não encontrada: {path}")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
-    name = f"baseline_{digest}"
+def _drop(admin: Connection, name: str) -> None:
+    admin.execute(sql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE false").format(sql.Identifier(name)))
+    admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+def _baseline_template(cfg: RunnerConfig, provider: GitProvider, src: BaselineSource) -> str:
+    """Restaura a baseline uma vez num banco modelo `baseline_<sha256>`; o modelo da `main` parte dele."""
+    if src.commit is None and (src.path is None or not src.path.is_file()):
+        raise InfraError(f"baseline não encontrada: {src.path}")
+    name = f"baseline_{src.digest[:12]}"
     with cfg.admin_conn() as admin:
         if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
             return name
-        building = f"{name}_building"
-        admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(building)))
-        env = {**os.environ, "PGPASSWORD": cfg.check_password}
-        conn_args = ["-h", cfg.check_host, "-p", str(cfg.check_port), "-U", cfg.check_user, "-d", building]
-        is_custom = path.read_bytes()[:5] == b"PGDMP"
-        cmd = (["pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", *conn_args, str(path)] if is_custom
-               else ["psql", "-v", "ON_ERROR_STOP=1", "-q", *conn_args, "-f", str(path)])
-        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = src.path
+            if src.commit is not None:
+                path = Path(tmp) / "baseline.sql"
+                path.write_text(provider.read_file(src.commit, src.file_path) + "\n")
+                os.chmod(tmp, 0o755)
+            building = f"{name}_building"
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
+            admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(building)))
+            env = {**os.environ, "PGPASSWORD": cfg.check_password}
+            conn_args = ["-h", cfg.check_host, "-p", str(cfg.check_port), "-U", cfg.check_user, "-d", building]
+            is_custom = path.read_bytes()[:5] == b"PGDMP"
+            cmd = (["pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", *conn_args, str(path)] if is_custom
+                   else ["psql", "-v", "ON_ERROR_STOP=1", "-q", *conn_args, "-f", str(path)])
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
         if r.returncode != 0:
             raise InfraError(f"baseline não restaurou: {r.stderr.strip()[:2000]}")
         admin.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(building), sql.Identifier(name)))
         admin.execute(sql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false")
                       .format(sql.Identifier(name)))
-        log.info("baseline %s restaurada no modelo %s", path, name)
+        log.info("baseline %s restaurada no modelo %s", src.name, name)
     return name
 
 
-def cleanup_leftovers(cfg: RunnerConfig) -> None:
-    """Apaga bancos run_* e state_* que tenham sobrado de execuções interrompidas."""
+def main_version(hub: Connection) -> int:
+    return hub.execute("SELECT coalesce(max(version_number), 0) AS v FROM migrations").fetchone()["v"]
+
+
+def main_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, scope: str,
+                  src: BaselineSource) -> tuple[str, int]:
+    """O cache do escopo: um banco modelo com a baseline + a `main` até a versão atual (vN), já aplicada.
+
+    Nome `main_<escopo>_<baseline>_v<N>`: muda quando entra uma versão nova na `main` ou quando a baseline muda.
+    Monta se ainda não existe e apaga os modelos antigos do mesmo escopo. Cada check copia o modelo e aplica só
+    o changeset da requisição; o estado do schema do escopo é lido dele.
+    """
+    version = main_version(hub)
+    base = _baseline_template(cfg, provider, src)
+    prefix = f"main_{hashlib.sha1(scope.encode()).hexdigest()[:10]}_"
+    name = f"{prefix}{src.digest[:10]}_v{version}"
     with cfg.admin_conn() as admin:
-        for (db,) in admin.execute("SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%' OR datname LIKE 'state\\_%'").fetchall():
+        if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
+            return name, version
+        building = f"{name}_b"
+        admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
+        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(sql.Identifier(building), sql.Identifier(base)))
+    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+                   timeout=cfg.step_timeout)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            workdir = Path(tmp)
+            os.chmod(workdir, 0o755)
+            master_main, _ = _write_changelogs(hub, provider, None, workdir, upto=version)
+            r = lb.run(building, workdir, master_main, ["update"], label_filter=_labels(scope))
+        if not r.ok:
+            raise InfraError(f"a main não aplicou sobre a baseline: {_last_error(r.output)}")
+        with cfg.admin_conn() as admin:
+            admin.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(building), sql.Identifier(name)))
+            admin.execute(sql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE true").format(sql.Identifier(name)))
+            old = admin.execute("SELECT datname FROM pg_database WHERE datname LIKE %s AND datname <> %s",
+                                (prefix.replace("_", "\\_") + "%", name)).fetchall()
+            for (db,) in old:
+                _drop(admin, db)
+    except BaseException:
+        with cfg.admin_conn() as admin:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
+        raise
+    log.info("modelo %s montado (escopo %s, %s, main v%s)", name, scope, src.name, version)
+    return name, version
+
+
+def cleanup_leftovers(cfg: RunnerConfig) -> None:
+    """Apaga bancos run_*, state_* (versões antigas do hub) e modelos pela metade de execuções interrompidas."""
+    with cfg.admin_conn() as admin:
+        for (db,) in admin.execute("""SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%'
+                                      OR datname LIKE 'state\\_%' OR datname LIKE 'main\\_%\\_b'""").fetchall():
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
             log.info("banco de teste esquecido apagado: %s", db)
 
@@ -166,12 +248,14 @@ def _labels(scope: str) -> str:
     return "whitelabel" if scope == "whitelabel" else f"whitelabel or {scope_label(scope)}"
 
 
-def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path) -> tuple[str, str]:
-    """Escreve os arquivos da `main` (na ordem do version_number) e o do PR. Devolve (master_main, master_pr).
-    Sem `job`, só a `main` (master_pr fica igual ao master_main)."""
+def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path,
+                      upto: int | None = None) -> tuple[str, str]:
+    """Escreve os arquivos da `main` (na ordem do version_number, até `upto`) e o do PR. Devolve (master_main,
+    master_pr). Sem `job`, só a `main` (master_pr fica igual ao master_main)."""
     main = hub.execute(
         """SELECT file_path, merge_commit_sha FROM migrations
-           WHERE version_number IS NOT NULL ORDER BY version_number""").fetchall()
+           WHERE version_number IS NOT NULL AND version_number <= coalesce(%s, version_number)
+           ORDER BY version_number""", (upto,)).fetchall()
     includes = []
     for m in main:
         (workdir / m["file_path"]).parent.mkdir(parents=True, exist_ok=True)
@@ -214,14 +298,15 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
             # Preparar: falha aqui é problema do hub, não da migration
             t0 = time.monotonic()
             try:
-                baseline_path, out.baseline = choose_baseline(cfg, job["scope"])
-                out.log.append(f"### baseline: {out.baseline}")
-                template = _baseline_template(cfg, baseline_path)
+                src = choose_baseline(cfg, hub, job["scope"])
+                out.baseline = src.name
+                template, version = main_template(cfg, hub, provider, job["scope"], src)
+                out.log.append(f"### baseline: {out.baseline}\n### modelo: {template} (baseline + main até v{version})")
                 master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
                 with cfg.admin_conn() as admin:
                     admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
                         sql.Identifier(database), sql.Identifier(template)))
-                r = lb_step("preparar", master_main, ["update"])
+                r = lb_step("preparar", master_main, ["update"])  # só aplica o que entrou na main depois do modelo
                 if not r.ok:
                     raise InfraError("a main não aplicou no banco de teste")
                 s0 = schema.snapshot(**snap)
@@ -388,12 +473,13 @@ def read_schema(cfg: RunnerConfig, database: str) -> tuple[dict[str, dict[str, A
 
 
 def stale_scopes(hub: Connection) -> tuple[list[str], int]:
-    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`."""
-    current = hub.execute("SELECT coalesce(max(version_number), 0) AS v FROM migrations").fetchone()["v"]
+    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`.
+    Registrar uma baseline marca o estado com main_version = -1 (ver app/baselines.py)."""
+    current = main_version(hub)
     rows = hub.execute(
-        """SELECT s.scope FROM (SELECT 'whitelabel' AS scope UNION SELECT DISTINCT scope FROM requests) s
-           LEFT JOIN scope_schema ss ON ss.scope = s.scope
-           WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
+        f"""SELECT s.scope FROM ({KNOWN_SCOPES}) s
+            LEFT JOIN scope_schema ss ON ss.scope = s.scope
+            WHERE ss.scope IS NULL OR ss.main_version <> %s ORDER BY s.scope""", (current,)).fetchall()
     return [r["scope"] for r in rows], current
 
 
@@ -402,50 +488,30 @@ _REFRESH_FAILED: dict[str, float] = {}  # escopo → quando falhou; tenta de nov
 
 
 def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvider) -> bool:
-    """Refaz o estado das colunas de um escopo desatualizado: baseline + `main` num banco temporário.
+    """Com a fila vazia: monta (ou reaproveita) o modelo de um escopo desatualizado e lê o schema dele.
     Devolve False se não havia nada para refazer. Erros ficam no log; a próxima volta tenta de novo."""
-    scopes, current = stale_scopes(hub)
+    scopes, _ = stale_scopes(hub)
     now = time.monotonic()
     scopes = [s for s in scopes if now - _REFRESH_FAILED.get(s, -REFRESH_RETRY_SECONDS) >= REFRESH_RETRY_SECONDS]
     if not scopes:
         return False
     scope = scopes[0]
-    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
-                   timeout=cfg.step_timeout)
-    database = f"state_{hashlib.sha1(scope.encode()).hexdigest()[:12]}"
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            workdir = Path(tmp)
-            os.chmod(workdir, 0o755)
-            baseline_path, baseline_name = choose_baseline(cfg, scope)
-            template = _baseline_template(cfg, baseline_path)
-            master_main, _ = _write_changelogs(hub, provider, None, workdir)
-            with cfg.admin_conn() as admin:
-                admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
-                admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
-                    sql.Identifier(database), sql.Identifier(template)))
-            r = lb.run(database, workdir, master_main, ["update"], label_filter=_labels(scope))
-            if not r.ok:
-                raise InfraError(f"a main não aplicou: {_last_error(r.output)}")
-            columns, objects = read_schema(cfg, database)
+        src = choose_baseline(cfg, hub, scope)
+        template, version = main_template(cfg, hub, provider, scope, src)
+        columns, objects = read_schema(cfg, template)
         hub.execute(
             """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
                VALUES (%s, %s, %s, %s, %s, now())
                ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version,
                  baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, objects = EXCLUDED.objects,
                  taken_at = now()""",
-            (scope, current, baseline_name, Jsonb(columns), Jsonb(objects)))
-        log.info("estado do escopo %s lido (main v%s, %s colunas)", scope, current, len(columns))
+            (scope, version, src.name, Jsonb(columns), Jsonb(objects)))
+        log.info("estado do escopo %s lido de %s (%s colunas)", scope, template, len(columns))
     except (InfraError, GitError, psycopg.Error, RuntimeError, OSError) as e:
         log.warning("não consegui ler o estado do escopo %s: %s: %s", scope, type(e).__name__, e)
         _REFRESH_FAILED[scope] = time.monotonic()
         return False
-    finally:
-        try:
-            with cfg.admin_conn() as admin:
-                admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
-        except psycopg.Error as e:
-            log.warning("não consegui apagar %s: %s", database, e)
     return True
 
 
