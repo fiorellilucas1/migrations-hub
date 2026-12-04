@@ -367,9 +367,9 @@ button.outline { color: var(--accent); border-color: var(--accent); font-weight:
 button.outline:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 
 /* Construtor da requisição (components/guided/RequestBuilder.tsx): paleta | operações | título, erros e envio. */
-.builder { display: grid; grid-template-columns: 260px minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
-.builder.sql { grid-template-columns: minmax(0, 1fr) 380px; }
-@media (max-width: 1100px) { .builder, .builder.sql { grid-template-columns: minmax(0, 1fr); } }
+/* Conteúdo (navegador do schema, espera ou SQL) à esquerda; título, escopo e envio à direita. */
+.builder { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .builder { grid-template-columns: minmax(0, 1fr); } }
 .palette { gap: 6px; }
 .palette input { width: 100%; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--fg); }
 .palette details { border-bottom: 1px solid var(--line-soft); padding-bottom: 4px; }
@@ -476,8 +476,6 @@ li.applied .tl-state { font-weight: 400; color: var(--muted); }
 .sql-split .eyebrow { margin-bottom: 6px; }
 
 /* Modo guiado pelo schema (AB1): schemas e tabelas em cascata, a tabela aberta ao lado. */
-.builder.schema { grid-template-columns: minmax(0, 1fr) 360px; }
-@media (max-width: 1100px) { .builder.schema { grid-template-columns: minmax(0, 1fr); } }
 .schema-browser { display: grid; gap: 0; padding: 0; align-items: stretch; min-height: 560px; }
 @media (max-width: 900px) { .schema-browser { grid-template-columns: 1fr !important; } .sb-resize { display: none; } }
 .sb-resize { cursor: col-resize; background: transparent; border-right: 1px solid var(--line-soft); margin-left: -1px; touch-action: none; }
@@ -697,7 +695,8 @@ select.role.changed { border-color: var(--warn-mark); }
 .bancos-erro { max-width: 420px; white-space: pre-wrap; }
 
 /* Modo guiado esperando o schema do escopo ser lido */
-.schema-wait { display: flex; gap: 12px; align-items: center; min-height: 120px; }
+.schema-wait { display: flex; gap: 14px; align-items: center; justify-content: center; min-height: 320px; padding: 32px; }
+.schema-wait > span:last-child { max-width: 56ch; line-height: 1.5; }
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

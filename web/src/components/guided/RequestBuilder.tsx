@@ -140,7 +140,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   );
 
   return (
-    <form className={`builder ${sql ? "sql" : ""} ${eff ? "schema" : ""}`} onSubmit={submit}>
+    <form className={`builder ${sql ? "sql" : ""}`} onSubmit={submit}>
       <section className="stack" style={{ gap: 10 }} aria-label="Conteúdo da requisição">
         {modeSwitch}
         {guided && eff && (
