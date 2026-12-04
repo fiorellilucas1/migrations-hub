@@ -10,8 +10,9 @@
   versão aplicada acima de N, da maior para a menor. Pede a mesma permissão do deploy. Não há trava por
   operação irreversível (a trava é na aprovação).
 
-Uma versão vale para o banco se o escopo é o dele (`<cliente>:<ambiente>`) ou o compartilhado do ambiente
-(`whitelabel:<ambiente>`). Cada ambiente tem as versões dele: levar uma mudança do dev ao prod é outra requisição.
+Uma versão vale para o banco se o escopo cobre ele: `whitelabel`, `whitelabel:<ambiente>`, `<cliente>` ou
+`<cliente>:<ambiente>`. Uma versão de `<cliente>` ou `whitelabel` vale para todos os ambientes: o deploy é que leva
+ela de um banco para outro.
 """
 from __future__ import annotations
 
@@ -22,13 +23,14 @@ from psycopg import Connection
 
 from ..auth import current_user, require_deploy
 from ..db import get_conn
+from ..generation import covers
 from ..schemas import DeploymentCreate, RollbackCreate
 
 router = APIRouter(tags=["deployments"])
 
 # Versões mergeadas que valem para o banco e ainda não estão aplicadas nele.
 PENDING_WHERE = """m.version_number IS NOT NULL
-      AND m.scope IN ('whitelabel:' || %(env)s, %(client)s || ':' || %(env)s)
+      AND m.scope IN ('whitelabel', 'whitelabel:' || %(env)s, %(client)s, %(client)s || ':' || %(env)s)
       AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                       WHERE a.target_database_id = %(tdb)s AND a.migration_id = m.id)"""
 
@@ -37,7 +39,7 @@ TARGET_SELECT = """
            (SELECT max(a.version_number) FROM applied_migrations a WHERE a.target_database_id = t.id) AS current_version,
            (SELECT count(*) FROM migrations m
             WHERE m.version_number IS NOT NULL
-              AND m.scope IN ('whitelabel:' || t.environment, t.client || ':' || t.environment)
+              AND m.scope IN ('whitelabel', 'whitelabel:' || t.environment, t.client, t.client || ':' || t.environment)
               AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                               WHERE a.target_database_id = t.id AND a.migration_id = m.id)) AS pending_count
     FROM target_databases t
@@ -142,7 +144,7 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
 
     def state(t: dict[str, Any], v: dict[str, Any]) -> str:
         key = (t["id"], v["migration_id"])
-        if v["scope"] not in (f"whitelabel:{t['environment']}", f"{t['client']}:{t['environment']}"):
+        if not covers(v["scope"], t["client"], t["environment"]):
             return "not_applicable"
         if last.get(key) in ("queued", "running"):
             return "running"

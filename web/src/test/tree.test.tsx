@@ -74,7 +74,7 @@ describe("versões (árvore do Git)", () => {
     expect(within(panel).getByRole("link", { name: "#7 Requisição 7" })).toHaveAttribute("href", "/requests/7");
     expect(within(panel).getByText("5 (1 reprovado nos checks)")).toBeInTheDocument();
     expect(within(panel).getByText(/Desfeita para a frente pela/)).toBeInTheDocument();
-    expect(within(panel).getByText(/Aplicada em/)).toHaveTextContent("Aplicada em 1 de 1 banco do dev.");  // whitelabel:dev: só os bancos de dev
+    expect(within(panel).getByText(/Aplicada em/)).toHaveTextContent("Aplicada em 1 de 1 banco (todos os bancos de dev).");  // whitelabel:dev: só os bancos de dev
     expect(within(panel).getByRole("link", { name: "Ver na Matriz →" })).toHaveAttribute("href", "/matrix");
     await userEvent.type(screen.getByLabelText("Buscar na árvore"), "v3");
     expect(tree().queryByText("#7 Requisição 7")).not.toBeInTheDocument();

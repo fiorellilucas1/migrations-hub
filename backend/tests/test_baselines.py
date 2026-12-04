@@ -18,25 +18,24 @@ def provider(client, tmp_path):
 
 
 def test_dba_registra_a_baseline_na_main(client, provider):
-    sql(client, """INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES
-                   ('bl_a:dev', 3, 'x', '{}'), ('bl_b:dev', 3, 'x', '{}'), ('whitelabel:dev', 3, 'x', '{}'),
-                   ('bl_a:prod', 3, 'x', '{}'), ('whitelabel:prod', 3, 'x', '{}')
-                   ON CONFLICT (scope) DO UPDATE SET main_version = 3""")
+    keys = ('bl_a:dev', 'bl_b:dev', 'whitelabel:dev', 'bl_a:prod', 'whitelabel:prod', 'bl_a', 'whitelabel')
+    for k in keys:
+        sql(client, """INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES (%s, 3, 'x', '{}')
+                       ON CONFLICT (scope) DO UPDATE SET main_version = 3""", (k,))
     dba = client_as(client, 1002)
     r = dba.post(f"{API}/baselines/bl_a:dev", json={"sql": BASELINE})
     assert r.status_code == 201, r.text
     b = r.json()
     assert (b["scope"], b["file_path"], b["created_by"]) == ("bl_a:dev", "baselines/bl_a-dev.sql", "dba-bia")
     assert provider.read_file("main", "baselines/bl_a-dev.sql") == BASELINE.strip()
-    # o schema do banco e o do compartilhado do ambiente (o comum aos bancos) ficam desatualizados; os outros não
+    # o schema do banco e o dos escopos que o contêm (o comum aos bancos) ficam desatualizados; os outros não
     rows = {r["scope"]: r["main_version"] for r in sql(client, "SELECT scope, main_version FROM scope_schema WHERE "
-                                                               "scope IN ('bl_a:dev', 'bl_b:dev', 'whitelabel:dev', "
-                                                               "'bl_a:prod', 'whitelabel:prod')")}
-    assert rows == {"bl_a:dev": -1, "whitelabel:dev": -1, "bl_b:dev": 3, "bl_a:prod": 3, "whitelabel:prod": 3}
+                                                               "scope = ANY(%s)", (list(keys),))}
+    assert rows == {"bl_a:dev": -1, "whitelabel:dev": -1, "bl_a": -1, "whitelabel": -1,
+                    "bl_b:dev": 3, "bl_a:prod": 3, "whitelabel:prod": 3}
     items = login(client).get(f"{API}/baselines").json()["items"]
     assert items[0]["scope"] == "bl_a:dev"
-    sql(client, "DELETE FROM scope_schema WHERE scope IN ('bl_a:dev', 'bl_b:dev', 'whitelabel:dev', 'bl_a:prod', "
-                "'whitelabel:prod')")
+    sql(client, "DELETE FROM scope_schema WHERE scope = ANY(%s)", (list(keys),))
 
 
 def test_recusas(client, provider):
@@ -45,8 +44,8 @@ def test_recusas(client, provider):
     r = dba.post(f"{API}/baselines/bl_a:dev", json={"sql": "PGDMP\u0001binário"})
     assert r.status_code == 400 and "formato custom" in r.json()["detail"]
     assert dba.post(f"{API}/baselines/bl_a:dev", json={"sql": "   "}).status_code == 400
-    r = dba.post(f"{API}/baselines/whitelabel:dev", json={"sql": BASELINE})
-    assert r.status_code == 400 and "não tem baseline própria" in r.json()["detail"]
+    r = dba.post(f"{API}/baselines/bl_a", json={"sql": BASELINE})          # escopo de vários bancos
+    assert r.status_code == 400 and "é de um banco" in r.json()["detail"]
     assert dba.post(f"{API}/baselines/Cliente", json={"sql": BASELINE}).status_code == 400
     assert dba.post(f"{API}/baselines/bl_a:qa", json={"sql": BASELINE}).status_code == 400
     assert sql(client, "SELECT count(*) AS n FROM baselines")[0]["n"] == 0

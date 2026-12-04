@@ -20,7 +20,7 @@ from typing import Any
 
 from psycopg import Connection
 
-from .generation import SCOPE, is_shared, scope_label, scope_parts
+from .generation import DB_SCOPE, scope_label, scope_parts, scopes_of, state_key
 from .git import GitProvider
 
 log = logging.getLogger("hub.baselines")
@@ -46,11 +46,9 @@ def normalize(content: str) -> str:
 
 
 def validate(scope: str, content: str) -> None:
-    if not SCOPE.match(scope):
-        raise BaselineError(f"escopo '{scope}' inválido; use <cliente>:<ambiente> (ex.: flamengo:dev)")
-    if is_shared(scope):
-        raise BaselineError(f"{scope} vale para todos os bancos do ambiente e não tem baseline própria: registre a de "
-                            "cada banco")
+    if not DB_SCOPE.match(scope):
+        raise BaselineError(f"escopo '{scope}' inválido: a baseline é de um banco, <cliente>:<ambiente> "
+                            "(ex.: flamengo:dev, whitelabel:dev)")
     if content.startswith("PGDMP"):
         raise BaselineError("o arquivo está no formato custom do pg_dump; converta para SQL puro: "
                             "pg_restore --schema-only --no-owner --no-privileges -f baseline.sql baseline.dump")
@@ -60,9 +58,9 @@ def validate(scope: str, content: str) -> None:
 
 def register(conn: Connection, provider: GitProvider, *, scope: str, content: str,
              user: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Grava a baseline na `main` do repositório de changelogs e registra o commit. Conteúdo igual ao atual não
-    cria commit novo (o registro aponta para o mesmo commit). O schema do escopo e o do compartilhado do ambiente
-    (`whitelabel:<ambiente>`, que é o que todos os bancos dele têm em comum) ficam desatualizados e o runner refaz."""
+    """Grava a baseline do banco na `main` do repositório de changelogs e registra o commit. Conteúdo igual ao atual
+    não cria commit novo (o registro aponta para o mesmo commit). O schema do banco e o dos escopos que valem para ele
+    (o do cliente, `whitelabel:<ambiente>` e `whitelabel`) ficam desatualizados e o runner refaz."""
     validate(scope, content)
     content = normalize(content)
     if user:
@@ -77,9 +75,14 @@ def register(conn: Connection, provider: GitProvider, *, scope: str, content: st
            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
         (scope, file_path(scope), sha, hashlib.sha256(content.encode()).hexdigest(), len(content.encode()),
          user["id"] if user else None)).fetchone()
-    conn.execute("UPDATE scope_schema SET main_version = -1 WHERE scope IN (%s, %s)",
-                 (scope, f"whitelabel:{scope_parts(scope)[1]}"))
+    invalidate(conn, *scope_parts(scope))
     return get(conn, row["id"])
+
+
+def invalidate(conn: Connection, client: str, environment: str) -> None:
+    """O schema do banco mudou (v0 nova, banco ativado ou desativado): o runner relê ele e os escopos que o contêm."""
+    keys = list(dict.fromkeys([state_key(client, environment), *scopes_of(client, environment)]))
+    conn.execute("UPDATE scope_schema SET main_version = -1 WHERE scope = ANY(%s)", (keys,))
 
 
 CAPTURED = """

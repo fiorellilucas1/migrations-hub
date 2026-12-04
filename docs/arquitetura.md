@@ -171,18 +171,33 @@ Na criação e na correção, a API pega desse estado só as colunas que as oper
 
 O estado é o da criação. Se outra versão mudar a coluna antes do deploy, o rollback guardado fica desatualizado; comparar com o estado atual é o card de comparação de schema.
 
-## Escopo por banco
+## Escopos
 
-Cada banco de destino é um escopo, `<cliente>:<ambiente>` (ex.: `flamengo:dev`), com a baseline (v0) e as versões dele. `whitelabel:<ambiente>` é o escopo compartilhado: vale para todos os bancos daquele ambiente. O cliente `whitelabel` é reservado.
+O escopo diz em quais bancos a requisição vale. O ambiente é opcional:
 
-| | Escopo de um banco (`flamengo:dev`) | Compartilhado (`whitelabel:dev`) |
+| Escopo | Bancos | Label do Liquibase e pasta |
 | --- | --- | --- |
-| Label do Liquibase e pasta do arquivo | `flamengo-dev` | `whitelabel-dev` |
-| Check | na v0 do banco + as versões dele e do compartilhado do ambiente | um check por banco ativo do ambiente (`check_runs.scope`), todos na mesma rodada (`check_runs.batch`); a decisão sai quando a rodada termina (`check_batch_status`): reprova se algum banco reprovou |
-| Deploy num banco | o deployer aplica com o filtro `whitelabel-<amb> or <cliente>-<amb>` | idem |
-| Schema do modo guiado | o do modelo do banco | o que todos os bancos do ambiente têm em comum (colunas, índices, FKs, sequences) |
+| `whitelabel` | todos os bancos ativos | `whitelabel` |
+| `whitelabel:<amb>` | todos os bancos ativos do ambiente | `whitelabel-<amb>` |
+| `<cliente>` | os bancos do cliente em todos os ambientes | `<cliente>` |
+| `<cliente>:<amb>` | um banco | `<cliente>-<amb>` |
 
-As versões continuam com um número só, em ordem; cada banco recebe as que valem para ele, e a matriz mostra "não se aplica" no resto. Levar uma mudança do dev ao prod é outra requisição, no escopo do prod.
+O whitelabel é um cliente e um escopo ao mesmo tempo: os bancos dele são cadastrados como os outros (`whitelabel:<amb>`
+é o escopo de cada um na v0 e nos checks) e entram em todo escopo whitelabel. Não existe escopo só do banco do
+whitelabel: o que muda nele vale para todos. O modelo segue o nx-feng-db, em que `@FengDB` é o whitelabel e
+`src/@custom-db/st-<cliente>-db` é o projeto do cliente, e o ambiente é só a conexão.
+
+- **Check:** um check por banco que o escopo cobre (`check_runs.scope`), todos na mesma rodada (`check_runs.batch`); a
+  decisão sai quando a rodada termina (`check_batch_status`): reprova se algum banco reprovou. Cada check usa a v0 do
+  banco e as versões que valem para ele.
+- **Deploy:** o banco (c, e) aplica com o filtro `c-e or c or whitelabel-e or whitelabel` (`generation.scopes_of`).
+  Uma versão sem ambiente vai de um ambiente para o outro pelo deploy, sem requisição nova.
+- **Schema do modo guiado:** num escopo de um banco, o do modelo do banco; num de vários, o que eles têm em comum
+  (colunas, índices, FKs, sequences). O schema de cada banco do whitelabel fica em `scope_schema` como
+  `whitelabel@<amb>`, porque `whitelabel:<amb>` é o comum do ambiente.
+
+As versões continuam com um número só, em ordem; cada banco recebe as que valem para ele, e a matriz mostra "não se
+aplica" no resto.
 
 ## Bancos cadastrados e v0 automática
 

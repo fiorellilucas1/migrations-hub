@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { covers, describeScope } from "../scope";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { StatusBadge } from "../components/StatusBadge";
@@ -18,8 +19,7 @@ type Row =
 const short = (sha: string | null | undefined) => (sha ?? "").slice(0, 7);
 const when = (s?: string | null) =>
   s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-const appliesTo = (b: GitBranch, t: TargetDatabase) =>
-  b.scope === `whitelabel:${t.environment}` || b.scope === `${t.client}:${t.environment}`;
+const appliesTo = (b: GitBranch, t: TargetDatabase) => covers(b.scope, t.client, t.environment);
 
 function CheckChip({ c }: { c: GitCommit }) {
   if (!c.check_status) return <span className="badge">sem check</span>;
@@ -123,7 +123,7 @@ export function GitTree() {
             <label className="row small" style={{ gap: 6 }}>
               <input type="checkbox" checked={showCommits} onChange={(e) => setShowCommits(e.target.checked)} /> mostrar todos os commits
             </label>
-            <input aria-label="Filtrar por escopo" className="mono" placeholder="cliente:dev ou whitelabel:dev" value={scope} onChange={(e) => setScope(e.target.value)} />
+            <input aria-label="Filtrar por escopo" className="mono" placeholder="flamengo, flamengo:dev ou whitelabel" value={scope} onChange={(e) => setScope(e.target.value)} />
             <input aria-label="Buscar na árvore" placeholder="Buscar: #17, v15, autor…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </span>
         </div>
@@ -221,7 +221,7 @@ function BranchPanel({ b, targets }: { b: GitBranch; targets: TargetDatabase[] }
           const where = targets.filter((t) => appliesTo(b, t));
           const done = where.filter((t) => b.applied_on.includes(t.id)).length;
           return <>
-            <span>Aplicada em <strong>{done}</strong> de {where.length} {where.length === 1 ? "banco" : "bancos"}{b.scope.startsWith("whitelabel:") ? ` do ${b.scope.split(":")[1]}` : ""}.</span>
+            <span>Aplicada em <strong>{done}</strong> de {where.length} {where.length === 1 ? "banco" : "bancos"} ({describeScope(b.scope)}).</span>
             <Link to="/matrix" className="small">Ver na Matriz →</Link>
           </>;
         })()}

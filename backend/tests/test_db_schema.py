@@ -91,7 +91,8 @@ def test_target_databases(db, base):
 def test_requests(db, base):
     sql = "INSERT INTO requests (requester_id, title, mode, scope, input) VALUES (%s, %s, %s, %s, '{}')"
     violates(db, errors.CheckViolation, "ck_requests_mode", sql, (base["dev"], "t", "yaml", "whitelabel:dev"))
-    violates(db, errors.CheckViolation, "ck_requests_scope", sql, (base["dev"], "t", "sql", "foo"))
+    violates(db, errors.CheckViolation, "ck_requests_scope", sql, (base["dev"], "t", "sql", "Foo"))
+    violates(db, errors.CheckViolation, "ck_requests_scope", sql, (base["dev"], "t", "sql", "foo:qa"))
     violates(db, errors.CheckViolation, "ck_requests_title", sql, (base["dev"], "  ", "sql", "whitelabel:dev"))
     violates(db, errors.ForeignKeyViolation, "fk_requests_requester_id", sql, (-1, "t", "sql", "whitelabel:dev"))
     violates(db, errors.NotNullViolation, None,

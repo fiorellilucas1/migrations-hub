@@ -43,8 +43,6 @@ def test_cadastro_cifra_a_senha_e_pede_a_v0(client, gestor, nome):  # noqa: F811
     assert f"{nome}:dev" in scopes and "whitelabel:dev" in scopes
 
     assert g.post(f"{API}/admin/target-databases", json={**BODY, "client": nome}).status_code == 409   # já existe
-    r = g.post(f"{API}/admin/target-databases", json={**BODY, "client": "whitelabel"})
-    assert r.status_code == 400 and "compartilhado" in r.json()["detail"]
     assert g.post(f"{API}/admin/target-databases", json={**BODY, "client": "Com Espaço"}).status_code == 400
 
 
@@ -80,3 +78,16 @@ def test_sem_a_chave_nao_cadastra(client, gestor, nome, monkeypatch):  # noqa: F
     g, _ = gestor
     r = g.post(f"{API}/admin/target-databases", json={**BODY, "client": nome})
     assert r.status_code == 409 and "HUB_SECRETS_KEY" in r.json()["detail"]
+
+
+def test_whitelabel_e_um_cliente_com_bancos_proprios(client, gestor):  # noqa: F811
+    """O whitelabel também é cliente: o banco dele é cadastrado como qualquer outro e entra nos escopos whitelabel."""
+    g, _ = gestor
+    try:
+        r = g.post(f"{API}/admin/target-databases", json={**BODY, "client": "whitelabel", "environment": "stg"})
+        assert r.status_code == 201, r.text
+        assert r.json()["scope"] == "whitelabel:stg"
+        scopes = [s["scope"] for s in g.get(f"{API}/scopes").json()["items"]]
+        assert "whitelabel:stg" in scopes and "whitelabel" in scopes
+    finally:
+        sql(client, "DELETE FROM target_databases WHERE client = 'whitelabel' AND environment = 'stg'")

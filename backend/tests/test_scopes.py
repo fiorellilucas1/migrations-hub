@@ -47,18 +47,20 @@ def test_schema_do_escopo(client):
 
     missing = cli.get(f"{API}/scopes/naolido:dev/schema")
     assert missing.status_code == 404 and "ainda não foi lido" in missing.json()["detail"]
-    assert cli.get(f"{API}/scopes/nada/schema").status_code == 400
+    assert cli.get(f"{API}/scopes/Nada/schema").status_code == 400
 
 
 def test_lista_de_escopos(client):
-    sql(client, "INSERT INTO target_databases (client, environment, connection_ref) VALUES ('listado', 'dev', 'X') "
-                "ON CONFLICT DO NOTHING")
+    sql(client, "INSERT INTO target_databases (client, environment, connection_ref) VALUES ('listado', 'dev', 'X'), "
+                "('listado', 'prod', 'X') ON CONFLICT DO NOTHING")
     sql(client, "INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES ('listado:dev', 1, 'b', '{}') "
                 "ON CONFLICT DO NOTHING")
     try:
         items = login(client).get(f"{API}/scopes").json()["items"]
-        assert items[0]["scope"] == "whitelabel:dev"
+        scopes = [i["scope"] for i in items]
+        assert scopes[:3] == ["whitelabel", "whitelabel:dev", "whitelabel:prod"]
         assert {"scope": "listado:dev", "schema_ready": True} in items
+        assert scopes.index("listado") < scopes.index("clientea:dev")      # o cliente antes dos bancos
     finally:   # o banco listado:dev não pode sobrar: o check de whitelabel:dev rodaria nele também
-        sql(client, "DELETE FROM scope_schema WHERE scope = 'listado:dev'")
+        sql(client, "DELETE FROM scope_schema WHERE scope IN ('listado:dev', 'listado:prod', 'listado')")
         sql(client, "DELETE FROM target_databases WHERE client = 'listado'")

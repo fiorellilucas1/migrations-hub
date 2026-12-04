@@ -1349,9 +1349,12 @@ components:
 
     Scope:
       type: string
-      description: "Um banco, `<cliente>:<ambiente>`, ou `whitelabel:<ambiente>` (todos os bancos do ambiente)."
-      pattern: "^[a-z0-9_-]+:(dev|stg|prod)$"
-      examples: ["flamengo:dev", "whitelabel:prod"]
+      description: |
+        Onde a requisição vale. `whitelabel`: todos os bancos. `whitelabel:<ambiente>`: todos os bancos do ambiente.
+        `<cliente>`: os bancos do cliente em todos os ambientes. `<cliente>:<ambiente>`: um banco. O whitelabel também
+        é um cliente (tem bancos próprios), que entra em todo escopo whitelabel.
+      pattern: "^[a-z0-9_-]+(:(dev|stg|prod))?$"
+      examples: ["whitelabel", "whitelabel:prod", "flamengo", "flamengo:dev"]
 
     Environment:
       type: string

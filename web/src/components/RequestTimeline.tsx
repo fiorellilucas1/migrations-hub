@@ -64,10 +64,10 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
   );
 }
 
-function StepBar({ runs }: { runs: CheckRun[] }) {
+function StepBar({ runs, mini = false }: { runs: CheckRun[]; mini?: boolean }) {
   const segs = runs.flatMap((r) => (resultOf(r).steps ?? []).map((st, i) => ({ r, st, i })));
   return (
-    <span className="step-bar" aria-hidden="true">
+    <span className={`step-bar ${mini ? "mini" : ""}`} aria-hidden="true">
       {segs.length ? segs.map(({ r, st, i }) => <span key={`${r.id}-${i}`} className={`seg ${stepTone(st, r)}`}
         title={`${r.scope ? `${r.scope} · ` : ""}${st.name}: ${st.status}`} />)
         : <span className="seg na" style={{ flex: 6 }} />}
@@ -75,43 +75,70 @@ function StepBar({ runs }: { runs: CheckRun[] }) {
   );
 }
 
-function CheckCard({ run, selected, onSelect, nested = false }: { run: CheckRun; selected: boolean; onSelect: () => void; nested?: boolean }) {
+const lint = (n: number) => (n === 1 ? "1 achado do lint" : `${n} achados do lint`);
+const RUN_MARK: Record<CheckRun["status"], [string, string]> = {
+  succeeded: ["ok", "✓"], failed: ["bad", "✗"], error: ["bad", "✗"], running: ["run", "↻"], queued: ["na", "…"],
+};
+
+function CheckCard({ run, selected, onSelect }: { run: CheckRun; selected: boolean; onSelect: () => void }) {
   const n = findingsOf(run).length;
   return (
-    <button type="button" className={`check-card ${selected ? "selected" : ""} ${nested ? "nested" : ""}`} aria-pressed={selected}
+    <button type="button" className={`check-card ${selected ? "selected" : ""}`} aria-pressed={selected}
       aria-label={`Check #${run.id}`} onClick={onSelect}>
-      <span className="row" style={{ gap: 6 }}><strong>Check #{run.id}</strong>{run.scope && <code className="small">{run.scope}</code>}
+      <span className="check-card-head"><strong>Check #{run.id}</strong>{run.scope && <code className="small">{run.scope}</code>}
         <StatusBadge status={run.status} /></span>
       <StepBar runs={[run]} />
-      <span className="tl-meta">{nested ? fmtHour(run.finished_at ?? run.started_at ?? run.created_at)
-        : `${who(run)} · ${fmtHour(run.finished_at ?? run.created_at)}`}{n > 0 && ` · ${n} achado(s) do lint`}</span>
+      <span className="tl-meta">{who(run)} · {fmtHour(run.finished_at ?? run.created_at)}{n > 0 && ` · ${lint(n)}`}</span>
     </button>
   );
 }
 
-/** Uma rodada em mais de um banco: o resumo (barrinha de todos, quantos passaram) e, ao expandir, um check por banco. */
+/**
+ * Uma rodada em mais de um banco: um cartão só, com o resumo (barrinha de todos, quantos passaram, onde está
+ * rodando). "ver por banco" abre, dentro do cartão, uma linha por banco; clicar numa linha mostra os passos dele.
+ */
 function BatchCard({ batch, selected, onSelect }: { batch: CheckRun[]; selected: CheckRun | null; onSelect: (r: CheckRun) => void }) {
   const [open, setOpen] = useState(false);
   const st = batchStatus(batch);
   const ok = batch.filter((r) => r.status === "succeeded").length;
   const running = batch.find((r) => r.status === "running");
   const inside = batch.some((r) => r.id === selected?.id);
+  const n = Math.max(...batch.map((r) => findingsOf(r).length));
   const label = `Checks #${batch[0].id}–${batch[batch.length - 1].id}`;
+  // Nome curto de cada banco: na rodada de um cliente só, o ambiente; na de um ambiente só, o cliente.
+  const parts = batch.map((r) => (r.scope ?? "").split(":"));
+  const oneClient = parts.every((x) => x[0] === parts[0][0]);
+  const oneEnv = parts.every((x) => x[1] === parts[0][1]);
+  const short = (scope: string | null) => (!scope ? "—" : oneClient ? scope.split(":")[1] : oneEnv ? scope.split(":")[0] : scope);
+  const where = oneClient && batch[0].scope ? ` de ${parts[0][0]}` : oneEnv && batch[0].scope ? ` de ${parts[0][1]}` : "";
   return (
-    <div className={`check-batch ${inside ? "selected" : ""}`}>
-      <button type="button" className={`check-card ${inside && !open ? "selected" : ""}`} aria-pressed={inside}
-        aria-label={label} onClick={() => onSelect(pickRun(batch))}>
-        <span className="row" style={{ gap: 6 }}><strong>{label}</strong><span className="muted small">{batch.length} bancos</span>
+    <div className={`check-card batch ${inside ? "selected" : ""}`}>
+      <button type="button" className="batch-head" aria-pressed={inside} aria-label={label} onClick={() => onSelect(pickRun(batch))}>
+        <span className="check-card-head"><strong>{label}</strong><span className="muted small">{batch.length} bancos{where}</span>
           <StatusBadge status={st} /></span>
         <StepBar runs={batch} />
-        <span className="tl-meta">{who(batch[0])} · {ok}/{batch.length} passaram
-          {running ? <> · rodando em <code>{running.scope}</code></> : ` · ${fmtHour(batch[batch.length - 1].finished_at ?? batch[0].created_at)}`}</span>
+        <span className="tl-meta">{who(batch[0])} · {fmtHour(batch[batch.length - 1].finished_at ?? batch[0].created_at)}
+          {" · "}{ok}/{batch.length} passaram{running && <> · rodando em <code>{running.scope}</code></>}{n > 0 && ` · ${lint(n)}`}</span>
       </button>
-      <button type="button" className="linklike small batch-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? "recolher checks" : "expandir checks"}</button>
+      <button type="button" className="batch-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span> {open ? "esconder bancos" : "ver por banco"}</button>
       {open && (
-        <div className="stack batch-runs" style={{ gap: 6 }}>
-          {batch.map((r) => <CheckCard key={r.id} run={r} nested selected={selected?.id === r.id} onSelect={() => onSelect(r)} />)}
+        <div className="batch-list" role="list" aria-label="Bancos da rodada">
+          {batch.map((r) => {
+            const [tone, mark] = RUN_MARK[r.status];
+            const on = selected?.id === r.id;
+            return (
+              <div key={r.id} role="listitem">
+                <button type="button" className={`batch-row ${on ? "on" : ""}`} aria-pressed={on} aria-label={`Check #${r.id}`}
+                  title={`Check #${r.id}`} onClick={() => onSelect(r)}>
+                  <span className={`cell-mark ${tone}`} aria-hidden="true">{mark}</span>
+                  <code title={r.scope ?? undefined}>{short(r.scope)}</code>
+                  <StepBar runs={[r]} mini />
+                  <span className="muted small">{r.status === "queued" ? "na fila" : fmtHour(r.finished_at ?? r.started_at ?? r.created_at)}</span>
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

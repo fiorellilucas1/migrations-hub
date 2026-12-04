@@ -950,7 +950,10 @@ export interface components {
         Id: number;
         /** Format: date-time */
         Timestamp: string;
-        /** @description Um banco, `<cliente>:<ambiente>`, ou `whitelabel:<ambiente>` (todos os bancos do ambiente). */
+        /** @description Onde a requisição vale. `whitelabel`: todos os bancos. `whitelabel:<ambiente>`: todos os bancos do ambiente.
+         *     `<cliente>`: os bancos do cliente em todos os ambientes. `<cliente>:<ambiente>`: um banco. O whitelabel também
+         *     é um cliente (tem bancos próprios), que entra em todo escopo whitelabel.
+         *      */
         Scope: string;
         /** @enum {string} */
         Environment: "dev" | "stg" | "prod";
