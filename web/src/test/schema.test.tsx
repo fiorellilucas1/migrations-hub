@@ -59,7 +59,7 @@ describe("modo guiado pelo schema (AB1)", () => {
     const calls = fakeApi([...base, { method: "POST", path: "/requests", status: 201, body: detail() }, { path: "/requests/7", body: detail() }]);
     const browser = await openTable("iam", "member");
     expect(screen.queryByRole("complementary", { name: "Operações disponíveis" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Escopo")).toHaveValue("whitelabel:dev");
+    expect(screen.getByRole("button", { name: /Escopo whitelabel:dev/ })).toBeInTheDocument();
     expect(within(browser).getByRole("heading", { name: "iam.member" })).toBeInTheDocument();
     expect(within(browser).getByRole("button", { name: "+ Chave primária · já tem" })).toBeDisabled();
 
