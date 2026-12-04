@@ -410,6 +410,7 @@ li.tl-row.applied { border-bottom: 1px solid var(--line-soft); border-radius: 0;
 .tl-dot.done { border: none; background: var(--ok-bg); color: var(--ok); }
 .tl-state { margin-left: auto; font-size: 12px; color: var(--accent); font-weight: 600; }
 li.applied .tl-state { font-weight: 400; color: var(--muted); }
+.tl-blocked { flex-basis: 100%; color: var(--warn-mark); overflow-wrap: anywhere; }
 .tl-action button { padding: 4px 10px; font-size: 12px; }
 .tl-current { display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--ok); font-weight: 600; font-size: 12px; }
 .tl-current::before, .tl-current::after { content: ""; flex: 1; border-top: 2px dashed var(--ok-dash); }

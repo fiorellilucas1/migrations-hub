@@ -199,6 +199,14 @@ whitelabel: o que muda nele vale para todos. O modelo segue o nx-feng-db, em que
 As versões continuam com um número só, em ordem; cada banco recebe as que valem para ele, e a matriz mostra "não se
 aplica" no resto.
 
+**Promoção** ([`backend/app/promotion.py`](../backend/app/promotion.py)): uma versão sem ambiente vai de um ambiente
+para o outro na ordem dev → stg → prod. A de `<cliente>` espera o banco do cliente no ambiente anterior (o mais próximo
+abaixo em que ele tem banco); a de `whitelabel` espera todos os bancos ativos do ambiente anterior. Numa versão do
+whitelabel (com ou sem ambiente), o banco da onda N espera os bancos de onda menor do mesmo ambiente
+(`target_databases.wave`). O `POST /deployments` recusa (409) o que está fora da ordem; um DBA fura com
+`override_reason`, que fica em `deployments.override_reason`. A prévia (`/pending`) e a matriz (`blocked`) mostram o
+motivo. O rollback não tem trava.
+
 ## Bancos cadastrados e v0 automática
 
 O gestor cadastra cada banco na tela de Gestão (aba Bancos): cliente, ambiente, host, porta, banco, usuário e senha (`/admin/target-databases`). A senha vai cifrada para `target_databases.password_enc` (Fernet, chave `HUB_SECRETS_KEY`, fora do Git); só a API (para cifrar) e o deployer (para conectar) têm a chave, e a senha nunca sai pela API. O deployer só conecta nos `host:porta` de `HUB_TARGET_ALLOWED`.

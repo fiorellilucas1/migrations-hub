@@ -6,6 +6,7 @@ import type { MatrixState, VersionMatrix as Matrix } from "../types";
 const STATE: Record<MatrixState, { mark: string; label: string; cls: string }> = {
   applied: { mark: "✓", label: "aplicada", cls: "ok" },
   pending: { mark: "●", label: "pendente", cls: "warn" },
+  blocked: { mark: "⏸", label: "espera a ordem", cls: "na" },
   running: { mark: "↻", label: "rodando", cls: "run" },
   failed: { mark: "✗", label: "falhou", cls: "bad" },
   not_applicable: { mark: "—", label: "não se aplica", cls: "na" },
@@ -13,7 +14,8 @@ const STATE: Record<MatrixState, { mark: string; label: string; cls: string }> =
 
 /** Matriz de versões: as versões nas linhas, os bancos nas colunas (agrupados por cliente), o estado em cada célula.
  * Cada banco só tem as versões dos escopos que valem para ele (o dele, o do cliente, o whitelabel do ambiente e o
- * whitelabel); o resto é "não se aplica". */
+ * whitelabel); o resto é "não se aplica". "Espera a ordem": pendente, mas o ambiente ou a onda anterior ainda não tem
+ * a versão (o motivo fica no hover). */
 export function VersionMatrix() {
   const [data, setData] = useState<Matrix | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +69,8 @@ export function VersionMatrix() {
                     </td>
                     {clients.flatMap(byClient).map((t) => {
                       const st = STATE[t.cells[i].state];
-                      const label = `${t.client}/${t.environment}, versão ${v.version_number}: ${st.label}`;
+                      const reason = t.cells[i].reason;
+                      const label = `${t.client}/${t.environment}, versão ${v.version_number}: ${st.label}${reason ? ` (${reason})` : ""}`;
                       return (
                         <td key={t.id} className={`cell ${st.cls}`}>
                           {t.cells[i].state === "not_applicable"

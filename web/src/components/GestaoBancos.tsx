@@ -5,8 +5,8 @@ import { fmtTime } from "./CheckRunView";
 
 const POLL_MS = 3000;
 const ENVS = ["dev", "stg", "prod"] as const;
-type Form = Omit<TargetCreate, "wave">;   // a onda fica no padrão (1) no cadastro
-const EMPTY: Form = { client: "", environment: "dev", host: "", port: 5432, database: "", username: "", password: "" };
+type Form = TargetCreate & { wave: number };
+const EMPTY: Form = { client: "", environment: "dev", host: "", port: 5432, database: "", username: "", password: "", wave: 1 };
 const busy = (items: TargetAdmin[] | null) =>
   !!items?.some((t) => t.baseline_status === "pending" || t.baseline_status === "running" || t.baseline_status === "captured");
 
@@ -54,7 +54,7 @@ export function GestaoBancos() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (editing) {
-      const body = { host: form.host, port: form.port, database: form.database, username: form.username,
+      const body = { host: form.host, port: form.port, database: form.database, username: form.username, wave: form.wave,
         ...(form.password ? { password: form.password } : {}) };
       if (await run(() => api.updateTarget(editing.id, body), `Banco ${editing.client}/${editing.environment} atualizado.`)) {
         setEditing(null); setForm(EMPTY);
@@ -67,11 +67,11 @@ export function GestaoBancos() {
   function edit(t: TargetAdmin) {
     setEditing(t);
     setForm({ client: t.client, environment: t.environment, host: t.host ?? "", port: t.port ?? 5432,
-      database: t.database ?? "", username: t.username ?? "", password: "" });
+      database: t.database ?? "", username: t.username ?? "", password: "", wave: t.wave });
   }
 
   const set = (k: keyof Form) => (e: { target: { value: string } }) =>
-    setForm({ ...form, [k]: k === "port" ? Number(e.target.value) : e.target.value });
+    setForm({ ...form, [k]: k === "port" || k === "wave" ? Number(e.target.value) : e.target.value });
 
   return (
     <section className="stack" style={{ gap: 16 }} aria-label="Bancos de destino">
@@ -102,10 +102,13 @@ export function GestaoBancos() {
             autoComplete="off" /></label>
           <label>Senha<input aria-label="Senha" type="password" value={form.password} onChange={set("password")}
             required={!editing} autoComplete="new-password" placeholder={editing ? "(mantém a atual)" : ""} /></label>
+          <label>Onda<input aria-label="Onda" type="number" min={1} value={form.wave} onChange={set("wave")} required
+            title="No deploy de uma versão do whitelabel, a onda 2 espera todos os bancos da onda 1 do mesmo ambiente" /></label>
         </div>
         <span className="muted small">
           Use um usuário só de leitura quando der: a v0 só lê o schema. O deploy precisa de um usuário que altere o schema.
-          O servidor só conecta nos host:porta liberados em <code>HUB_TARGET_ALLOWED</code>.
+          O servidor só conecta nos host:porta liberados em <code>HUB_TARGET_ALLOWED</code>. Onda: no deploy de uma versão
+          do whitelabel, o banco da onda 2 espera todos os da onda 1 do mesmo ambiente (use 1 para os pilotos).
         </span>
         <div className="row">
           <button type="submit" className="primary" disabled={saving}>{editing ? "Salvar" : "Cadastrar e tirar a v0"}</button>
@@ -117,11 +120,12 @@ export function GestaoBancos() {
         {!items ? <p className="muted">Carregando…</p> : !items.length ? <p className="muted">Nenhum banco cadastrado.</p> : (
           <div style={{ overflowX: "auto" }}>
             <table className="bancos-table">
-              <thead><tr><th>Escopo</th><th>Conexão</th><th>v0</th><th /></tr></thead>
+              <thead><tr><th>Escopo</th><th>Onda</th><th>Conexão</th><th>v0</th><th /></tr></thead>
               <tbody>
                 {items.map((t) => (
                   <tr key={t.id} className={t.is_active ? undefined : "inactive"}>
                     <td><code>{t.scope}</code>{!t.is_active && <span className="badge"> desativado</span>}</td>
+                    <td className="num">{t.wave}</td>
                     <td className="mono small">{t.host ? `${t.username}@${t.host}:${t.port}/${t.database}` : "—"}</td>
                     <td>
                       <V0 t={t} />

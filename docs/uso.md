@@ -94,7 +94,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
    - **esquerda, a linha do tempo:** as versões pendentes em cima, a linha "VERSÃO ATUAL DO BANCO" e as aplicadas embaixo. Clicar numa pendente a escolhe como alvo (padrão: a última); as que vão rodar ficam destacadas e as de cima dela "ficam pendentes". Cada aplicada mostra quando foi aplicada e, para DBA, **Reverter…** (pede confirmação e cria a requisição de reversão; ver 4.11), ou "revertida pela vN" / "reversão #N" quando já existe. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
    - **direita** (DBA): o cartão do deploy, com de onde para onde ("v4 → v6"), o que roda ("v5 e v6, uma por vez"), o SQL em "Ver o SQL" e **Segure para aplicar v5 e v6**. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem. Embaixo, fechada, a **Emergência: desfazer agora neste banco** (ver 4.11);
    - a tela se atualiza sozinha enquanto há algo na fila ou rodando.
-9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), rodando (↻), falhou (✗) ou não se aplica (—, versão de outro cliente). Clicar numa célula abre o banco. No topo, cada banco fora de dev é comparado com o dev do mesmo cliente ("teste/prod está 2 versões atrás de teste/dev").
+9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), espera a ordem (⏸, pendente mas o ambiente ou a onda anterior ainda não tem a versão; o motivo fica no hover), rodando (↻), falhou (✗) ou não se aplica (—, o escopo da versão não cobre o banco). Clicar numa célula abre o banco.
 
 O Swagger continua em `http://localhost:8000/docs`.
 
@@ -502,17 +502,22 @@ N=$(curl -s -b dba.txt "$API/versions" | campo items.0.version_number)   # a ver
 curl -s -b dba.txt "$API/target-databases/$DEV/pending?to_version=$N" | json   # prévia, com o SQL de cada versão
 ```
 
-Prod só recebe o que já está em dev. Antes do deploy em dev, o de prod dá 409:
+A ordem de promoção vale para versões sem ambiente (`<cliente>`, `whitelabel`): a do cliente só vai para o stg depois do banco dele no dev, e para o prod depois do stg (ou do dev, se o cliente não tiver stg); a do whitelabel só vai para um ambiente depois de todos os bancos do ambiente anterior. Numa versão do whitelabel, o banco da onda 2 espera todos os da onda 1 do mesmo ambiente (a onda se ajusta em **Gestão → Bancos**). Versões com ambiente fixo (`teste:prod`) não têm ordem. Na tela do banco, a versão travada mostra o motivo ("⏸ espera dev: falta em teste/dev"), e a **Matriz** marca a célula como "espera a ordem". Um DBA pode furar a ordem com um motivo (hotfix): o motivo fica no deploy e aparece no histórico como "fora da ordem". O rollback de emergência não tem trava.
+
+Com uma versão `teste` (sem ambiente), antes do deploy em dev o de prod dá 409:
 
 ```bash
 curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
-  -d "{\"target_database_id\": $PROD, \"to_version\": $N}" | json        # 409: aplique em dev primeiro
+  -d "{\"target_database_id\": $PROD, \"to_version\": $N}" | json        # 409: "espera dev: falta em teste/dev"
 curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
   -d "{\"target_database_id\": $DEV, \"to_version\": $N}" | json         # 202: um deploy por versão, em queued
 curl -s -b dba.txt "$API/deployments?target_database_id=$DEV" | json      # depois de alguns segundos: succeeded
 curl -s -b dba.txt "$API/deployments/<id>" | campo log                    # saída do Liquibase
 curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
   -d "{\"target_database_id\": $PROD, \"to_version\": $N}" | json        # agora 202
+# DBA furando a ordem (fica em override_reason no deploy):
+curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
+  -d "{\"target_database_id\": $PROD, \"to_version\": $N, \"override_reason\": \"hotfix do pagamento\"}" | json
 ```
 
 Para conferir no banco de destino:

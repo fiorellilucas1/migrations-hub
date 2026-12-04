@@ -12,7 +12,8 @@
 
 Uma versão vale para o banco se o escopo cobre ele: `whitelabel`, `whitelabel:<ambiente>`, `<cliente>` ou
 `<cliente>:<ambiente>`. Uma versão de `<cliente>` ou `whitelabel` vale para todos os ambientes: o deploy é que leva
-ela de um banco para outro.
+ela de um banco para outro, na ordem de app/promotion.py (dev → stg → prod e ondas). Fora da ordem, o deploy dá 409;
+um DBA fura com `override_reason`.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from psycopg import Connection
 
 from ..auth import current_user, require_deploy
 from ..db import get_conn
+from .. import promotion
 from ..generation import covers
 from ..schemas import DeploymentCreate, RollbackCreate
 
@@ -47,7 +49,7 @@ TARGET_SELECT = """
 
 DEPLOYMENT_SELECT = """
     SELECT d.id, d.migration_id, m.version_number, d.target_database_id, d.kind, d.status,
-           d.liquibase_deployment_id, d.log, d.created_at, d.started_at, d.finished_at,
+           d.liquibase_deployment_id, d.log, d.override_reason, d.created_at, d.started_at, d.finished_at,
            u.id AS user_id, u.github_login AS user_login, u.name AS user_name
     FROM deployments d
     JOIN migrations m ON m.id = d.migration_id
@@ -61,7 +63,7 @@ def _deployment_out(d: dict[str, Any]) -> dict[str, Any]:
 
 
 def _target_or_404(conn: Connection, target_database_id: int, *, lock: bool = False) -> dict[str, Any]:
-    t = conn.execute("SELECT id, client, environment, is_active FROM target_databases WHERE id = %s"
+    t = conn.execute("SELECT id, client, environment, wave, is_active FROM target_databases WHERE id = %s"
                      + (" FOR UPDATE" if lock else ""), (target_database_id,)).fetchone()
     if t is None or not t["is_active"]:
         raise HTTPException(404, f"Banco de destino {target_database_id} não encontrado.")
@@ -70,7 +72,7 @@ def _target_or_404(conn: Connection, target_database_id: int, *, lock: bool = Fa
 
 def _pending(conn: Connection, t: dict[str, Any], to_version: int | None) -> list[dict[str, Any]]:
     extra = " AND m.version_number <= %(to)s" if to_version is not None else ""
-    return conn.execute(
+    rows = conn.execute(
         """SELECT m.version_number, m.id AS migration_id, m.request_id, r.title, m.scope, m.file_path,
                   m.changeset_id,
                   (SELECT c.result->>'generated_sql' FROM check_runs c
@@ -79,6 +81,10 @@ def _pending(conn: Connection, t: dict[str, Any], to_version: int | None) -> lis
            FROM migrations m JOIN requests r ON r.id = m.request_id
            WHERE """ + PENDING_WHERE + extra + " ORDER BY m.version_number",
         {"client": t["client"], "env": t["environment"], "tdb": t["id"], "to": to_version}).fetchall()
+    targets, applied = promotion.load(conn)
+    for r in rows:
+        r["blocked_reason"] = promotion.blocked_reason(t, r["scope"], r["migration_id"], targets, applied)
+    return rows
 
 
 @router.get("/target-databases", tags=["versions"])
@@ -120,7 +126,7 @@ def pending_versions(target_database_id: int, to_version: int | None = Query(Non
     return {"items": _pending(conn, t, to_version)}
 
 
-MATRIX_STATES = ("applied", "pending", "running", "failed", "not_applicable")
+MATRIX_STATES = ("applied", "pending", "blocked", "running", "failed", "not_applicable")
 
 
 @router.get("/version-matrix", tags=["versions"])
@@ -129,7 +135,7 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
 
     Por banco e versão: `not_applicable` (versão de outro banco ou de outro ambiente), `applied` (view `applied_migrations`),
     `running` (último deploy da versão no banco na fila ou rodando), `failed` (último deploy falhou e a versão
-    não está aplicada) ou `pending`.
+    não está aplicada), `blocked` (pendente, mas fora da ordem de promoção; `reason` diz o que falta) ou `pending`.
     """
     versions = conn.execute(
         """SELECT m.version_number, m.id AS migration_id, m.request_id, r.title, m.scope
@@ -142,18 +148,24 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
         """SELECT DISTINCT ON (target_database_id, migration_id) target_database_id, migration_id, status
            FROM deployments ORDER BY target_database_id, migration_id, id DESC""")}
 
-    def state(t: dict[str, Any], v: dict[str, Any]) -> str:
+    def cell(t: dict[str, Any], v: dict[str, Any]) -> dict[str, Any]:
         key = (t["id"], v["migration_id"])
+        out: dict[str, Any] = {"version_number": v["version_number"], "state": "pending", "reason": None}
         if not covers(v["scope"], t["client"], t["environment"]):
-            return "not_applicable"
-        if last.get(key) in ("queued", "running"):
-            return "running"
-        if key in applied:
-            return "applied"
-        return "failed" if last.get(key) == "failed" else "pending"
+            out["state"] = "not_applicable"
+        elif last.get(key) in ("queued", "running"):
+            out["state"] = "running"
+        elif key in applied:
+            out["state"] = "applied"
+        elif last.get(key) == "failed":
+            out["state"] = "failed"
+        else:
+            out["reason"] = promotion.blocked_reason(t, v["scope"], v["migration_id"], targets, applied)
+            out["state"] = "blocked" if out["reason"] else "pending"
+        return out
 
     for t in targets:
-        t["cells"] = [{"version_number": v["version_number"], "state": state(t, v)} for v in versions]
+        t["cells"] = [cell(t, v) for v in versions]
     return {"versions": versions, "targets": targets}
 
 
@@ -168,9 +180,18 @@ def create_deployments(body: DeploymentCreate, user=Depends(current_user),
     pending = _pending(conn, t, body.to_version)
     if not pending:
         raise HTTPException(409, f"Nada pendente neste banco até a versão {body.to_version}.")
-    ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by)
-                           VALUES (%s, %s, 'apply', %s) RETURNING id""",
-                        (p["migration_id"], t["id"], user["id"])).fetchone()["id"] for p in pending]
+    blocked = [p for p in pending if p["blocked_reason"]]
+    if blocked and body.override_reason is None:
+        raise HTTPException(409, "Fora da ordem de promoção: " + " | ".join(
+            f"v{p['version_number']}: {p['blocked_reason']}" for p in blocked)
+            + ". Aplique antes onde falta ou, se for DBA, fure a ordem com um motivo (override_reason).")
+    if blocked and user["role"] != "dba":
+        raise HTTPException(403, "Só DBA fura a ordem de promoção.")
+    reason = body.override_reason if blocked else None
+    ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by, override_reason)
+                           VALUES (%s, %s, 'apply', %s, %s) RETURNING id""",
+                        (p["migration_id"], t["id"], user["id"], reason if p["blocked_reason"] else None)
+                        ).fetchone()["id"] for p in pending]
     return _deployments_out(conn, ids)
 
 
