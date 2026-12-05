@@ -8,6 +8,8 @@ INSERT INTO hub.users (github_id, github_login, name, role, can_approve, can_cre
     (1002, 'dba-bia', 'Bia (dba)', 'dba', true, true, true, true, true, true)
 ON CONFLICT (github_id) DO NOTHING;
 
+INSERT INTO hub.scopes (name) VALUES ('whitelabel'), ('clientea') ON CONFLICT DO NOTHING;
+
 INSERT INTO hub.target_databases (client, environment, wave, connection_ref) VALUES
     ('clientea', 'dev', 1, 'secret/clientea-dev'),
     ('clientea', 'prod', 2, 'secret/clientea-prod')

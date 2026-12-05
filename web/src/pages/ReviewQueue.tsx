@@ -113,7 +113,7 @@ export function ReviewQueue() {
                     <span className="muted small" style={{ flex: "none" }}>{waiting(item.migration.created_at)}</span>
                   </span>
                   <span className="row" style={{ gap: 6 }}>
-                    <span className={`badge ${scopeKind(r.scope) === "db" ? "scope" : ""}`} title={describeScope(r.scope)}>{r.scope}</span>
+                    <span className={`badge ${scopeKind(r.scope) === "client" ? "scope" : ""}`} title={describeScope(r.scope)}>{r.scope}</span>
                     <span className="small">{r.requester.github_login}</span>
                     <span className="row" style={{ gap: 4, marginLeft: "auto" }}>
                       {f.irreversible && <span className="badge warn">irreversível</span>}

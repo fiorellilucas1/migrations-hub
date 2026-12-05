@@ -86,7 +86,7 @@ def tdb(hub, monkeypatch):
         admin.execute(psql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(psql.Identifier(name)))
 
 
-def version(hub, provider, tdb, sql_text, rollback="SELECT 1;", scope="whitelabel:dev", title="Versao de teste"):
+def version(hub, provider, tdb, sql_text, rollback="SELECT 1;", scope="whitelabel", title="Versao de teste"):
     """Versão mergeada de verdade: arquivo gerado pelo hub, publicado no Git e com número da sequência."""
     dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
     inp = {"sql": sql_text, "rollback_sql": rollback}
@@ -157,7 +157,7 @@ def test_aplica_em_ordem_e_o_changelog_da_main_reconhece(hub, provider, cfg, tdb
         (work / m["file_path"]).write_text(m["content"] + "\n")
     (work / CHANGELOG_PATH).write_text(changelog_yaml([(m["version_number"], 0, m["file_path"]) for m in (v1, v2)]))
     out = lb(tdb["target"]).run(tdb["target"].database, work, CHANGELOG_PATH, ["update-sql"],
-                                label_filter=labels_for(tdb["client"], "dev"))
+                                label_filter=labels_for(tdb["client"]))
     assert out.ok, out.output
     assert "-- Changeset" not in out.output, out.output
 
@@ -171,7 +171,7 @@ def test_versao_ja_aplicada_fora_do_hub(hub, provider, cfg, tdb, tmp_path):
     (work / v1["file_path"]).parent.mkdir(parents=True)
     (work / v1["file_path"]).write_text(v1["content"] + "\n")
     (work / "m.json").write_text(json.dumps({"databaseChangeLog": [{"include": {"file": v1["file_path"]}}]}))
-    out = lb(tdb["target"]).run(tdb["target"].database, work, "m.json", ["update"], label_filter=labels_for(tdb["client"], "dev"))
+    out = lb(tdb["target"]).run(tdb["target"].database, work, "m.json", ["update"], label_filter=labels_for(tdb["client"]))
     assert out.ok, out.output
     [d1] = queue(hub, tdb, v1)
 
@@ -235,7 +235,7 @@ def test_lock_timeout_cancela_rapido_e_nada_fica_aplicado(hub, provider, cfg, td
 
 def test_label_de_outro_cliente_nao_e_aplicado(hub, provider, cfg, tdb):
     # A API não deixa chegar aqui (a versão não vale para o banco); o deployer confere de novo.
-    v1 = version(hub, provider, tdb, "CREATE TABLE iam.deploy_outro (id int);", scope="outro:dev")
+    v1 = version(hub, provider, tdb, "CREATE TABLE iam.deploy_outro (id int);", scope="outro")
     [d1] = queue(hub, tdb, v1)
     assert deploy_one(hub, provider, cfg, only_deployment_id=d1)
     r = dep(hub, d1)
@@ -313,7 +313,7 @@ def test_rollback_volta_ate_n_e_reaplica(hub, provider, cfg, tdb, tmp_path):
         (work / m["file_path"]).write_text(m["content"] + "\n")
     (work / CHANGELOG_PATH).write_text(changelog_yaml([(m["version_number"], 0, m["file_path"]) for m in (v1, v2, v3)]))
     out = lb(tdb["target"]).run(tdb["target"].database, work, CHANGELOG_PATH, ["update-sql"],
-                                label_filter=labels_for(tdb["client"], "dev"))
+                                label_filter=labels_for(tdb["client"]))
     assert out.ok, out.output
     pending = [m for m in (v1, v2, v3) if f"{m['file_path']}::{m['changeset_id']}::" in out.output]
     assert pending == [v2, v3], out.output
@@ -331,7 +331,7 @@ def test_rollback_de_versao_ja_desfeita_fora_do_hub(hub, provider, cfg, tdb, tmp
     (work / v1["file_path"]).write_text(v1["content"] + "\n")
     (work / "m.json").write_text(json.dumps({"databaseChangeLog": [{"include": {"file": v1["file_path"]}}]}))
     out = lb(tdb["target"]).run(tdb["target"].database, work, "m.json", ["rollback-count", "--count=1"],
-                                label_filter=labels_for(tdb["client"], "dev"))
+                                label_filter=labels_for(tdb["client"]))
     assert out.ok, out.output
 
     [r] = run_all(hub, provider, cfg, queue_rollback(hub, tdb, v1))
@@ -385,72 +385,3 @@ def changelog_ids_or_none(tdb):
         if c.execute("SELECT to_regclass('public.databasechangelog') AS t").fetchone()["t"] is None:
             return None
         return changelog_ids(tdb)
-
-
-# --- v0 dos bancos cadastrados -------------------------------------------------
-
-@pytest.fixture()
-def cadastrado(hub):
-    """Um banco cadastrado como pela tela (conexão e senha cifrada no banco do hub), apontando para o clientea_dev."""
-    from app import secrets
-    a = targets.resolve("secret/clientea-dev")
-    client = f"v0{uuid.uuid4().hex[:6]}"
-    tid = hub.execute(
-        """INSERT INTO target_databases (client, environment, host, port, dbname, username, password_enc,
-                                         baseline_status, baseline_requested_at)
-           VALUES (%s, 'dev', %s, %s, %s, %s, %s, 'pending', now()) RETURNING id""",
-        (client, a.host, a.port, a.database, a.user, secrets.encrypt(a.password))).fetchone()["id"]
-    yield {"id": tid, "client": client, "scope": f"{client}:dev", "password": a.password}
-    hub.execute("DELETE FROM baselines WHERE scope = %s", (f"{client}:dev",))
-    hub.execute("DELETE FROM scope_schema WHERE scope = %s", (f"{client}:dev",))
-    hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))
-
-
-def capture_and_register(hub, provider, tid):
-    """O deployer tira o schema (captured); o worker registra a v0 no repositório de changelogs (ok)."""
-    from app.baselines import register_captured
-    from app.deployer.baseline import capture_one
-    assert capture_one(hub, provider, only_target_id=tid)
-    t = hub.execute("SELECT baseline_status, baseline_error FROM target_databases WHERE id = %s", (tid,)).fetchone()
-    assert t["baseline_status"] == "captured", t["baseline_error"]
-    assert register_captured(hub, provider, only_target_id=tid)
-
-
-def test_cadastro_tira_a_v0_do_banco_e_registra(hub, provider, cadastrado):
-    from app.deployer.baseline import capture_one
-    capture_and_register(hub, provider, cadastrado["id"])
-    t = hub.execute("SELECT * FROM target_databases WHERE id = %s", (cadastrado["id"],)).fetchone()
-    assert (t["baseline_status"], t["baseline_error"], t["baseline_requested_at"], t["baseline_sql"]) == (
-        "ok", None, None, None), t["baseline_error"]
-    [b] = hub.execute("SELECT * FROM baselines WHERE scope = %s", (cadastrado["scope"],)).fetchall()
-    content = provider.read_file(b["commit_sha"], f"baselines/{cadastrado['client']}-dev.sql")
-    assert "CREATE TABLE iam.member" in content and "restrict" not in content
-    assert not capture_one(hub, provider, only_target_id=cadastrado["id"])        # nada pedido
-    # tirar de novo, sem mudança no banco: mesmo commit
-    hub.execute("UPDATE target_databases SET baseline_status = 'pending', baseline_requested_at = now() WHERE id = %s",
-                (cadastrado["id"],))
-    capture_and_register(hub, provider, cadastrado["id"])
-    rows = hub.execute("SELECT commit_sha FROM baselines WHERE scope = %s ORDER BY id", (cadastrado["scope"],)).fetchall()
-    assert len(rows) == 2 and rows[0]["commit_sha"] == rows[1]["commit_sha"]
-
-
-def test_v0_com_senha_errada_fica_com_o_erro_sem_a_senha(hub, provider, cadastrado):
-    from app import secrets
-    from app.deployer.baseline import capture_one
-    hub.execute("UPDATE target_databases SET password_enc = %s WHERE id = %s",
-                (secrets.encrypt("senha-errada-123"), cadastrado["id"]))
-    assert capture_one(hub, provider, only_target_id=cadastrado["id"])
-    t = hub.execute("SELECT baseline_status, baseline_error FROM target_databases WHERE id = %s",
-                    (cadastrado["id"],)).fetchone()
-    assert t["baseline_status"] == "error" and "pg_dump falhou" in t["baseline_error"]
-    assert "senha-errada-123" not in t["baseline_error"]
-    assert hub.execute("SELECT 1 FROM baselines WHERE scope = %s", (cadastrado["scope"],)).fetchone() is None
-
-
-def test_banco_cadastrado_fora_da_trava_nao_conecta(hub, provider, cadastrado, monkeypatch):
-    from app.deployer.baseline import capture_one
-    monkeypatch.setenv("HUB_TARGET_ALLOWED", "outro-host:5432")
-    assert capture_one(hub, provider, only_target_id=cadastrado["id"])
-    t = hub.execute("SELECT baseline_status, baseline_error FROM target_databases WHERE id = %s",
-                    (cadastrado["id"],)).fetchone()
-    assert t["baseline_status"] == "error" and "HUB_TARGET_ALLOWED" in t["baseline_error"]

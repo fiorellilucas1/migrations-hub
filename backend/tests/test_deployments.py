@@ -28,7 +28,7 @@ def target(c, environment, client_name="clientea"):
                (client_name, environment))[0]["id"]
 
 
-def merged(c, scope="whitelabel:dev", generated_sql="CREATE TABLE iam.t (id int);"):
+def merged(c, scope="whitelabel", generated_sql="CREATE TABLE iam.t (id int);"):
     """Migration mergeada, com versão e um check que gerou SQL. Devolve (version_number, migration_id)."""
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status)
                     VALUES (%s, 'Versão de teste', 'guided', %s, %s, 'merged') RETURNING id""",
@@ -59,27 +59,26 @@ def by_id(items, i):
 
 def test_bancos_com_versao_atual_e_pendentes_por_escopo(hub):
     v1, m1 = merged(hub)
-    merged(hub, scope="clientea:dev")
-    merged(hub, scope="outro:dev")                      # não vale para o clientea
+    merged(hub, scope="clientea")
+    merged(hub, scope="outro")                      # não vale para o clientea
     dev, prod = target(hub, "dev"), target(hub, "prod")
     applied(hub, m1, dev)
 
-    merged(hub, scope="whitelabel:prod")              # só o prod
     items = login(hub).get(f"{API}/target-databases", params={"client": "clientea"}).json()["items"]
     assert (by_id(items, dev)["current_version"], by_id(items, dev)["pending_count"]) == (v1, 1)
-    assert (by_id(items, prod)["current_version"], by_id(items, prod)["pending_count"]) == (None, 1)
+    assert (by_id(items, prod)["current_version"], by_id(items, prod)["pending_count"]) == (None, 2)
     only_prod = hub.get(f"{API}/target-databases", params={"environment": "prod"}).json()["items"]
     assert [t["id"] for t in only_prod] == [prod]
 
     am = hub.get(f"{API}/target-databases/{dev}/applied-migrations").json()["items"]
-    assert [(a["version_number"], a["scope"]) for a in am] == [(v1, "whitelabel:dev")]
+    assert [(a["version_number"], a["scope"]) for a in am] == [(v1, "whitelabel")]
     assert hub.get(f"{API}/target-databases/999999/applied-migrations").status_code == 404
 
 
 def test_previa_lista_o_que_o_deploy_aplicaria_com_o_sql(hub):
     v1, _ = merged(hub, generated_sql="CREATE TABLE iam.a (id int);")
-    v2, _ = merged(hub, scope="clientea:dev", generated_sql="CREATE TABLE iam.b (id int);")
-    merged(hub, scope="outro:dev")
+    v2, _ = merged(hub, scope="clientea", generated_sql="CREATE TABLE iam.b (id int);")
+    merged(hub, scope="outro")
     v4, _ = merged(hub)
     dev = target(hub, "dev")
     cli = login(hub)
@@ -89,13 +88,13 @@ def test_previa_lista_o_que_o_deploy_aplicaria_com_o_sql(hub):
     upto = cli.get(f"{API}/target-databases/{dev}/pending", params={"to_version": v2}).json()["items"]
     assert [(p["version_number"], p["generated_sql"]) for p in upto] == [
         (v1, "CREATE TABLE iam.a (id int);"), (v2, "CREATE TABLE iam.b (id int);")]
-    assert upto[1]["scope"] == "clientea:dev" and upto[1]["title"] == "Versão de teste"
+    assert upto[1]["scope"] == "clientea" and upto[1]["title"] == "Versão de teste"
     assert cli.get(f"{API}/target-databases/{dev}/pending", params={"to_version": 0}).status_code == 400
 
 
 def test_deploy_cria_um_por_versao_em_ordem(hub):
     v1, m1 = merged(hub)
-    v2, m2 = merged(hub, scope="clientea:dev")
+    v2, m2 = merged(hub, scope="clientea")
     merged(hub)                                            # acima de to_version: fica de fora
     dev = target(hub, "dev")
     dba = client_as(hub, 1002)
@@ -124,19 +123,18 @@ def test_deploy_cria_um_por_versao_em_ordem(hub):
     assert dba.get(f"{API}/deployments", params={"cursor": "x"}).status_code == 400
 
 
-def test_cada_ambiente_so_recebe_as_versoes_dele(hub):
-    """Escopo por banco: o prod recebe as versões de clientea:prod e whitelabel:prod, nunca as do dev, e não depende
-    do dev (levar uma mudança do dev ao prod é outra requisição)."""
-    v1, _ = merged(hub)                                # whitelabel:dev
-    v2, _ = merged(hub, scope="clientea:prod")
-    v3, _ = merged(hub, scope="whitelabel:prod")
+def test_o_prod_recebe_as_mesmas_versoes_depois_do_dev(hub):
+    """A versão é do escopo, não do ambiente: o prod recebe as mesmas do dev (whitelabel e do cliente), depois do dev."""
+    v1, m1 = merged(hub)                                # whitelabel
+    v2, m2 = merged(hub, scope="clientea")
     dev, prod = target(hub, "dev"), target(hub, "prod")
     dba = client_as(hub, 1002)
-    r = deploy(dba, prod, v3)
+    assert deploy(dba, prod, v2).status_code == 409    # antes do dev
+    applied(hub, m1, dev)
+    applied(hub, m2, dev)
+    r = deploy(dba, prod, v2)
     assert r.status_code == 202, r.text
-    assert [d["version_number"] for d in r.json()["items"]] == [v2, v3]
-    pend = dba.get(f"{API}/target-databases/{dev}/pending").json()["items"]
-    assert [p["version_number"] for p in pend] == [v1]
+    assert [d["version_number"] for d in r.json()["items"]] == [v1, v2]
 
 
 def test_versao_sem_ambiente_vale_para_todos_os_ambientes(hub):
@@ -204,7 +202,7 @@ def test_regras_do_post(hub):
 
 
 def test_versao_de_outro_cliente_nao_entra(hub):
-    v1, _ = merged(hub, scope="outro:dev")
+    v1, _ = merged(hub, scope="outro")
     r = deploy(client_as(hub, 1002), target(hub, "dev"), v1)
     assert r.status_code == 409 and "Nada pendente" in r.json()["detail"]
 
@@ -241,8 +239,8 @@ def test_rollback_cria_um_por_versao_da_maior_para_a_menor(hub):
     assert (t["current_version"], t["pending_count"]) == (v1, 2)
     pend = dba.get(f"{API}/target-databases/{dev}/pending").json()["items"]
     assert [p["version_number"] for p in pend] == [v2, v3]              # voltam a ser pendentes
-    r = deploy(dba, prod, v3)                                            # versões do dev não valem para o prod
-    assert r.status_code == 409 and "Nada pendente" in r.json()["detail"]
+    r = deploy(dba, prod, v3)                                            # o prod espera o dev ter a versão
+    assert r.status_code == 409 and "espera dev" in r.json()["detail"]
     assert [d["kind"] for d in dba.get(f"{API}/deployments", params={"target_database_id": dev}).json()["items"]][:2] == [
         "rollback", "rollback"]
 
@@ -284,11 +282,11 @@ def deployment_row(c, migration_id, target_id, status, kind="apply"):
 
 def test_matriz_estado_de_cada_versao_em_cada_banco(hub):
     dev, prod = target(hub, "dev"), target(hub, "prod")
-    v1, m1 = merged(hub)                              # whitelabel:dev: aplicada no dev, não vale para o prod
-    v2, m2 = merged(hub, scope="clientea:prod")      # do prod: na fila no prod
-    v3, _ = merged(hub, scope="outro:dev")         # de outro banco: não se aplica
-    v4, m4 = merged(hub)                              # whitelabel:dev: falhou no dev
-    v5, m5 = merged(hub)                              # whitelabel:dev: aplicada e depois desfeita no dev = pendente
+    v1, m1 = merged(hub)                              # whitelabel: aplicada no dev; no prod, pendente
+    v2, m2 = merged(hub, scope="clientea")            # do cliente: na fila no prod (furando a ordem)
+    v3, _ = merged(hub, scope="outro")                # de outro cliente: não se aplica
+    v4, m4 = merged(hub)                              # whitelabel: falhou no dev; o prod espera
+    v5, m5 = merged(hub)                              # whitelabel: aplicada e depois desfeita no dev = pendente
     applied(hub, m1, dev)
     deployment_row(hub, m2, prod, "queued")
     deployment_row(hub, m4, dev, "failed")
@@ -301,11 +299,10 @@ def test_matriz_estado_de_cada_versao_em_cada_banco(hub):
     assert [v["version_number"] for v in body["versions"]] == [v5, v4, v3, v2, v1]
     states = {t["environment"]: {c["version_number"]: c["state"] for c in t["cells"]}
               for t in body["targets"] if t["client"] == "clientea"}
-    assert states["dev"] == {v5: "pending", v4: "failed", v3: "not_applicable", v2: "not_applicable", v1: "applied"}
-    assert states["prod"] == {v5: "not_applicable", v4: "not_applicable", v3: "not_applicable", v2: "running",
-                              v1: "not_applicable"}
+    assert states["dev"] == {v5: "pending", v4: "failed", v3: "not_applicable", v2: "pending", v1: "applied"}
+    assert states["prod"] == {v5: "blocked", v4: "blocked", v3: "not_applicable", v2: "running", v1: "pending"}
     dev_row = next(t for t in body["targets"] if t["id"] == dev)
-    assert dev_row["current_version"] == v1 and dev_row["pending_count"] == 2
+    assert dev_row["current_version"] == v1 and dev_row["pending_count"] == 3
 
 
 def test_matriz_sem_versoes(hub):
@@ -324,13 +321,13 @@ def test_matriz_exige_login(hub):
 def merged_with(c, mode, inp, result):
     """Versão mergeada com a entrada e o resultado de check dados. Devolve (version_number, migration_id)."""
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status)
-                    VALUES (%s, 'Coluna x', %s, 'whitelabel:dev', %s, 'merged') RETURNING id""",
+                    VALUES (%s, 'Coluna x', %s, 'whitelabel', %s, 'merged') RETURNING id""",
               (user_id(c, 1001), mode, Jsonb(inp)))
     [m] = sql(c, """INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha,
                                             version_number, merged_at, merge_commit_sha)
-                    VALUES (%s, %s, %s, 'whitelabel:dev', 'local://pr', %s, nextval('migration_version_seq'), now(), %s)
+                    VALUES (%s, %s, %s, 'whitelabel', 'local://pr', %s, nextval('migration_version_seq'), now(), %s)
                     RETURNING id, version_number""",
-              (r["id"], f"r{r['id']}-x", f"changelogs/whitelabel-dev/r{r['id']}_x.sql", "a" * 40, "b" * 40))
+              (r["id"], f"r{r['id']}-x", f"changelogs/whitelabel/r{r['id']}_x.sql", "a" * 40, "b" * 40))
     sql(c, "INSERT INTO check_runs (migration_id, status, result, started_at, finished_at) "
            "VALUES (%s, 'succeeded', %s, now(), now())", (m["id"], Jsonb(result)))
     return m["version_number"], m["id"]

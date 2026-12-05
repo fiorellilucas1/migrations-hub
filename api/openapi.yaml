@@ -48,8 +48,10 @@ tags:
     description: Aplicar e desfazer versões, banco a banco.
   - name: scopes
     description: Escopos e o schema de cada um (baseline + main), para o modo guiado.
+  - name: scope-admin
+    description: Cadastro dos escopos (tela de Gestão, aba Escopos), cada um com a v0 fixa.
   - name: target-admin
-    description: Cadastro dos bancos de destino (tela de Gestão, aba Bancos), com a conexão cifrada e a v0 automática.
+    description: Cadastro dos bancos de cada escopo (tela de Gestão, aba Escopos), com a conexão cifrada.
   - name: baselines
     description: Baseline (versão 0) de cada escopo, guardada na main do repositório de changelogs.
   - name: webhooks
@@ -784,6 +786,53 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /admin/scopes:
+    get:
+      tags: [scope-admin]
+      operationId: listScopeAdmin
+      summary: Escopos cadastrados, com a v0 de cada um (gestor)
+      responses:
+        "200":
+          description: "`whitelabel` primeiro e depois os clientes."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ScopeAdmin" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [scope-admin]
+      operationId: createScope
+      summary: Cadastrar um escopo com a v0 dele (gestor)
+      description: |
+        Cadastra o escopo (`whitelabel` ou um cliente) e registra a v0 dele: o SQL (dump só de schema,
+        `pg_dump --schema-only -Fp`) vai para `baselines/<escopo>.sql` na `main` do repositório de changelogs. A v0 é
+        fixa: não há como trocar. Ela vale para os três ambientes do cliente. Depois, cadastre os bancos do escopo
+        (`POST /admin/target-databases`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScopeCreate" }
+      responses:
+        "201":
+          description: O escopo cadastrado, com a v0.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScopeAdmin" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: Falha no Git. Nada foi gravado; dá para tentar de novo.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /admin/target-databases:
     get:
       tags: [target-admin]
@@ -806,9 +855,9 @@ paths:
       operationId: createTargetAdmin
       summary: Cadastrar um banco de destino (gestor)
       description: |
-        A senha é cifrada com a HUB_SECRETS_KEY do servidor e nunca volta. O deployer testa a conexão, tira o
-        `pg_dump --schema-only` e registra a baseline (v0) do escopo do banco (`<cliente>:<ambiente>`). O cliente
-        `whitelabel` é reservado. 409 se o banco já existe ou se o servidor não tem a chave.
+        Cadastra um banco num escopo que existe (`client` = o nome do escopo). A senha é cifrada com a HUB_SECRETS_KEY
+        do servidor e nunca volta. O banco recebe as versões do whitelabel e as do escopo dele no deploy. 409 se o
+        escopo não existe, se o banco já existe ou se o servidor não tem a chave.
       requestBody:
         required: true
         content:
@@ -816,7 +865,7 @@ paths:
             schema: { $ref: "#/components/schemas/TargetCreate" }
       responses:
         "201":
-          description: O banco cadastrado, com a v0 pedida (`baseline_status` pending).
+          description: O banco cadastrado.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TargetAdmin" }
@@ -831,8 +880,8 @@ paths:
     patch:
       tags: [target-admin]
       operationId: updateTargetAdmin
-      summary: Mudar a conexão, a onda ou desativar (gestor)
-      description: A senha só muda se vier. Mudar a conexão não tira a v0 de novo; para isso, POST .../baseline.
+      summary: Mudar a conexão ou desativar (gestor)
+      description: A senha só muda se vier.
       requestBody:
         required: true
         content:
@@ -845,25 +894,6 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TargetAdmin" }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-
-  /admin/target-databases/{target_id}/baseline:
-    parameters:
-      - { name: target_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
-    post:
-      tags: [target-admin]
-      operationId: requestTargetBaseline
-      summary: Tirar a v0 do banco de novo (gestor)
-      description: O deployer tira o schema do banco agora e registra como baseline do escopo. 409 se já está tirando.
-      responses:
-        "202":
-          description: Pedido (`baseline_status` pending).
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TargetAdmin" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -890,50 +920,17 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
-  /baselines/{scope}:
-    post:
-      tags: [baselines]
-      operationId: setBaseline
-      summary: Registrar ou trocar a baseline de um escopo (DBA)
-      description: |
-        O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<cliente>-<ambiente>.sql` na
-        `main` do repositório de changelogs, num commit `baseline: <escopo>`. Conteúdo igual ao atual não cria
-        commit novo. A baseline nunca é aplicada nos bancos de destino: é o ponto de partida dos checks e do schema
-        do escopo, que o runner refaz em seguida.
-      parameters:
-        - { name: scope, in: path, required: true, schema: { $ref: "#/components/schemas/Scope" } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/BaselineCreate" }
-      responses:
-        "201":
-          description: A baseline registrada.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Baseline" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502":
-          description: Falha no Git. Nada foi gravado; dá para tentar de novo.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-
   /scopes:
     get:
       tags: [scopes]
       operationId: listScopes
       summary: Escopos disponíveis
       description: |
-        Um por banco ativo (`<cliente>:<ambiente>`), o compartilhado de cada ambiente (`whitelabel:<ambiente>`), os
-        usados em requisições e os com baseline registrada.
-        `schema_ready` diz se o runner já leu o schema do escopo.
+        `whitelabel` e os clientes (com banco ativo, usados em requisições ou com v0 registrada).
+        `schema_ready` diz se o runner já leu o schema do escopo (v0 + versões).
       responses:
         "200":
-          description: Os escopos, os compartilhados (`whitelabel:<ambiente>`) primeiro.
+          description: Os escopos, `whitelabel` primeiro.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ScopeList" }
@@ -1129,10 +1126,9 @@ paths:
         ordem (as mesmas da prévia em `/target-databases/{id}/pending`). O deployer aplica uma de cada
         vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
         Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
-        banco de cada vez; e a ordem de promoção. Uma versão sem ambiente (`<cliente>`, `whitelabel`) só vai para
-        um ambiente depois do anterior (dev → stg → prod): a de `<cliente>`, depois do banco do cliente no ambiente
-        anterior; a de `whitelabel`, depois de todos os bancos do ambiente anterior. Numa versão do whitelabel, o
-        banco da onda N espera os da onda menor do mesmo ambiente. Fora da ordem: 409 com o que falta, a menos que
+        banco de cada vez; e a ordem de promoção (dev → stg → prod): a versão de um cliente só vai para um ambiente
+        depois do banco do cliente no ambiente anterior; a do `whitelabel`, depois de todos os bancos do ambiente
+        anterior. Fora da ordem: 409 com o que falta, a menos que
         um DBA mande `override_reason` (outro papel: 403). Pede a permissão de deploy do ambiente do banco
         (`can_deploy_<env>`).
       requestBody:
@@ -1354,11 +1350,11 @@ components:
     Scope:
       type: string
       description: |
-        Onde a requisição vale. `whitelabel`: todos os bancos. `whitelabel:<ambiente>`: todos os bancos do ambiente.
-        `<cliente>`: os bancos do cliente em todos os ambientes. `<cliente>:<ambiente>`: um banco. O whitelabel também
-        é um cliente (tem bancos próprios), que entra em todo escopo whitelabel.
-      pattern: "^[a-z0-9_-]+(:(dev|stg|prod))?$"
-      examples: ["whitelabel", "whitelabel:prod", "flamengo", "flamengo:dev"]
+        Onde a requisição vale: `whitelabel` (todos os clientes) ou o nome do cliente. O ambiente não é escopo: a versão
+        vai de dev para prod pelo deploy. O schema do escopo é a v0 dele (o dump que o DBA subiu) mais as versões que
+        valem para ele.
+      pattern: "^[a-z0-9_-]+$"
+      examples: ["whitelabel", "flamengo"]
 
     Environment:
       type: string
@@ -1736,11 +1732,33 @@ components:
             - $ref: "#/components/schemas/GuidedInput"
             - $ref: "#/components/schemas/SqlInput"
 
+    ScopeAdmin:
+      type: object
+      description: Um escopo cadastrado, com a v0 (fixa) e quantos bancos ativos ele tem.
+      required: [name, created_at, created_by, databases, v0]
+      properties:
+        name: { $ref: "#/components/schemas/Scope" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        created_by: { type: [string, "null"], description: Login de quem cadastrou. }
+        databases: { type: integer }
+        v0:
+          oneOf:
+            - $ref: "#/components/schemas/Baseline"
+            - type: "null"
+
+    ScopeCreate:
+      type: object
+      required: [name, sql]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z0-9_-]+$", maxLength: 40, examples: [whitelabel, flamengo] }
+        sql: { type: string, minLength: 1, description: "A v0: dump só de schema, em SQL puro." }
+
     TargetAdmin:
       type: object
       description: Um banco de destino como o gestor vê. A senha nunca sai pela API.
       required: [id, client, environment, wave, is_active, host, port, database, username, has_password, from_env,
-                 baseline_status, baseline_error, baseline_requested_at, baseline_at, created_at, scope, baseline_commit]
+                 created_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         client: { type: string }
@@ -1753,16 +1771,7 @@ components:
         username: { type: [string, "null"] }
         has_password: { type: boolean }
         from_env: { type: boolean, description: "A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro." }
-        baseline_status:
-          type: [string, "null"]
-          enum: [pending, running, captured, ok, error, null]
-          description: "A v0: pending (pedida), running (o deployer está tirando), captured (tirada, o worker está registrando), ok ou error (motivo em baseline_error)."
-        baseline_error: { type: [string, "null"] }
-        baseline_requested_at: { type: [string, "null"], format: date-time }
-        baseline_at: { type: [string, "null"], format: date-time }
         created_at: { $ref: "#/components/schemas/Timestamp" }
-        scope: { $ref: "#/components/schemas/Scope" }
-        baseline_commit: { type: [string, "null"], description: Commit da v0 mais recente na main do repositório de changelogs. }
 
     TargetCreate:
       type: object
@@ -1776,7 +1785,6 @@ components:
         database: { type: string, minLength: 1, maxLength: 63 }
         username: { type: string, minLength: 1, maxLength: 63 }
         password: { type: string, minLength: 1, maxLength: 500, writeOnly: true }
-        wave: { type: integer, minimum: 1, default: 1 }
 
     TargetUpdate:
       type: object
@@ -1787,7 +1795,6 @@ components:
         database: { type: string, minLength: 1, maxLength: 63 }
         username: { type: string, minLength: 1, maxLength: 63 }
         password: { type: string, minLength: 1, maxLength: 500, writeOnly: true }
-        wave: { type: integer, minimum: 1 }
         is_active: { type: boolean }
 
     Baseline:
@@ -1796,19 +1803,12 @@ components:
       properties:
         id: { $ref: "#/components/schemas/Id" }
         scope: { $ref: "#/components/schemas/Scope" }
-        file_path: { type: string, examples: [baselines/flamengo-dev.sql] }
+        file_path: { type: string, examples: [baselines/flamengo.sql] }
         commit_sha: { type: string, description: Commit da main com o arquivo. }
         sha256: { type: string }
         size_bytes: { type: integer }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         created_by: { type: [string, "null"], description: "Login de quem registrou; nulo quando veio do script." }
-
-    BaselineCreate:
-      type: object
-      required: [sql]
-      additionalProperties: false
-      properties:
-        sql: { type: string, minLength: 1, description: "Dump só de schema em SQL puro (não o formato custom)." }
 
     ApiToken:
       type: object
@@ -1978,14 +1978,12 @@ components:
         scope:
           type: [string, "null"]
           description: |
-            O banco (`cliente:ambiente`) em que o check roda. Numa migration de `whitelabel:<ambiente>`, cada banco
-            ativo do ambiente tem o próprio check. `null` nos checks antigos e quando o ambiente não tem banco ativo.
+            O escopo em que o check roda (o da migration): parte da v0 dele e das versões que valem para ele.
         batch:
           type: integer
           format: int64
           description: |
-            A rodada: os checks da migration criados juntos, um por banco. A requisição só anda quando a rodada
-            inteira termina (reprovada se algum banco reprovou; `awaiting_dba` se todos passaram).
+            A rodada de checks criada junto. Hoje tem um check por migration.
         status: { $ref: "#/components/schemas/CheckRunStatus" }
         requested_by:
           description: Quem disparou o check pelo "testar agora". `null` quando foi o fluxo automático.
@@ -2281,7 +2279,7 @@ components:
           maxLength: 1000
           pattern: "\\S"
           description: |
-            Só DBA: aplica mesmo fora da ordem de promoção (ambiente ou onda anterior ainda sem a versão). Fica
+            Só DBA: aplica mesmo fora da ordem de promoção (ambiente anterior ainda sem a versão). Fica
             gravado nos deploys das versões que estavam travadas.
 
     PendingVersion:
@@ -2301,8 +2299,7 @@ components:
         blocked_reason:
           type: [string, "null"]
           description: |
-            Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod de uma versão sem ambiente,
-            ou onda anterior do whitelabel). Nulo se pode.
+            Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod). Nulo se pode.
 
     RollbackCreate:
       type: object

@@ -52,7 +52,7 @@ def client_as(c, github_id):
     return other
 
 def new_request(c, **overrides):
-    body = {"title": f"Adicionar email {uuid.uuid4().hex[:6]}", "mode": "guided", "scope": "whitelabel:dev",
+    body = {"title": f"Adicionar email {uuid.uuid4().hex[:6]}", "mode": "guided", "scope": "whitelabel",
             "input": GUIDED_OK, **overrides}
     return c.post(f"{API}/requests", json=body)
 
@@ -73,7 +73,7 @@ def test_criar_guiado_ok(client):
     assert body["status"] == "awaiting_publish"
     assert body["generation_error"] is None
     f = body["generated_file"]
-    assert f["file_path"].startswith(f"changelogs/whitelabel-dev/r{body['id']}_adicionar-email-")
+    assert f["file_path"].startswith(f"changelogs/whitelabel/r{body['id']}_adicionar-email-")
     assert f"id: r{body['id']}-adicionar-email-" in f["content"]
     assert body["migrations"] == []
 
@@ -112,11 +112,11 @@ def test_correcao_por_outro_usuario_403(client):
 
 def test_lista_filtros_e_cursor(client):
     login(client)
-    ids = [new_request(client, scope="clientea:dev").json()["id"] for _ in range(3)]
-    page1 = client.get(f"{API}/requests", params={"mine": True, "scope": "clientea:dev", "limit": 2}).json()
+    ids = [new_request(client, scope="clientea").json()["id"] for _ in range(3)]
+    page1 = client.get(f"{API}/requests", params={"mine": True, "scope": "clientea", "limit": 2}).json()
     assert len(page1["items"]) == 2
     assert page1["next_cursor"]
-    page2 = client.get(f"{API}/requests", params={"mine": True, "scope": "clientea:dev", "limit": 2,
+    page2 = client.get(f"{API}/requests", params={"mine": True, "scope": "clientea", "limit": 2,
                                                   "cursor": page1["next_cursor"]}).json()
     seen = [i["id"] for i in page1["items"] + page2["items"]]
     assert seen == sorted(seen, reverse=True)
@@ -144,7 +144,7 @@ def test_detalhe_com_migrations_checks_e_decisoes(client):
     with client.app.state.pool.connection() as conn:
         m1, m2 = (conn.execute(
             """INSERT INTO migrations (request_id, changeset_id, file_path, scope, commit_sha)
-               VALUES (%s, 'cs', 'f.yaml', 'whitelabel:dev', %s) RETURNING id""", (req["id"], sha)).fetchone()["id"]
+               VALUES (%s, 'cs', 'f.yaml', 'whitelabel', %s) RETURNING id""", (req["id"], sha)).fetchone()["id"]
             for sha in ("a" * 40, "b" * 40))
         cr1 = conn.execute("INSERT INTO check_runs (migration_id, status) VALUES (%s, 'failed') RETURNING id",
                            (m1,)).fetchone()["id"]
@@ -185,9 +185,9 @@ def test_patch_input_de_outro_modo_400(client):
 
 def test_patch_troca_scope_muda_a_pasta(client):
     body = new_request(login(client), input=BAD_GUIDED).json()
-    r = client.patch(f"{API}/requests/{body['id']}", json={"scope": "clientea:dev", "input": GUIDED_OK}).json()
-    assert r["scope"] == "clientea:dev"
-    assert r["generated_file"]["file_path"].startswith("changelogs/clientea-dev/")
+    r = client.patch(f"{API}/requests/{body['id']}", json={"scope": "clientea", "input": GUIDED_OK}).json()
+    assert r["scope"] == "clientea"
+    assert r["generated_file"]["file_path"].startswith("changelogs/clientea/")
 
 def test_default_com_injecao_vira_generation_failed(client):
     bad = {"operations": [{"type": "add_column", "table": "iam.member",

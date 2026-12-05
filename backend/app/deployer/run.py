@@ -4,7 +4,7 @@ Fluxo de um deployment `apply` (uma versão num banco):
 1. confere a `databasechangelog` do banco: se o changeset já está lá, a versão já foi aplicada (fora do hub
    ou num deploy interrompido). Fica `succeeded`, com isso no log, e o Liquibase não roda;
 2. monta um changelog só com o arquivo da versão (lido do commit de merge) e roda `liquibase update`
-   com o filtro de label do banco (`whitelabel or whitelabel-<ambiente> or <cliente> or <cliente>-<ambiente>`);
+   com o filtro de label do banco (`whitelabel or <cliente>`);
 3. confere de novo a `databasechangelog`: o changeset tem que estar lá. Grava o DEPLOYMENT_ID dele.
 
 Fluxo de um deployment `rollback`:
@@ -86,9 +86,9 @@ def redact(text: str, secrets: list[str]) -> str:
     return text
 
 
-def labels_for(client: str, environment: str) -> str:
-    """Filtro de label do banco: as versões dos escopos que valem para ele (generation.scopes_of)."""
-    return target_labels(client, environment)
+def labels_for(client: str) -> str:
+    """Filtro de label do banco do cliente: as versões do whitelabel e as do cliente."""
+    return target_labels(client)
 
 
 def changelog_row(target: targets.Target, changeset_id: str, file_path: str) -> dict[str, Any] | None:
@@ -106,7 +106,7 @@ def changelog_row(target: targets.Target, changeset_id: str, file_path: str) -> 
 def _liquibase(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], target: targets.Target,
                command: list[str], out: Result) -> bool:
     """Roda um comando do Liquibase com um changelog só com o arquivo da versão (lido do commit de merge)."""
-    labels = labels_for(job["client"], job["environment"])
+    labels = labels_for(job["client"])
     content = provider.read_file(job["merge_commit_sha"], job["file_path"])
     with tempfile.TemporaryDirectory(prefix=f"deploy_{job['id']}_") as tmp:
         workdir = Path(tmp)
@@ -157,7 +157,7 @@ def rollback(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], ou
 def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:
     """Aplica uma versão. Preenche `out`; exceções sobem para quem chamou (viram `failed`)."""
     target = targets.for_row(job)
-    labels = labels_for(job["client"], job["environment"])
+    labels = labels_for(job["client"])
     out.log.append(_header(job, target))
 
     row = changelog_row(target, job["changeset_id"], job["file_path"])

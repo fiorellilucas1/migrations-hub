@@ -30,9 +30,8 @@ def test_redact():
 
 
 def test_labels():
-    assert labels_for("clientea", "dev") == "clientea-dev or clientea or whitelabel-dev or whitelabel"
-    assert labels_for("flamengo", "prod") == "flamengo-prod or flamengo or whitelabel-prod or whitelabel"
-    assert labels_for("whitelabel", "stg") == "whitelabel-stg or whitelabel"
+    assert labels_for("clientea") == "whitelabel or clientea"
+    assert labels_for("whitelabel") == "whitelabel"
 
 
 def _target_env(monkeypatch, host="target-db", port=None):

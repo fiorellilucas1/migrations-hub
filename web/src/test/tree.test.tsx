@@ -11,7 +11,7 @@ const commit = (id: number, over: Partial<GitCommit> = {}): GitCommit => ({
   check_status: "succeeded", lint_findings: 0, ...over,
 });
 const branch = (id: number, over: Partial<GitBranch> = {}): GitBranch => ({
-  request_id: id, title: `Requisição ${id}`, status: "merged", scope: "whitelabel:dev", branch: `migration/${id}-x`,
+  request_id: id, title: `Requisição ${id}`, status: "merged", scope: "whitelabel", branch: `migration/${id}-x`,
   requester_login: "dev-ana", reverts_version: null, reverted_by_version: null, approved_by: "dba-bia",
   version_number: null, merge_commit_sha: null, merged_at: null, file_path: `changelogs/whitelabel-dev/r${id}_x.yaml`,
   commits: [commit(id * 10)], applied_on: [], ...over,
@@ -74,13 +74,13 @@ describe("versões (árvore do Git)", () => {
     expect(within(panel).getByRole("link", { name: "#7 Requisição 7" })).toHaveAttribute("href", "/requests/7");
     expect(within(panel).getByText("5 (1 reprovado nos checks)")).toBeInTheDocument();
     expect(within(panel).getByText(/Desfeita para a frente pela/)).toBeInTheDocument();
-    expect(within(panel).getByText(/Aplicada em/)).toHaveTextContent("Aplicada em 1 de 1 banco (todos os bancos de dev).");  // whitelabel:dev: só os bancos de dev
+    expect(within(panel).getByText(/Aplicada em/)).toHaveTextContent("Aplicada em 2 de 2 bancos (todos os clientes).");
     expect(within(panel).getByRole("link", { name: "Ver na Matriz →" })).toHaveAttribute("href", "/matrix");
     await userEvent.type(screen.getByLabelText("Buscar na árvore"), "v3");
     expect(tree().queryByText("#7 Requisição 7")).not.toBeInTheDocument();
     expect(tree().getByText("#8 Requisição 8")).toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText("Buscar na árvore"));
-    await userEvent.type(screen.getByLabelText("Filtrar por escopo"), "outro:");
+    await userEvent.type(screen.getByLabelText("Filtrar por escopo"), "outrocliente");
     expect(await screen.findByText("Nada encontrado.")).toBeInTheDocument();
   });
 });

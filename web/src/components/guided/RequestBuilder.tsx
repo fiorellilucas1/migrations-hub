@@ -10,7 +10,7 @@ import { ScopePicker } from "./ScopePicker";
 import { effective } from "./schema";
 
 export type FormValue = { title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput };
-export const EMPTY: FormValue = { title: "", scope: "whitelabel:dev", mode: "guided", input: { operations: [] } };
+export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided", input: { operations: [] } };
 
 const PREVIEW_DELAY_MS = 400;
 const SCHEMA_RETRY_MS = 3000;
@@ -161,9 +161,10 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
                 <span>Não deu para carregar o schema de <code>{v.scope}</code>: {schema.error} Tentando de novo…</span>
               ) : schema?.scope === v.scope && schema.error ? (
                 <span>
-                  O schema de <code>{v.scope}</code> ainda está sendo lido. O hub lê o schema de cada banco quando entra
-                  uma v0 ou uma versão nova; leva alguns segundos (mais num banco grande). A tela abre sozinha quando ficar
-                  pronto. Enquanto isso, dá para usar o modo SQL.
+                  O schema de <code>{v.scope}</code> ainda está sendo lido: a v0 do escopo mais as versões que valem
+                  para ele. O hub relê quando entra uma v0 ou uma versão nova; leva alguns segundos. Sem a v0 do escopo
+                  (Gestão → Bancos), o hub usa a baseline padrão. A tela abre sozinha quando ficar pronto. Enquanto isso,
+                  dá para usar o modo SQL.
                 </span>
               ) : <span>Carregando o schema de <code>{v.scope}</code>…</span>}
           </section>
@@ -178,14 +179,13 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           {scopes ? (
             <ScopePicker value={v.scope} scopes={scopes} targets={targets} onChange={(scope) => setV({ ...v, scope })} />
           ) : (
-            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="flamengo, flamengo:dev, whitelabel ou whitelabel:dev"
+            <label>Escopo<input id="scope" className="mono" value={v.scope} placeholder="whitelabel ou o cliente (ex.: flamengo)"
               onChange={(e) => setV({ ...v, scope: e.target.value })} required /></label>
           )}
           {!scopes && SCOPE_RE.test(v.scope) && <span className="muted small">Vale para {describeScope(v.scope)}.</span>}
           {eff && ready && (
             <span className="muted small" title={ready.baseline}>
-              Schema da <code>main</code> v{ready.main_version} · {ready.baseline.startsWith("comum a ")
-                ? ready.baseline.split(":")[0] : ready.baseline}
+              Schema da <code>main</code> v{ready.main_version} · v0 {ready.baseline}
             </span>
           )}
         </section>

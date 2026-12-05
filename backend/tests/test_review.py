@@ -37,7 +37,7 @@ def ready(c, *, requester=1001, warnings=(), check_status="succeeded", status="a
     """Uma requisição com um commit e um check terminado, pronta para o DBA (ou não, conforme os parâmetros)."""
     uid = user_id(c, requester)
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status, branch)
-                    VALUES (%s, 'Adicionar email', 'guided', 'whitelabel:dev', %s, %s, 'migration/x-' || gen_random_uuid())
+                    VALUES (%s, 'Adicionar email', 'guided', 'whitelabel', %s, %s, 'migration/x-' || gen_random_uuid())
                     RETURNING id""", (uid, Jsonb(GUIDED_OK), status))
     m = new_commit(c, r["id"], sha)
     sql(c, "INSERT INTO check_runs (migration_id, status, result) VALUES (%s, %s, %s)",
@@ -48,7 +48,7 @@ def ready(c, *, requester=1001, warnings=(), check_status="succeeded", status="a
 
 def new_commit(c, request_id, sha):
     [m] = sql(c, """INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha)
-                    VALUES (%s, 'cs', 'changelogs/whitelabel-dev/x.yaml', 'whitelabel:dev', 'local:x', %s) RETURNING id""",
+                    VALUES (%s, 'cs', 'changelogs/whitelabel/x.yaml', 'whitelabel', 'local:x', %s) RETURNING id""",
               (request_id, (sha * 40)[:40]))
     return m["id"]
 

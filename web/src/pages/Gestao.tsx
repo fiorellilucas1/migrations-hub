@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { GestaoBancos } from "../components/GestaoBancos";
+import { GestaoEscopos } from "../components/GestaoEscopos";
 import { Switch } from "../components/Switch";
 import { useSession } from "../session";
 import type { UserAdmin, UserChange } from "../types";
@@ -51,20 +51,20 @@ function lockReason(u: UserAdmin, flag: Flag, isSelf: boolean): string | null {
 const initials = (u: UserAdmin) =>
   (u.name || u.github_login).split(/[\s-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
-/** Gestão: duas abas, Usuários (permissões) e Bancos (os bancos de destino e a v0 de cada um). Só gestor. */
+/** Gestão: duas abas, Usuários (permissões) e Escopos (cada escopo com a v0 e os bancos dele). Só gestor. */
 export function Gestao() {
-  const [tab, setTab] = useState<"users" | "targets">(window.location.hash === "#bancos" ? "targets" : "users");
+  const [tab, setTab] = useState<"users" | "targets">(window.location.hash === "#escopos" ? "targets" : "users");
   function pick(t: "users" | "targets") {
     setTab(t);
-    window.history.replaceState(null, "", t === "targets" ? "#bancos" : window.location.pathname);
+    window.history.replaceState(null, "", t === "targets" ? "#escopos" : window.location.pathname);
   }
   return (
     <>
       <div className="page-tabs" role="tablist" aria-label="Gestão">
         <button type="button" role="tab" aria-selected={tab === "users"} onClick={() => pick("users")}>Usuários</button>
-        <button type="button" role="tab" aria-selected={tab === "targets"} onClick={() => pick("targets")}>Bancos</button>
+        <button type="button" role="tab" aria-selected={tab === "targets"} onClick={() => pick("targets")}>Escopos</button>
       </div>
-      {tab === "users" ? <GestaoUsuarios /> : <GestaoBancos />}
+      {tab === "users" ? <GestaoUsuarios /> : <GestaoEscopos />}
     </>
   );
 }

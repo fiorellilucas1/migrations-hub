@@ -19,7 +19,7 @@ type Row =
 const short = (sha: string | null | undefined) => (sha ?? "").slice(0, 7);
 const when = (s?: string | null) =>
   s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-const appliesTo = (b: GitBranch, t: TargetDatabase) => covers(b.scope, t.client, t.environment);
+const appliesTo = (b: GitBranch, t: TargetDatabase) => covers(b.scope, t.client);
 
 function CheckChip({ c }: { c: GitCommit }) {
   if (!c.check_status) return <span className="badge">sem check</span>;
@@ -123,7 +123,7 @@ export function GitTree() {
             <label className="row small" style={{ gap: 6 }}>
               <input type="checkbox" checked={showCommits} onChange={(e) => setShowCommits(e.target.checked)} /> mostrar todos os commits
             </label>
-            <input aria-label="Filtrar por escopo" className="mono" placeholder="flamengo, flamengo:dev ou whitelabel" value={scope} onChange={(e) => setScope(e.target.value)} />
+            <input aria-label="Filtrar por escopo" className="mono" placeholder="whitelabel ou o cliente" value={scope} onChange={(e) => setScope(e.target.value)} />
             <input aria-label="Buscar na árvore" placeholder="Buscar: #17, v15, autor…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </span>
         </div>

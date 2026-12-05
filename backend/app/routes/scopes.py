@@ -20,15 +20,13 @@ router = APIRouter(tags=["scopes"])
 
 @router.get("/scopes")
 def list_scopes(user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")) -> dict[str, Any]:
-    """`whitelabel`, `whitelabel:<ambiente>` de cada ambiente com banco, cada cliente com mais de um banco, cada banco
-    ativo (`<cliente>:<ambiente>`), os usados em requisições e os com baseline, nessa ordem, cada um dizendo se o
-    schema já foi lido. O runner lê o schema desses mesmos escopos."""
+    """`whitelabel` primeiro e depois os clientes (com banco ativo, usados em requisições ou com v0), cada um dizendo
+    se o schema (v0 + versões) já foi lido."""
     rows = conn.execute(
         f"""SELECT s.scope, ss.main_version
            FROM ({KNOWN_SCOPES}) s
            LEFT JOIN scope_schema ss ON ss.scope = s.scope
-           ORDER BY CASE WHEN s.scope = 'whitelabel' THEN 0 WHEN s.scope LIKE 'whitelabel:%%' THEN 1
-                         WHEN s.scope NOT LIKE '%%:%%' THEN 2 ELSE 3 END, s.scope""").fetchall()
+           ORDER BY s.scope <> 'whitelabel', s.scope""").fetchall()
     return {"items": [{"scope": r["scope"], "schema_ready": r["main_version"] is not None} for r in rows]}
 
 
