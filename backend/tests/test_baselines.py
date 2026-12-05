@@ -18,34 +18,32 @@ def provider(client, tmp_path):
 
 
 def test_dba_registra_a_baseline_na_main(client, provider):
-    keys = ('bl_a:dev', 'bl_b:dev', 'whitelabel:dev', 'bl_a:prod', 'whitelabel:prod', 'bl_a', 'whitelabel')
+    keys = ("bl_a", "bl_b", "whitelabel")
     for k in keys:
         sql(client, """INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES (%s, 3, 'x', '{}')
                        ON CONFLICT (scope) DO UPDATE SET main_version = 3""", (k,))
     dba = client_as(client, 1002)
-    r = dba.post(f"{API}/baselines/bl_a:dev", json={"sql": BASELINE})
+    r = dba.post(f"{API}/baselines/bl_a", json={"sql": BASELINE})
     assert r.status_code == 201, r.text
     b = r.json()
-    assert (b["scope"], b["file_path"], b["created_by"]) == ("bl_a:dev", "baselines/bl_a-dev.sql", "dba-bia")
-    assert provider.read_file("main", "baselines/bl_a-dev.sql") == BASELINE.strip()
-    # o schema do banco e o dos escopos que o contêm (o comum aos bancos) ficam desatualizados; os outros não
+    assert (b["scope"], b["file_path"], b["created_by"]) == ("bl_a", "baselines/bl_a.sql", "dba-bia")
+    assert provider.read_file("main", "baselines/bl_a.sql") == BASELINE.strip()
+    # só o schema do escopo fica desatualizado
     rows = {r["scope"]: r["main_version"] for r in sql(client, "SELECT scope, main_version FROM scope_schema WHERE "
                                                                "scope = ANY(%s)", (list(keys),))}
-    assert rows == {"bl_a:dev": -1, "whitelabel:dev": -1, "bl_a": -1, "whitelabel": -1,
-                    "bl_b:dev": 3, "bl_a:prod": 3, "whitelabel:prod": 3}
+    assert rows == {"bl_a": -1, "bl_b": 3, "whitelabel": 3}
     items = login(client).get(f"{API}/baselines").json()["items"]
-    assert items[0]["scope"] == "bl_a:dev"
+    assert items[0]["scope"] == "bl_a"
     sql(client, "DELETE FROM scope_schema WHERE scope = ANY(%s)", (list(keys),))
 
 
 def test_recusas(client, provider):
-    assert login(client).post(f"{API}/baselines/bl_a:dev", json={"sql": BASELINE}).status_code == 403  # dev
+    assert login(client).post(f"{API}/baselines/bl_a", json={"sql": BASELINE}).status_code == 403  # dev
     dba = client_as(client, 1002)
-    r = dba.post(f"{API}/baselines/bl_a:dev", json={"sql": "PGDMP\u0001binário"})
+    r = dba.post(f"{API}/baselines/bl_a", json={"sql": "PGDMP\u0001binário"})
     assert r.status_code == 400 and "formato custom" in r.json()["detail"]
-    assert dba.post(f"{API}/baselines/bl_a:dev", json={"sql": "   "}).status_code == 400
-    r = dba.post(f"{API}/baselines/bl_a", json={"sql": BASELINE})          # escopo de vários bancos
-    assert r.status_code == 400 and "é de um banco" in r.json()["detail"]
+    assert dba.post(f"{API}/baselines/bl_a", json={"sql": "   "}).status_code == 400
+    assert dba.post(f"{API}/baselines/bl_a:dev", json={"sql": BASELINE}).status_code == 400   # sem ambiente
     assert dba.post(f"{API}/baselines/Cliente", json={"sql": BASELINE}).status_code == 400
     assert dba.post(f"{API}/baselines/bl_a:qa", json={"sql": BASELINE}).status_code == 400
     assert sql(client, "SELECT count(*) AS n FROM baselines")[0]["n"] == 0
@@ -55,7 +53,7 @@ def test_mesmo_dump_com_chave_do_restrict_diferente_e_a_mesma_baseline(client, p
     """O pg_dump/pg_restore recentes põem \\restrict <chave aleatória> em cada execução: sai no registro, e o mesmo
     dump dá o mesmo commit e o mesmo sha256."""
     dba = client_as(client, 1002)
-    a = dba.post(f"{API}/baselines/bl_r:dev", json={"sql": "\\restrict AAA111\n" + BASELINE + "\\unrestrict AAA111\n"}).json()
-    b = dba.post(f"{API}/baselines/bl_r:dev", json={"sql": "\\restrict BBB222\n" + BASELINE + "\\unrestrict BBB222\n"}).json()
+    a = dba.post(f"{API}/baselines/bl_r", json={"sql": "\\restrict AAA111\n" + BASELINE + "\\unrestrict AAA111\n"}).json()
+    b = dba.post(f"{API}/baselines/bl_r", json={"sql": "\\restrict BBB222\n" + BASELINE + "\\unrestrict BBB222\n"}).json()
     assert (a["commit_sha"], a["sha256"]) == (b["commit_sha"], b["sha256"])
-    assert "restrict" not in provider.read_file("main", "baselines/bl_r-dev.sql")
+    assert "restrict" not in provider.read_file("main", "baselines/bl_r.sql")

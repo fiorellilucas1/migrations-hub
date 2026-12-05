@@ -10,10 +10,9 @@
   versão aplicada acima de N, da maior para a menor. Pede a mesma permissão do deploy. Não há trava por
   operação irreversível (a trava é na aprovação).
 
-Uma versão vale para o banco se o escopo cobre ele: `whitelabel`, `whitelabel:<ambiente>`, `<cliente>` ou
-`<cliente>:<ambiente>`. Uma versão de `<cliente>` ou `whitelabel` vale para todos os ambientes: o deploy é que leva
-ela de um banco para outro, na ordem de app/promotion.py (dev → stg → prod e ondas). Fora da ordem, o deploy dá 409;
-um DBA fura com `override_reason`.
+Uma versão vale para o banco se o escopo dela é `whitelabel` ou o cliente do banco. O deploy leva a versão de um
+ambiente para o outro, na ordem de app/promotion.py (dev → stg → prod). Fora da ordem, o deploy dá 409; um DBA fura
+com `override_reason`.
 """
 from __future__ import annotations
 
@@ -32,7 +31,7 @@ router = APIRouter(tags=["deployments"])
 
 # Versões mergeadas que valem para o banco e ainda não estão aplicadas nele.
 PENDING_WHERE = """m.version_number IS NOT NULL
-      AND m.scope IN ('whitelabel', 'whitelabel:' || %(env)s, %(client)s, %(client)s || ':' || %(env)s)
+      AND m.scope IN ('whitelabel', %(client)s)
       AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                       WHERE a.target_database_id = %(tdb)s AND a.migration_id = m.id)"""
 
@@ -41,7 +40,7 @@ TARGET_SELECT = """
            (SELECT max(a.version_number) FROM applied_migrations a WHERE a.target_database_id = t.id) AS current_version,
            (SELECT count(*) FROM migrations m
             WHERE m.version_number IS NOT NULL
-              AND m.scope IN ('whitelabel', 'whitelabel:' || t.environment, t.client, t.client || ':' || t.environment)
+              AND m.scope IN ('whitelabel', t.client)
               AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                               WHERE a.target_database_id = t.id AND a.migration_id = m.id)) AS pending_count
     FROM target_databases t
@@ -95,7 +94,7 @@ def list_target_databases(client: str | None = None, environment: str | None = N
         where.append("t.client = %s"); params.append(client)
     if environment:
         where.append("t.environment = %s"); params.append(environment)
-    rows = conn.execute(TARGET_SELECT + f" WHERE {' AND '.join(where)} ORDER BY t.client, t.wave, t.id",
+    rows = conn.execute(TARGET_SELECT + f" WHERE {' AND '.join(where)} ORDER BY t.client, array_position(ARRAY['dev', 'stg', 'prod'], t.environment), t.id",
                         params).fetchall()
     return {"items": rows}
 
@@ -141,7 +140,7 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
         """SELECT m.version_number, m.id AS migration_id, m.request_id, r.title, m.scope
            FROM migrations m JOIN requests r ON r.id = m.request_id
            WHERE m.version_number IS NOT NULL ORDER BY m.version_number DESC""").fetchall()
-    targets = conn.execute(TARGET_SELECT + " WHERE t.is_active ORDER BY t.client, t.wave, t.id").fetchall()
+    targets = conn.execute(TARGET_SELECT + " WHERE t.is_active ORDER BY t.client, array_position(ARRAY['dev', 'stg', 'prod'], t.environment), t.id").fetchall()
     applied = {(a["target_database_id"], a["migration_id"])
                for a in conn.execute("SELECT target_database_id, migration_id FROM applied_migrations")}
     last = {(d["target_database_id"], d["migration_id"]): d["status"] for d in conn.execute(
@@ -151,7 +150,7 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
     def cell(t: dict[str, Any], v: dict[str, Any]) -> dict[str, Any]:
         key = (t["id"], v["migration_id"])
         out: dict[str, Any] = {"version_number": v["version_number"], "state": "pending", "reason": None}
-        if not covers(v["scope"], t["client"], t["environment"]):
+        if not covers(v["scope"], t["client"]):
             out["state"] = "not_applicable"
         elif last.get(key) in ("queued", "running"):
             out["state"] = "running"

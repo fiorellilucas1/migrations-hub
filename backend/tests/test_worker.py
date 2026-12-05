@@ -31,7 +31,7 @@ def new_request(conn, title="Adicionar email em member", status="awaiting_publis
     dev = conn.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
     return conn.execute(
         """INSERT INTO requests (requester_id, title, mode, scope, input, status)
-           VALUES (%s, %s, 'guided', 'whitelabel:dev', %s, %s) RETURNING id""",
+           VALUES (%s, %s, 'guided', 'whitelabel', %s, %s) RETURNING id""",
         (dev, title, Jsonb(inp), status)).fetchone()["id"]
 
 
@@ -71,7 +71,7 @@ def test_publica_e_enfileira_o_check(conn, provider):
     [m] = migrations(conn, rid)
     assert m["commit_sha"] == git(provider.repo, "rev-parse", r["branch"])
     assert m["changeset_id"] == f"r{rid}-adicionar-email-em-member"
-    assert m["file_path"] == f"changelogs/whitelabel-dev/r{rid}_adicionar-email-em-member.yaml"
+    assert m["file_path"] == f"changelogs/whitelabel/r{rid}_adicionar-email-em-member.yaml"
     assert m["pr_url"] == f"local:{r['branch']}"
     assert m["version_number"] is None
     runs = conn.execute("SELECT status FROM check_runs WHERE migration_id = %s", (m["id"],)).fetchall()

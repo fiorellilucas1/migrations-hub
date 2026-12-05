@@ -589,9 +589,9 @@ export interface paths {
         put?: never;
         /**
          * Cadastrar um banco de destino (gestor)
-         * @description A senha é cifrada com a HUB_SECRETS_KEY do servidor e nunca volta. O deployer testa a conexão, tira o
-         *     `pg_dump --schema-only` e registra a baseline (v0) do escopo do banco (`<cliente>:<ambiente>`). O cliente
-         *     `whitelabel` é reservado. 409 se o banco já existe ou se o servidor não tem a chave.
+         * @description A senha é cifrada com a HUB_SECRETS_KEY do servidor e nunca volta. O banco é só destino de deploy: o schema
+         *     do editor e os checks vêm da v0 do escopo (`POST /baselines/{escopo}`). 409 se o banco já existe ou se o
+         *     servidor não tem a chave.
          *
          */
         post: operations["createTargetAdmin"];
@@ -617,32 +617,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Mudar a conexão, a onda ou desativar (gestor)
-         * @description A senha só muda se vier. Mudar a conexão não tira a v0 de novo; para isso, POST .../baseline.
+         * Mudar a conexão ou desativar (gestor)
+         * @description A senha só muda se vier.
          */
         patch: operations["updateTargetAdmin"];
-        trace?: never;
-    };
-    "/admin/target-databases/{target_id}/baseline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                target_id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Tirar a v0 do banco de novo (gestor)
-         * @description O deployer tira o schema do banco agora e registra como baseline do escopo. 409 se já está tirando.
-         */
-        post: operations["requestTargetBaseline"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/baselines": {
@@ -700,9 +678,8 @@ export interface paths {
         };
         /**
          * Escopos disponíveis
-         * @description Um por banco ativo (`<cliente>:<ambiente>`), o compartilhado de cada ambiente (`whitelabel:<ambiente>`), os
-         *     usados em requisições e os com baseline registrada.
-         *     `schema_ready` diz se o runner já leu o schema do escopo.
+         * @description `whitelabel` e os clientes (com banco ativo, usados em requisições ou com v0 registrada).
+         *     `schema_ready` diz se o runner já leu o schema do escopo (v0 + versões).
          *
          */
         get: operations["listScopes"];
@@ -869,10 +846,9 @@ export interface paths {
          *     ordem (as mesmas da prévia em `/target-databases/{id}/pending`). O deployer aplica uma de cada
          *     vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
          *     Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
-         *     banco de cada vez; e a ordem de promoção. Uma versão sem ambiente (`<cliente>`, `whitelabel`) só vai para
-         *     um ambiente depois do anterior (dev → stg → prod): a de `<cliente>`, depois do banco do cliente no ambiente
-         *     anterior; a de `whitelabel`, depois de todos os bancos do ambiente anterior. Numa versão do whitelabel, o
-         *     banco da onda N espera os da onda menor do mesmo ambiente. Fora da ordem: 409 com o que falta, a menos que
+         *     banco de cada vez; e a ordem de promoção (dev → stg → prod): a versão de um cliente só vai para um ambiente
+         *     depois do banco do cliente no ambiente anterior; a do `whitelabel`, depois de todos os bancos do ambiente
+         *     anterior. Fora da ordem: 409 com o que falta, a menos que
          *     um DBA mande `override_reason` (outro papel: 403). Pede a permissão de deploy do ambiente do banco
          *     (`can_deploy_<env>`).
          *
@@ -954,9 +930,9 @@ export interface components {
         Id: number;
         /** Format: date-time */
         Timestamp: string;
-        /** @description Onde a requisição vale. `whitelabel`: todos os bancos. `whitelabel:<ambiente>`: todos os bancos do ambiente.
-         *     `<cliente>`: os bancos do cliente em todos os ambientes. `<cliente>:<ambiente>`: um banco. O whitelabel também
-         *     é um cliente (tem bancos próprios), que entra em todo escopo whitelabel.
+        /** @description Onde a requisição vale: `whitelabel` (todos os clientes) ou o nome do cliente. O ambiente não é escopo: a versão
+         *     vai de dev para prod pelo deploy. O schema do escopo é a v0 dele (o dump que o DBA subiu) mais as versões que
+         *     valem para ele.
          *      */
         Scope: string;
         /** @enum {string} */
@@ -1255,20 +1231,7 @@ export interface components {
             has_password: boolean;
             /** @description A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro. */
             from_env: boolean;
-            /**
-             * @description A v0: pending (pedida), running (o deployer está tirando), captured (tirada, o worker está registrando), ok ou error (motivo em baseline_error).
-             * @enum {string|null}
-             */
-            baseline_status: "pending" | "running" | "captured" | "ok" | "error" | null;
-            baseline_error: string | null;
-            /** Format: date-time */
-            baseline_requested_at: string | null;
-            /** Format: date-time */
-            baseline_at: string | null;
             created_at: components["schemas"]["Timestamp"];
-            scope: components["schemas"]["Scope"];
-            /** @description Commit da v0 mais recente na main do repositório de changelogs. */
-            baseline_commit: string | null;
         };
         TargetCreate: {
             client: string;
@@ -1279,8 +1242,6 @@ export interface components {
             database: string;
             username: string;
             password: string;
-            /** @default 1 */
-            wave: number;
         };
         TargetUpdate: {
             host?: string;
@@ -1288,7 +1249,6 @@ export interface components {
             database?: string;
             username?: string;
             password?: string;
-            wave?: number;
             is_active?: boolean;
         };
         Baseline: {
@@ -1412,14 +1372,12 @@ export interface components {
             id: components["schemas"]["Id"];
             /** Format: int64 */
             migration_id: number;
-            /** @description O banco (`cliente:ambiente`) em que o check roda. Numa migration de `whitelabel:<ambiente>`, cada banco
-             *     ativo do ambiente tem o próprio check. `null` nos checks antigos e quando o ambiente não tem banco ativo.
+            /** @description O escopo em que o check roda (o da migration): parte da v0 dele e das versões que valem para ele.
              *      */
             scope: string | null;
             /**
              * Format: int64
-             * @description A rodada: os checks da migration criados juntos, um por banco. A requisição só anda quando a rodada
-             *     inteira termina (reprovada se algum banco reprovou; `awaiting_dba` se todos passaram).
+             * @description A rodada de checks criada junto. Hoje tem um check por migration.
              *
              */
             batch: number;
@@ -1619,7 +1577,7 @@ export interface components {
             target_database_id: number;
             /** @description Aplica tudo o que vale para o banco até esta versão, inclusive. */
             to_version: number;
-            /** @description Só DBA: aplica mesmo fora da ordem de promoção (ambiente ou onda anterior ainda sem a versão). Fica
+            /** @description Só DBA: aplica mesmo fora da ordem de promoção (ambiente anterior ainda sem a versão). Fica
              *     gravado nos deploys das versões que estavam travadas.
              *      */
             override_reason?: string | null;
@@ -1636,8 +1594,7 @@ export interface components {
             changeset_id: string;
             /** @description SQL do último check que o gerou. Nulo se nenhum check gerou SQL. */
             generated_sql: string | null;
-            /** @description Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod de uma versão sem ambiente,
-             *     ou onda anterior do whitelabel). Nulo se pode.
+            /** @description Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod). Nulo se pode.
              *      */
             blocked_reason: string | null;
         };
@@ -2616,7 +2573,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description O banco cadastrado, com a v0 pedida (`baseline_status` pending). */
+            /** @description O banco cadastrado. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -2656,32 +2613,6 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    requestTargetBaseline: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                target_id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Pedido (`baseline_status` pending). */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TargetAdmin"];
-                };
-            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -2759,7 +2690,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Os escopos, os compartilhados (`whitelabel:<ambiente>`) primeiro. */
+            /** @description Os escopos, `whitelabel` primeiro. */
             200: {
                 headers: {
                     [name: string]: unknown;

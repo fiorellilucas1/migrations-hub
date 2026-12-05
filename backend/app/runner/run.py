@@ -31,9 +31,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
-from .. import checks
-from ..schema_state import STATE_KEYS
-from ..generation import is_shared, scope_label, scope_parts, state_key, target_labels
+from ..schema_state import KNOWN_SCOPES
+from ..generation import scope_label, target_labels
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
 from . import schema
@@ -127,13 +126,11 @@ def _local_source(path: Path | None, name: str) -> BaselineSource:
 
 
 def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> BaselineSource:
-    """A baseline do banco (escopo `<cliente>:<ambiente>`), nesta ordem:
+    """A v0 do escopo (`whitelabel` ou `<cliente>`), nesta ordem:
 
-    1. a registrada no repositório de changelogs (hub.baselines), tirada do banco no cadastro;
-    2. transição, enquanto nada foi registrado: `<cliente>-<ambiente>.dump|.sql` na pasta HUB_BASELINES_DIR;
+    1. a registrada no repositório de changelogs (hub.baselines): o dump que o DBA subiu;
+    2. transição, enquanto nada foi registrado: `<escopo>.dump|.sql` na pasta HUB_BASELINES_DIR;
     3. a baseline única de HUB_BASELINE_FILE.
-    Um escopo de vários bancos (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`) não tem baseline: o check dele
-    usa a de cada banco.
     """
     if hub is not None:
         row = baselines_mod.current(hub, scope)
@@ -244,8 +241,8 @@ def cleanup_leftovers(cfg: RunnerConfig) -> None:
 # --- changelog montado na hora ---------------------------------------------
 
 def _labels(scope: str) -> str:
-    """Filtro de label de um banco (escopo `<cliente>:<ambiente>`): os escopos que valem para ele."""
-    return target_labels(*scope_parts(scope))
+    """Filtro de label do escopo: `whitelabel` no whitelabel; `whitelabel or <cliente>` num cliente."""
+    return target_labels(scope)
 
 
 def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path,
@@ -277,14 +274,8 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
 # --- execução --------------------------------------------------------------
 
 def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
-    """O check da migration num banco (`job["db_scope"]`), contra a baseline dele. Numa migration de vários bancos
-    (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`), cada banco tem o próprio check (app.checks.enqueue)."""
-    scope = job.get("db_scope") or (None if is_shared(job["scope"]) else job["scope"])
-    if scope is None:
-        out = Outcome(error=f"InfraError: nenhum banco ativo no escopo {job['scope']}; cadastre um banco antes")
-        out.step("preparar", FAILED, 0.0, out.error)
-        return out
-    return _execute_one(cfg, hub, provider, job, scope, f"run_{job['check_run_id']}")
+    """O check da migration no escopo dela: parte da v0 do escopo e das versões que valem para ele."""
+    return _execute_one(cfg, hub, provider, job, job["scope"], f"run_{job['check_run_id']}")
 
 
 def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict, scope: str,
@@ -485,16 +476,14 @@ def read_schema(cfg: RunnerConfig, database: str) -> tuple[dict[str, dict[str, A
 
 
 def stale_scopes(hub: Connection) -> tuple[list[str], int]:
-    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`: primeiro os de um
-    banco, depois os de vários (que são o comum deles). Registrar uma baseline marca o estado com main_version = -1
-    (ver app/baselines.py)."""
+    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`.
+    Registrar uma v0 marca o estado com main_version = -1 (ver app/baselines.py)."""
     current = main_version(hub)
     rows = hub.execute(
-        f"""SELECT s.scope FROM ({STATE_KEYS}) s
+        f"""SELECT s.scope FROM ({KNOWN_SCOPES}) s
             LEFT JOIN scope_schema ss ON ss.scope = s.scope
             WHERE ss.scope IS NULL OR ss.main_version <> %s
-            ORDER BY split_part(s.scope, ':', 1) = 'whitelabel' OR s.scope NOT LIKE '%%:%%', s.scope""",
-        (current,)).fetchall()
+            ORDER BY s.scope""", (current,)).fetchall()
     return [r["scope"] for r in rows], current
 
 
@@ -502,46 +491,22 @@ REFRESH_RETRY_SECONDS = 60.0
 _REFRESH_FAILED: dict[str, float] = {}  # escopo → quando falhou; tenta de novo depois de REFRESH_RETRY_SECONDS
 
 
-V0_IN_PROGRESS = ("pending", "running", "captured")
-
-
-def _v0_in_progress(hub: Connection, db: str) -> bool:
-    """O banco cadastrado ainda está com a v0 na fila ou sendo tirada: ler agora pegaria a baseline errada."""
-    client, env = scope_parts(db)
-    return hub.execute("SELECT 1 FROM target_databases WHERE client = %s AND environment = %s AND is_active "
-                       "AND baseline_status = ANY(%s)", (client, env, list(V0_IN_PROGRESS))).fetchone() is not None
-
-
 def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvider) -> bool:
-    """Com a fila vazia: monta (ou reaproveita) o modelo de um escopo desatualizado e lê o schema dele.
-    Devolve False se não havia nada para refazer agora. Erros ficam no log; a próxima volta tenta de novo.
-
-    Um banco com a v0 em andamento espera (não lê com a baseline de antes). E se a baseline do banco mudar enquanto
-    ele é lido (a v0 registrou no meio), a leitura é descartada e o banco fica para a próxima volta."""
+    """Com a fila vazia: monta (ou reaproveita) o modelo de um escopo desatualizado (v0 + versões que valem para ele)
+    e lê o schema dele. Devolve False se não havia nada para refazer agora. Erros ficam no log; a próxima volta tenta
+    de novo. Se a v0 do escopo mudar durante a leitura, a leitura é descartada e o escopo fica para a próxima volta."""
     scopes, _ = stale_scopes(hub)
     now = time.monotonic()
-    for scope in scopes:
-        if now - _REFRESH_FAILED.get(scope, -REFRESH_RETRY_SECONDS) < REFRESH_RETRY_SECONDS:
-            continue
-        if "@" not in scope and is_shared(scope):
-            if _refresh_shared(hub, scope):
-                return True
-            _REFRESH_FAILED[scope] = time.monotonic()   # espera os bancos dele; segue para os outros
-            continue
-        db = scope.replace("@", ":")                     # whitelabel@dev é o banco whitelabel:dev
-        if _v0_in_progress(hub, db):
-            continue
-        return _refresh_db(cfg, hub, provider, scope, db)
-    return False
-
-
-def _refresh_db(cfg: RunnerConfig, hub: Connection, provider: GitProvider, scope: str, db: str) -> bool:
+    scope = next((s for s in scopes if now - _REFRESH_FAILED.get(s, -REFRESH_RETRY_SECONDS) >= REFRESH_RETRY_SECONDS),
+                 None)
+    if scope is None:
+        return False
     try:
-        src = choose_baseline(cfg, hub, db)
-        template, version = main_template(cfg, hub, provider, db, src)
+        src = choose_baseline(cfg, hub, scope)
+        template, version = main_template(cfg, hub, provider, scope, src)
         columns, objects = read_schema(cfg, template)
-        if _v0_in_progress(hub, db) or choose_baseline(cfg, hub, db).digest != src.digest:
-            log.info("a baseline de %s mudou durante a leitura; lê de novo na próxima volta", scope)
+        if choose_baseline(cfg, hub, scope).digest != src.digest:
+            log.info("a v0 de %s mudou durante a leitura; lê de novo na próxima volta", scope)
             return True
         hub.execute(
             """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
@@ -558,40 +523,6 @@ def _refresh_db(cfg: RunnerConfig, hub: Connection, provider: GitProvider, scope
     return True
 
 
-def shared_schema(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, list]]:
-    """O que todos os bancos têm em comum (colunas, índices, FKs e sequences com o mesmo nome): o schema de um escopo
-    de vários bancos (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`). A migration roda em todos, então o modo
-    guiado mostra só isso."""
-    first, rest = rows[0], rows[1:]
-    columns = {k: v for k, v in first["columns"].items() if all(k in r["columns"] for r in rest)}
-
-    def common(kind: str) -> list:
-        key = (lambda o: o) if kind == "sequences" else (lambda o: (o["schema"], o["table"], o["name"]))
-        others = [{key(o) for o in r["objects"].get(kind, [])} for r in rest]
-        return [o for o in first["objects"].get(kind, []) if all(key(o) in other for other in others)]
-    return columns, {k: common(k) for k in ("indexes", "foreign_keys", "sequences")}
-
-
-def _refresh_shared(hub: Connection, scope: str) -> bool:
-    """Schema de um escopo de vários bancos = o comum a eles; espera todos estarem lidos na versão atual."""
-    current = main_version(hub)
-    members = [state_key(*scope_parts(db)) for db in checks.db_scopes(hub, scope)]
-    rows = [hub.execute("SELECT scope, main_version, columns, objects FROM scope_schema WHERE scope = %s",
-                        (k,)).fetchone() or {"scope": k, "main_version": None} for k in members]
-    if not rows or any(r["main_version"] != current for r in rows):
-        return False                      # algum banco ainda não foi lido: o escopo espera
-    columns, objects = shared_schema(rows)
-    names = [r["scope"].replace("@", ":") for r in rows]
-    hub.execute(
-        """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
-           VALUES (%s, %s, %s, %s, %s, now())
-           ON CONFLICT (scope) DO UPDATE SET main_version = EXCLUDED.main_version,
-             baseline = EXCLUDED.baseline, columns = EXCLUDED.columns, objects = EXCLUDED.objects, taken_at = now()""",
-        (scope, current, f"comum a {len(rows)} banco(s): {', '.join(names)}", Jsonb(columns), Jsonb(objects)))
-    log.info("estado do escopo %s: o comum a %s banco(s), %s colunas", scope, len(rows), len(columns))
-    return True
-
-
 def _last_error(output: str) -> str:
     lines = [l for l in output.splitlines() if "ERROR" in l or "Error" in l or "ERRO" in l]
     return (lines[-1] if lines else output[-500:]).strip()[:1000]
@@ -600,7 +531,7 @@ def _last_error(output: str) -> str:
 # --- fila e registro -------------------------------------------------------
 
 PICK = """
-    SELECT cr.id AS check_run_id, cr.scope AS db_scope, cr.batch, m.id AS migration_id, m.request_id, m.commit_sha,
+    SELECT cr.id AS check_run_id, cr.batch, m.id AS migration_id, m.request_id, m.commit_sha,
            m.file_path, m.changeset_id, m.scope
     FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
     WHERE cr.status = 'queued' {only}

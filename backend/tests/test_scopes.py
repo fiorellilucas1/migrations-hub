@@ -35,32 +35,33 @@ def test_arvore_do_schema_ordena_e_agrupa():
 
 def test_schema_do_escopo(client):
     sql(client, """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects)
-                   VALUES ('arvore:dev', 4, 'arvore-dev.dump', %s, %s)
+                   VALUES ('arvore', 4, 'arvore.dump', %s, %s)
                    ON CONFLICT (scope) DO UPDATE SET columns = EXCLUDED.columns, objects = EXCLUDED.objects""",
         (Jsonb(COLUMNS), Jsonb(OBJECTS)))
     cli = login(client)
-    r = cli.get(f"{API}/scopes/arvore:dev/schema")
+    r = cli.get(f"{API}/scopes/arvore/schema")
     assert r.status_code == 200
     out = r.json()
-    assert (out["scope"], out["main_version"], out["baseline"]) == ("arvore:dev", 4, "arvore-dev.dump")
+    assert (out["scope"], out["main_version"], out["baseline"]) == ("arvore", 4, "arvore.dump")
     assert [s["name"] for s in out["schemas"]] == ["event", "iam", "log"]
 
-    missing = cli.get(f"{API}/scopes/naolido:dev/schema")
+    missing = cli.get(f"{API}/scopes/naolido/schema")
     assert missing.status_code == 404 and "ainda não foi lido" in missing.json()["detail"]
     assert cli.get(f"{API}/scopes/Nada/schema").status_code == 400
 
 
 def test_lista_de_escopos(client):
+    """whitelabel primeiro e depois os clientes com banco ativo (um por cliente, sem ambiente)."""
     sql(client, "INSERT INTO target_databases (client, environment, connection_ref) VALUES ('listado', 'dev', 'X'), "
                 "('listado', 'prod', 'X') ON CONFLICT DO NOTHING")
-    sql(client, "INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES ('listado:dev', 1, 'b', '{}') "
+    sql(client, "INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES ('listado', 1, 'b', '{}') "
                 "ON CONFLICT DO NOTHING")
     try:
         items = login(client).get(f"{API}/scopes").json()["items"]
         scopes = [i["scope"] for i in items]
-        assert scopes[:3] == ["whitelabel", "whitelabel:dev", "whitelabel:prod"]
-        assert {"scope": "listado:dev", "schema_ready": True} in items
-        assert scopes.index("listado") < scopes.index("clientea:dev")      # o cliente antes dos bancos
-    finally:   # o banco listado:dev não pode sobrar: o check de whitelabel:dev rodaria nele também
-        sql(client, "DELETE FROM scope_schema WHERE scope IN ('listado:dev', 'listado:prod', 'listado')")
+        assert scopes[0] == "whitelabel" and scopes.count("listado") == 1 and "clientea" in scopes
+        assert not any(":" in x for x in scopes)
+        assert {"scope": "listado", "schema_ready": True} in items
+    finally:
+        sql(client, "DELETE FROM scope_schema WHERE scope = 'listado'")
         sql(client, "DELETE FROM target_databases WHERE client = 'listado'")

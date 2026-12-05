@@ -74,3 +74,6 @@ databaseChangeLog:
   - include:
       file: changes/0024_deployment_override.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0025_scope_whitelabel_or_client.sql
+      relativeToChangelogFile: true

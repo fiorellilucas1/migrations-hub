@@ -63,6 +63,6 @@ def git_tree(user=Depends(current_user), conn: Connection = Depends(get_conn, sc
         b["commits"] = commits.get(b["request_id"], [])
         b["applied_on"] = sorted(applied.get(mid, [])) if mid else []
         branches.append(b)
-    targets = conn.execute(TARGET_SELECT + " WHERE t.is_active ORDER BY t.client, t.wave, t.id").fetchall()
+    targets = conn.execute(TARGET_SELECT + " WHERE t.is_active ORDER BY t.client, array_position(ARRAY['dev', 'stg', 'prod'], t.environment), t.id").fetchall()
     main = conn.execute("SELECT max(version_number) AS v FROM migrations").fetchone()["v"]
     return {"main_version": main, "branches": branches, "targets": targets}

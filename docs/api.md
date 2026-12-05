@@ -102,7 +102,7 @@ Cria uma requisição e gera o arquivo do changelog na hora.
 {
   "title": "Adicionar email em member",
   "mode": "guided",
-  "scope": "whitelabel:dev",
+  "scope": "whitelabel",
   "input": {
     "operations": [
       { "type": "add_column", "table": "iam.member",
@@ -142,7 +142,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 {
   "title": "Índice em member.name",
   "mode": "sql",
-  "scope": "teste:dev",
+  "scope": "teste",
   "input": {
     "sql": "CREATE INDEX CONCURRENTLY ix_member_name ON iam.member (name);",
     "rollback_sql": "DROP INDEX CONCURRENTLY iam.ix_member_name;"
@@ -151,7 +151,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 ```
 
 - **Arquivo do modo SQL:** um YAML com dois changes `sql`, um para o SQL e outro no `rollback`. Cada lado que tem um bloco `$$` ou `$tag$` (corpo de função, procedure, `DO`) ganha `splitStatements: false`, para o Liquibase não cortar o texto nos `;` de dentro do bloco. Com `CONCURRENTLY`, o changeset ganha `runInTransaction: false`. (O formato "SQL formatado" do Liquibase, usado antes, corta as linhas `--rollback` sempre em `;`, e um rollback com função quebrava.)
-- **`scope`:** `whitelabel` (todos os bancos), `whitelabel:<ambiente>` (todos os bancos do ambiente), `<cliente>` (o cliente em todos os ambientes) ou `<cliente>:<ambiente>` (um banco, ex.: `teste:dev`).
+- **`scope`:** `whitelabel` (vale para todos os clientes) ou o nome do cliente (ex.: `teste`). O ambiente não é escopo: a versão vai de dev para prod pelo deploy.
 - **201:** devolve o detalhe da requisição, como em `GET /requests/{id}`.
   - Se a geração passou: `status = "awaiting_publish"`, com o arquivo em `generated_file`.
   - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
@@ -182,7 +182,7 @@ Detalhe da requisição, com o pipeline inteiro:
 
 ```json
 {
-  "id": 1, "title": "Adicionar email em member", "mode": "guided", "scope": "whitelabel:dev",
+  "id": 1, "title": "Adicionar email em member", "mode": "guided", "scope": "whitelabel",
   "status": "awaiting_dba", "generation_error": null,
   "branch": "migration/1-adicionar-email-em-member", "publish_error": null, "reverts_version": null,
   "requester": { "id": 1, "github_login": "dev-ana", "name": "Ana (dev)" },
@@ -292,7 +292,7 @@ As versões, da maior para a menor: `version_number`, `request_id`, `title`, `sc
 
 ## `GET /target-databases`
 
-Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo cobre ele: `whitelabel`, `whitelabel:<ambiente>`, `<cliente>` ou `<cliente>:<ambiente>`. Filtros `client` e `environment`. A conexão não sai por aqui (ver Bancos de destino, abaixo).
+Os bancos de destino ativos, com `current_version` (a maior versão aplicada, ou `null`) e `pending_count` (versões mergeadas que valem para o banco e ainda não foram aplicadas). Uma versão vale para o banco se o escopo é `whitelabel` ou o cliente do banco. Filtros `client` e `environment`. A conexão não sai por aqui (ver Bancos de destino, abaixo).
 
 ## `GET /version-matrix`
 
@@ -320,11 +320,11 @@ As branches são desenhadas uma depois da outra, sem cruzar: uma branch que saiu
 
 ## `GET /scopes`
 
-Os escopos, nesta ordem: `whitelabel`, `whitelabel:<ambiente>` de cada ambiente com banco, cada cliente com mais de um banco, cada banco ativo (`<cliente>:<ambiente>`, menos os do whitelabel), os usados em requisições e os com v0 registrada. Cada item tem `scope` e `schema_ready` (o runner já leu o schema do escopo).
+Os escopos: `whitelabel` primeiro e depois os clientes (com banco ativo, usados em requisições ou com v0). Cada item tem `scope` e `schema_ready` (o runner já leu o schema do escopo: v0 + versões).
 
 ## `GET /scopes/{escopo}/schema`
 
-O schema do escopo na versão atual da `main` (baseline + `main`), lido pelo runner em `hub.scope_schema`. O modo guiado do front navega por aqui.
+O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem para ele), lido pelo runner em `hub.scope_schema`. O modo guiado do front navega por aqui.
 
 - `scope`, `main_version`, `baseline`, `taken_at`;
 - `schemas`: em ordem alfabética, cada um com `tables` e `sequences`. Cada tabela tem `columns` (na ordem da tabela, com `type`, `nullable`, `default`, `primary_key`, `identity`), `indexes` (`name`, `columns`, `unique`, `primary`) e `foreign_keys` (`name`, `columns`, `references_table`, `references_columns`).
@@ -333,15 +333,14 @@ O schema do escopo na versão atual da `main` (baseline + `main`), lido pelo run
 
 ## Bancos de destino (Gestão, só gestor)
 
-- `GET /admin/target-databases`: os bancos, com `scope` (`<cliente>:<ambiente>`), a conexão (`host`, `port`, `database`, `username`, `has_password`; a senha nunca sai) e a v0 (`baseline_status` `pending|running|ok|error`, `baseline_error`, `baseline_at`, `baseline_commit`). `from_env` = conexão das variáveis de ambiente (testes).
-- `POST /admin/target-databases` `{client, environment, host, port?, database, username, password, wave?}`: cadastra e pede a v0. 201. O cliente `whitelabel` é reservado (400). 409 se o banco já existe ou se o servidor não tem `HUB_SECRETS_KEY`.
-- `PATCH /admin/target-databases/{id}` `{host?, port?, database?, username?, password?, wave?, is_active?}`: a senha só muda se vier. Não tira a v0 de novo.
-- `POST /admin/target-databases/{id}/baseline`: tira a v0 de novo (202). 409 se já está tirando ou se o banco está desativado.
+- `GET /admin/target-databases`: os bancos (destino de deploy), com a conexão (`host`, `port`, `database`, `username`, `has_password`; a senha nunca sai). `from_env` = conexão das variáveis de ambiente (testes).
+- `POST /admin/target-databases` `{client, environment, host, port?, database, username, password}`: cadastra. 201. 409 se o banco já existe ou se o servidor não tem `HUB_SECRETS_KEY`.
+- `PATCH /admin/target-databases/{id}` `{host?, port?, database?, username?, password?, is_active?}`: a senha só muda se vier.
 
 ## Baselines (versão 0)
 
-- `GET /baselines`: os registros de baseline, do mais novo para o mais antigo (`scope`, `file_path`, `commit_sha`, `sha256`, `size_bytes`, `created_at`, `created_by`). Vale para cada banco (escopo) a mais recente dele.
-- `POST /baselines/{escopo}` `{sql}`: só DBA. Grava o SQL em `baselines/<cliente>-<ambiente>.sql` na `main` do repositório de changelogs (commit `baseline: <escopo>`) e registra. Conteúdo igual ao atual não cria commit novo. Formato custom do `pg_dump` ou SQL vazio: 400. Falha no Git: 502, nada gravado. O schema do banco e o dos escopos que o contêm ficam desatualizados e o runner refaz. A v0 é de um banco: escopo sem ambiente dá 400.
+- `GET /baselines`: as v0 registradas, da mais nova para a mais antiga (`scope`, `file_path`, `commit_sha`, `sha256`, `size_bytes`, `created_at`, `created_by`). Vale para cada escopo a mais recente dele.
+- `POST /baselines/{escopo}` `{sql}`: só DBA. Grava a v0 do escopo (`whitelabel` ou o cliente) em `baselines/<escopo>.sql` na `main` do repositório de changelogs (commit `baseline: <escopo>`) e registra. Conteúdo igual ao atual não cria commit novo. Formato custom do `pg_dump`, SQL vazio ou escopo inválido: 400. Falha no Git: 502, nada gravado. O schema do escopo fica desatualizado e o runner relê.
 
 ## `GET /target-databases/{id}/applied-migrations`
 

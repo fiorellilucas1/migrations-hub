@@ -5,8 +5,8 @@ import type { ScopeItem, TargetDatabase } from "../../types";
 const bancos = (n: number) => (n === 1 ? "1 banco" : `${n} bancos`);
 
 /**
- * Seletor de escopo da requisição: um botão com o escopo e para quem ele vale; ao abrir, a lista com busca, em grupos
- * (Todos, Por ambiente, Por cliente, Um banco), cada um com quantos bancos cobre e se o schema já foi lido.
+ * Seletor de escopo da requisição: um botão com o escopo e para quem ele vale; ao abrir, a lista com busca (o
+ * whitelabel e os clientes), cada um com quantos bancos cobre e se o schema já foi lido.
  * Setas, Enter e Esc funcionam na lista.
  */
 export function ScopePicker({ value, scopes, targets, onChange }: {
@@ -21,7 +21,7 @@ export function ScopePicker({ value, scopes, targets, onChange }: {
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
 
-  const count = (scope: string) => (targets ? targets.filter((t) => covers(scope, t.client, t.environment)).length : null);
+  const count = (scope: string) => (targets ? targets.filter((t) => covers(scope, t.client)).length : null);
   const groups = useMemo(() => {
     const term = q.trim().toLowerCase();
     const hit = (s: ScopeItem) => !term || s.scope.includes(term) || describeScope(s.scope).includes(term);
@@ -73,9 +73,8 @@ export function ScopePicker({ value, scopes, targets, onChange }: {
                       className={`scope-picker-option ${i === cursor ? "active" : ""} ${s.scope === value ? "on" : ""}`}
                       onMouseEnter={() => setCursor(i)} onClick={() => pick(s.scope)}>
                       <code>{s.scope}</code>
-                      <span className="muted small">{g.kind === "db" ? (s.schema_ready ? "" : "lendo o schema…")
-                        : `${describeScope(s.scope)}${s.schema_ready ? "" : " · lendo o schema…"}`}</span>
-                      {c !== null && g.kind !== "db" && <span className="scope-picker-count">{bancos(c)}</span>}
+                      <span className="muted small">{describeScope(s.scope)}{s.schema_ready ? "" : " · lendo o schema…"}</span>
+                      {c !== null && <span className="scope-picker-count">{bancos(c)}</span>}
                     </div>
                   );
                 })}

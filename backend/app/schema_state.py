@@ -8,22 +8,13 @@ from psycopg import Connection
 from .generation import fact_keys
 
 
-# Os escopos que o hub conhece: um por banco ativo (`<cliente>:<ambiente>`, menos os do whitelabel, que não têm escopo
-# só deles), cada cliente com mais de um banco (`<cliente>`), `whitelabel:<ambiente>` de cada ambiente com banco e
-# `whitelabel`, os usados em requisições e os com baseline. GET /scopes lista estes.
+# Os escopos que o hub conhece: `whitelabel`, cada cliente com banco ativo, os usados em requisições e os com v0
+# registrada. GET /scopes lista estes, e o runner lê o schema (v0 + versões) de cada um.
 KNOWN_SCOPES = """
-    SELECT client || ':' || environment AS scope FROM target_databases WHERE is_active AND client <> 'whitelabel'
-    UNION SELECT client FROM target_databases WHERE is_active AND client <> 'whitelabel' GROUP BY client HAVING count(*) > 1
-    UNION SELECT 'whitelabel:' || environment FROM target_databases WHERE is_active
-    UNION SELECT 'whitelabel' FROM target_databases WHERE is_active
+    SELECT 'whitelabel' AS scope
+    UNION SELECT DISTINCT client FROM target_databases WHERE is_active
     UNION SELECT DISTINCT scope FROM requests
-    UNION SELECT DISTINCT scope FROM baselines WHERE scope NOT LIKE 'whitelabel:%%'
-"""
-
-# O que o runner lê: os escopos acima e o schema de cada banco do whitelabel (`whitelabel@<ambiente>`, ver
-# generation.state_key), que entra no comum dos escopos de vários bancos.
-STATE_KEYS = KNOWN_SCOPES + """
-    UNION SELECT 'whitelabel@' || environment FROM target_databases WHERE is_active AND client = 'whitelabel'
+    UNION SELECT DISTINCT scope FROM baselines
 """
 
 

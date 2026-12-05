@@ -5,6 +5,7 @@ type S = components["schemas"];
 export type User = S["User"];
 export type UserAdmin = S["UserAdmin"];
 export type TargetAdmin = S["TargetAdmin"];
+export type Baseline = S["Baseline"];
 export type TargetCreate = S["TargetCreate"];
 export type TargetUpdate = S["TargetUpdate"];
 export type UserChange = S["UserChange"];

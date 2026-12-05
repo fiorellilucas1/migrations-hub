@@ -5,13 +5,13 @@ import { renderAt } from "./render";
 import type { MatrixState, VersionMatrix } from "../types";
 
 const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }];
-const v = (n: number, scope = "whitelabel:dev") => ({ version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope });
+const v = (n: number, scope = "whitelabel") => ({ version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope });
 const cells = (states: Record<number, MatrixState>, reasons: Record<number, string> = {}) =>
   Object.entries(states).sort(([a], [b]) => Number(b) - Number(a))
     .map(([n, state]) => ({ version_number: Number(n), state, reason: reasons[Number(n)] ?? null }));
 
 const MATRIX: VersionMatrix = {
-  versions: [v(4), v(3, "outro:dev"), v(2), v(1)],
+  versions: [v(4), v(3, "outro"), v(2), v(1)],
   targets: [
     { ...TARGETS[0], current_version: 2, pending_count: 1, cells: cells({ 4: "failed", 3: "not_applicable", 2: "applied", 1: "applied" }) },
     { ...TARGETS[1], current_version: 1, pending_count: 2,

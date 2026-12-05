@@ -38,7 +38,7 @@ lb() {
     -e LIQUIBASE_SEARCH_PATH=/liquibase/proof -e LIQUIBASE_COMMAND_CHANGELOG_FILE=master.yaml \
     hub-migrate "$@" --url=jdbc:postgresql://hub-db:5432/lb_proof
 }
-labels="--label-filter=whitelabel or whitelabel-dev or clientea or clientea-dev"
+labels="--label-filter=whitelabel or clientea"
 
 echo "== update-sql";  lb update-sql "$labels" > "$work/updsql.log" 2>&1 || { cat "$work/updsql.log"; fail "update-sql"; }
 echo "== update";      lb update "$labels"     > "$work/upd.log" 2>&1    || { cat "$work/upd.log"; fail "update"; }
@@ -46,7 +46,7 @@ ran=$(grep -c 'Running Changeset' "$work/upd.log" || true)
 [ "$ran" = "$n" ] || fail "update aplicou $ran de $n changesets"
 
 echo "== filtro de outro banco pula o changeset do clientea:dev"
-lb status "--label-filter=whitelabel or whitelabel-dev or outro or outro-dev" > "$work/status.log" 2>&1 || fail "status"
+lb status "--label-filter=outro" > "$work/status.log" 2>&1 || fail "status"
 grep -q 'is up to date' "$work/status.log" || { cat "$work/status.log"; fail "o filtro não pulou o clientea"; }
 
 echo "== rollback-count $n"

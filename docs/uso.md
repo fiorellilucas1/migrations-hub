@@ -61,7 +61,7 @@ Os DBAs do seed têm todas as permissões de escrita (criar, merge e deploy em d
 
 Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Alves).
 
-**Bancos e escopos:** o compose não traz banco de destino. Quem desenvolve cadastra os seus na tela **Gestão → Bancos** (ver [6.1](#61-bancos-de-destino)). Cada banco é um escopo, `<cliente>:<ambiente>` (por exemplo `teste:dev`), com a baseline (v0) dele. `<cliente>` vale para os bancos do cliente em todos os ambientes, `whitelabel:<ambiente>` para todos os bancos do ambiente e `whitelabel` para todos. O whitelabel também é um cliente, com bancos próprios. Os exemplos abaixo usam um banco `teste:dev` cadastrado assim.
+**Bancos e escopos:** o compose não traz banco de destino. Quem desenvolve cadastra os seus na tela **Gestão → Bancos** (ver [6.1](#61-bancos-de-destino)). O escopo de uma requisição é `whitelabel` (vale para todos os clientes) ou um cliente (por exemplo `teste`); o ambiente não é escopo, só entra no deploy. O schema do editor e o check partem da v0 do escopo (ver [6](#6-baseline-v0-de-cada-escopo)). Os exemplos abaixo usam um cliente `teste` com um banco em dev cadastrado.
 
 **Baseline dos checks:** cada banco tem a v0 dele, tirada no cadastro. Escopo sem v0 usa a baseline fictícia [`db/seed/baseline_dev.sql`](../db/seed/baseline_dev.sql), que tem o schema `iam` com as tabelas `member` e `member_login`. Os exemplos abaixo usam essas tabelas; com a v0 de um banco de verdade, troque pelas tabelas dele.
 
@@ -76,7 +76,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
    - **tabela aberta:** as ações da tabela (+ Coluna, + Índice, + Único, + Chave estrangeira, + Chave primária, Renomear tabela), as colunas com tipo, nulo e default, e os índices e FKs. Clicar numa coluna abre, na própria linha, a mesma grade do "+ Coluna", com o nome, a obrigatoriedade e o default atuais. O que você muda vira as operações guiadas (tornar obrigatória ou opcional, definir default e, por último, renomear), e a tela diz quais vai gerar antes de aplicar. O tipo só muda no modo SQL, e tirar um default também (não há operação guiada para isso). Nos índices e na FK, as colunas são caixas de seleção, e a tabela referenciada é um select com as tabelas do escopo;
    - o que não faz sentido fica travado, com o motivo: "Obrigatória" numa chave primária ou identity, "+ Chave primária · já tem";
    - o que a requisição cria ou muda aparece no schema, marcado como **nova** ou **alterada**: a coluna criada na operação 1 já pode entrar no índice da operação 2;
-   - **direita:** título, escopo (select em grupos: Todos, Por ambiente, Por cliente e Um banco; embaixo, "Vale para …" diz quais bancos), a lista **Nesta requisição** (cada operação numa linha com a frase do que faz; clicar abre os campos, ↑ ↓ mudam a ordem e ✕ remove) e **Criar requisição**. Enquanto você preenche, o front pede a geração ao `POST /requests/preview` e mostra os erros acima do botão; o arquivo gerado fica no detalhe da requisição (aba **Arquivo gerado**).
+   - **direita:** título, escopo (o whitelabel e os clientes, com busca e quantos bancos cada um cobre), a lista **Nesta requisição** (cada operação numa linha com a frase do que faz; clicar abre os campos, ↑ ↓ mudam a ordem e ✕ remove) e **Criar requisição**. Enquanto você preenche, o front pede a geração ao `POST /requests/preview` e mostra os erros acima do botão; o arquivo gerado fica no detalhe da requisição (aba **Arquivo gerado**).
 
    Se o schema do escopo ainda não foi lido (escopo novo, ou o runner ainda lendo depois de um merge), a tela avisa e volta para a paleta de operações por categoria, com os campos de tabela e coluna digitados.
 
@@ -84,7 +84,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 
    As 13 operações do modo guiado têm rollback automático: criar e renomear tabela; adicionar e renomear coluna, tornar obrigatória ou opcional, definir default; índice (único ou não), chave estrangeira (sempre `NOT VALID`), unique e chave primária; criar e renomear sequência. Índice, FK, unique e PK precisam de nome (o rollback usa); em branco, vai o nome sugerido, que aparece no campo. Definir default sobre uma coluna que já tem default gera o rollback com o default anterior, lido do estado do escopo; chave primária sobre colunas que aceitavam nulo gera o rollback que, depois de tirar a PK, volta essas colunas a aceitar nulo (o Postgres as torna NOT NULL ao criar a PK); tornar obrigatória uma coluna que já é NOT NULL (ou opcional uma que já aceita nulo) é recusado. O resto (drops, mudar tipo, views) é pelo modo SQL.
 4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks:
-   - **esquerda, a linha do tempo:** a história da requisição, da mais recente para a mais antiga: criada, cada commit, cada check, cada decisão (do DBA ou automática) e o merge com a versão. Cada check é um cartão com o banco, uma barrinha por passo (verde passou, âmbar lint com aviso, vermelho falhou, cinza pulado) e um resumo (quem disparou, a hora, os achados do lint). Numa requisição de vários bancos (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`), os checks de uma rodada (um por banco) ficam num cartão só; "ver por banco" abre, dentro dele, uma linha por banco (status, banco, barrinha e hora). Clicar num check o escolhe; o padrão é o da rodada mais recente que reprovou (ou o que está rodando). **Rodar checks** fica no topo (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API) e some depois do merge;
+   - **esquerda, a linha do tempo:** a história da requisição, da mais recente para a mais antiga: criada, cada commit, cada check, cada decisão (do DBA ou automática) e o merge com a versão. Cada check é um cartão com o banco, uma barrinha por passo (verde passou, âmbar lint com aviso, vermelho falhou, cinza pulado) e um resumo (quem disparou, a hora, os achados do lint). Clicar num check o escolhe; o padrão é o da rodada mais recente que reprovou (ou o que está rodando). **Rodar checks** fica no topo (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API) e some depois do merge;
    - **centro:** os avisos (check desatualizado, erros, a versão do merge); as abas **SQL do dry-run**, **Diff do schema** e **Arquivo gerado**; e **Passos e log** do check escolhido: um passo por linha (status, comando, tempo), que abre a saída do Liquibase daquele passo e o detalhe (o lint mostra o comando do Squawk e os achados). Os passos que falharam e o lint com achado já abrem. A baseline e o tempo total ficam no cabeçalho. Em telas largas, as abas e os passos ficam lado a lado; nas outras, os passos vão para baixo;
    - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando, e **Segure para fazer merge** quando está aprovada.
 5. **Confirmar segurando.** Aprovar, fazer merge, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
@@ -288,7 +288,7 @@ Primeiro, crie a requisição como o Igor (dev):
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Adicionar email em member", "mode": "guided", "scope": "whitelabel:dev",
+  "title": "Adicionar email em member", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "email", "data_type": "varchar(255)"}}]}}' | campo id)
 espera $ID awaiting_dba
@@ -326,7 +326,7 @@ Um `NOT NULL` sem default numa tabela que já existe é reprovado pelo lint (reg
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Coluna obrigatória", "mode": "guided", "scope": "whitelabel:dev",
+  "title": "Coluna obrigatória", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "documento", "data_type": "text", "nullable": false}}]}}' | campo id)
 ```
@@ -359,7 +359,7 @@ Um `default` com SQL extra não chega a ser gerado. A requisição já nasce em 
 
 ```bash
 curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Default perigoso", "mode": "guided", "scope": "whitelabel:dev",
+  "title": "Default perigoso", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "x", "data_type": "text", "default": "now()); DROP TABLE iam.member; --"}}]}}' \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"]); print(d["generation_error"])'
@@ -371,7 +371,7 @@ Para corrigir, mande um `PATCH` com um `input` válido, como no cenário 4.2.
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Remover logged_at", "mode": "sql", "scope": "whitelabel:dev",
+  "title": "Remover logged_at", "mode": "sql", "scope": "whitelabel",
   "input": {"sql": "ALTER TABLE iam.member_login DROP COLUMN logged_at;",
             "rollback_sql": "ALTER TABLE iam.member_login ADD COLUMN logged_at timestamptz NOT NULL;"}}' | campo id)
 ```
@@ -404,7 +404,7 @@ O check reprova no passo **Desfazer**: depois do rollback, o schema não volta i
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Tabela sem rollback de verdade", "mode": "sql", "scope": "whitelabel:dev",
+  "title": "Tabela sem rollback de verdade", "mode": "sql", "scope": "whitelabel",
   "input": {"sql": "CREATE TABLE iam.extra (id int);", "rollback_sql": "SELECT 1;"}}' | campo id)
 ```
 
@@ -435,7 +435,7 @@ Crie uma requisição como o Matheus Alves (DBA). Espere chegar a `awaiting_dba`
 
 ```bash
 ID=$(curl -s -b dba.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Pedido do DBA", "mode": "guided", "scope": "whitelabel:dev",
+  "title": "Pedido do DBA", "mode": "guided", "scope": "whitelabel",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "apelido", "data_type": "text"}}]}}' | campo id)
 espera $ID awaiting_dba
@@ -457,13 +457,13 @@ curl -s -b dba2.txt -H 'content-type: application/json' "$API/migrations/$MIG/de
   -d '{"decision": "approved", "reason": "Revisado por outro DBA"}' | campo decision
 ```
 
-### 4.8 Escopos: um banco ou todos os do ambiente
+### 4.8 Escopos: whitelabel ou um cliente
 
-Cada requisição vale para um escopo. Com `"scope": "teste:dev"`, ela vale só para o banco `teste/dev`: o arquivo vai para `changelogs/teste-dev/`, e o check roda na v0 dele com o filtro `teste-dev or teste or whitelabel-dev or whitelabel`. Com `"scope": "teste"`, vale para o teste em todos os ambientes; com `"scope": "whitelabel:dev"`, para todos os bancos de dev; com `"scope": "whitelabel"`, para todos. Num escopo de vários bancos, cada banco ganha o próprio check (na v0 dele), todos na mesma rodada. A requisição só anda quando a rodada inteira termina: reprovada se algum banco reprovou, para o DBA se todos passaram. Na linha do tempo a rodada é um cartão só ("Checks #21–23 · 3 bancos", quantos passaram e em que banco está rodando); "ver por banco" mostra uma linha por banco, e clicar numa delas mostra os passos e o log daquele banco. Uma versão sem ambiente (`teste`, `whitelabel`) vai do dev para o prod pelo deploy, sem requisição nova; uma com ambiente vale só nele.
+Cada requisição vale para um escopo. Com `"scope": "teste"`, ela vale para os bancos do cliente teste (dev, stg e prod): o arquivo vai para `changelogs/teste/`, o check roda na v0 do teste com as versões do whitelabel e do teste (filtro `whitelabel or teste`), e o deploy leva a versão de dev para prod. Com `"scope": "whitelabel"`, ela vale para todos os clientes: o check roda na v0 do whitelabel. Uma quebra num cliente que diverge do whitelabel aparece no deploy.
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
-  "title": "Coluna do banco teste", "mode": "guided", "scope": "teste:dev",
+  "title": "Coluna do banco teste", "mode": "guided", "scope": "teste",
   "input": {"operations": [{"type": "add_column", "table": "iam.member",
     "column": {"name": "codigo_teste", "data_type": "text"}}]}}' | campo id)
 espera $ID awaiting_dba
@@ -502,9 +502,9 @@ N=$(curl -s -b dba.txt "$API/versions" | campo items.0.version_number)   # a ver
 curl -s -b dba.txt "$API/target-databases/$DEV/pending?to_version=$N" | json   # prévia, com o SQL de cada versão
 ```
 
-A ordem de promoção vale para versões sem ambiente (`<cliente>`, `whitelabel`): a do cliente só vai para o stg depois do banco dele no dev, e para o prod depois do stg (ou do dev, se o cliente não tiver stg); a do whitelabel só vai para um ambiente depois de todos os bancos do ambiente anterior. Numa versão do whitelabel, o banco da onda 2 espera todos os da onda 1 do mesmo ambiente (a onda se ajusta em **Gestão → Bancos**). Versões com ambiente fixo (`teste:prod`) não têm ordem. Na tela do banco, a versão travada mostra o motivo ("⏸ espera dev: falta em teste/dev"), e a **Matriz** marca a célula como "espera a ordem". Um DBA pode furar a ordem com um motivo (hotfix): o motivo fica no deploy e aparece no histórico como "fora da ordem". O rollback de emergência não tem trava.
+A versão vai de um ambiente para o outro na ordem dev → stg → prod: a de um cliente só vai para o stg depois do banco dele no dev, e para o prod depois do stg (ou do dev, se o cliente não tiver stg); a do whitelabel só vai para um ambiente depois de todos os bancos do ambiente anterior. Na tela do banco, a versão travada mostra o motivo ("⏸ espera dev: falta em teste/dev"), e a **Matriz** marca a célula como "espera a ordem". Um DBA pode furar a ordem com um motivo (hotfix): o motivo fica no deploy e aparece no histórico como "fora da ordem". O rollback de emergência não tem trava.
 
-Com uma versão `teste` (sem ambiente), antes do deploy em dev o de prod dá 409:
+Antes do deploy em dev, o de prod dá 409:
 
 ```bash
 curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
@@ -565,32 +565,34 @@ A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o
 | Repositório de changelogs | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
 | Arquivo de um commit | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
 
-## 6. Baseline (v0) de cada banco
+## 6. Baseline (v0) de cada escopo
 
-Cada banco tem a baseline dele: a **v0**, o schema do banco quando foi cadastrado. O hub tira sozinho no cadastro (ver 6.1) e grava em `baselines/<cliente>-<ambiente>.sql` na `main` do repositório de changelogs, com o registro em `GET /baselines`. A v0 nunca é aplicada no banco: é só o ponto de partida dos checks e do schema do modo guiado.
+Cada escopo (`whitelabel` e cada cliente) tem uma **v0**: um dump só de schema, em SQL puro, que é o ponto de partida do schema do editor e dos checks. A do cliente é o dump de prod dele e vale para os três ambientes (débito técnico: na vida real os ambientes diferem). A v0 nunca é aplicada no banco.
 
-- **Tirar de novo:** **Gestão → Bancos → Tirar a v0 de novo**, quando o schema do banco mudou e é para valer como base. O mesmo schema não cria commit novo.
-- **Cada check** mostra a baseline que usou (`baselines/<cliente>-<ambiente>.sql@<commit>`): no front, na coluna do check; na API, em `result.baseline`. O log do check diz o modelo copiado (`### modelo: main_..._v<N>`).
-- **Modelo por banco:** o primeiro check de um banco restaura a v0 num banco modelo e aplica as versões do escopo em cima, o que leva cerca de 14 s para 782 tabelas. Os seguintes copiam esse modelo e preparam em cerca de 1 s. O modelo é refeito quando entra uma versão nova.
-- **Escopos de vários bancos** (`whitelabel`, `whitelabel:<ambiente>`, `<cliente>`) não têm v0 própria: o check usa a de cada banco, e o modo guiado mostra o que todos têm em comum.
+```bash
+pg_dump --schema-only --no-owner --no-privileges -Fp -h <host> -U <usuario> <banco> > teste.sql
+```
 
-Também dá para registrar uma v0 de um arquivo, sem conectar no banco (DBA): `POST /baselines/{escopo}` com o SQL, ou `scripts/set-baseline.sh <cliente>:<ambiente> <arquivo.sql|arquivo.dump>`, que converte `.dump` para SQL puro com o `pg_restore` do runner.
+- **Subir:** **Gestão → Bancos → v0 dos escopos → Subir a v0** (ou **Trocar a v0**) e escolha o `.sql`. O hub grava em `baselines/<escopo>.sql` na `main` do repositório de changelogs (`GET /baselines` lista) e relê o schema do escopo. O mesmo schema não cria commit novo. Um cliente aparece na lista quando tem um banco cadastrado.
+- **Pela API ou pelo terminal (DBA):** `POST /baselines/{escopo}` com o SQL, ou `scripts/set-baseline.sh <escopo> <arquivo.sql|arquivo.dump>`, que converte `.dump` para SQL puro com o `pg_restore` do runner.
+- **Cada check** mostra a v0 que usou (`baselines/<escopo>.sql@<commit>`): no front, nos passos e log; na API, em `result.baseline`. O log do check diz o modelo copiado (`### modelo: main_..._v<N>`).
+- **Modelo por escopo:** o primeiro check de um escopo restaura a v0 num banco modelo e aplica as versões em cima, o que leva cerca de 14 s para 782 tabelas. Os seguintes copiam esse modelo e preparam em cerca de 1 s. O modelo é refeito quando entra uma versão nova.
 
-**Transição:** escopo sem v0 registrada usa `<cliente>-<ambiente>.sql|.dump` da pasta `HUB_BASELINES_DIR` e, por fim, a `HUB_BASELINE_FILE`.
+**Sem v0:** o escopo usa `<escopo>.sql|.dump` da pasta `HUB_BASELINES_DIR` e, por fim, a `HUB_BASELINE_FILE`.
 
 ## 6.1 Bancos de destino
 
 O hub não traz banco de destino: quem desenvolve cadastra os seus (um Postgres da máquina ou de outro compose) na tela **Gestão → Bancos** (só gestor). Nunca cadastre banco real.
 
-1. No `.env`, libere o `host:porta` do banco em `HUB_TARGET_ALLOWED` e recrie a API e o deployer (`docker compose up -d hub-api hub-deployer`). O deployer só conecta nos `host:porta` dessa lista; um banco fora dela fica com a v0 em erro e o deploy `failed`, sem o hub tocar nele. Para um banco publicado numa porta da sua máquina, use `host.docker.internal` e a porta do host (por exemplo `host.docker.internal:15100`).
-2. Em **Gestão → Bancos**, preencha cliente, ambiente, host, porta, banco, usuário e senha e clique em **Cadastrar e tirar a v0**. A senha é cifrada no banco do hub (`HUB_SECRETS_KEY`) e nunca volta para a tela.
-3. O deployer testa a conexão e tira a v0. A coluna **v0** mostra o resultado: "v0 de <data>", ou "erro" com o motivo (conexão recusada, senha errada, host fora da trava).
+1. No `.env`, libere o `host:porta` do banco em `HUB_TARGET_ALLOWED` e recrie a API e o deployer (`docker compose up -d hub-api hub-deployer`). O deployer só conecta nos `host:porta` dessa lista; num banco fora dela o deploy fica `failed`, sem o hub tocar nele. Para um banco publicado numa porta da sua máquina, use `host.docker.internal` e a porta do host (por exemplo `host.docker.internal:15100`).
+2. Em **Gestão → Bancos**, preencha cliente, ambiente, host, porta, banco, usuário e senha e clique em **Cadastrar**. A senha é cifrada no banco do hub (`HUB_SECRETS_KEY`) e nunca volta para a tela.
+3. Suba a v0 do cliente (ver [6](#6-baseline-v0-de-cada-escopo)), se ainda não tiver.
 
-O banco vira o escopo `<cliente>:<ambiente>`, que aparece no select de escopo da requisição. **Editar** muda a conexão (a senha só se for preenchida); **Desativar** tira o banco dos escopos de vários bancos e das listas. Os bancos do whitelabel se cadastram com o cliente `whitelabel`.
+O cliente do banco vira um escopo da requisição. **Editar** muda a conexão (a senha só se for preenchida); **Desativar** tira o banco das listas e dos deploys.
 
 Cuidados:
 - **A trava não sabe o que está atrás de uma porta liberada.** Não libere a porta de um túnel para banco real (`tsh proxy db` e parecidos).
-- **Usuário:** para a v0 basta ler o schema; o deploy precisa de um usuário que altere o schema.
+- **Usuário:** o deploy precisa de um usuário que altere o schema.
 - **No primeiro deploy num banco**, o Liquibase cria a `databasechangelog` e a `databasechangeloglock` nele.
 
 ## 6.2 Testes de ponta a ponta (Playwright)

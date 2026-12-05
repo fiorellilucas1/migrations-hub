@@ -176,7 +176,7 @@ describe("nova requisição", () => {
     await screen.findByRole("heading", { name: /#7/ });
     const post = calls.find((c) => c.method === "POST" && c.path === "/requests")!;
     expect(post.body).toEqual({
-      title: "Adicionar email", scope: "whitelabel:dev", mode: "guided",
+      title: "Adicionar email", scope: "whitelabel", mode: "guided",
       input: { operations: [{ type: "add_column", table: "iam.member",
         column: { name: "email", data_type: "varchar(255)", nullable: true, default: null, primary_key: false } }] },
     });
@@ -228,7 +228,7 @@ describe("detalhe da requisição", () => {
     await userEvent.type(title, "Adicionar email (corrigido)");
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "whitelabel:dev" });
+    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ title: "Adicionar email (corrigido)", scope: "whitelabel" });
   });
 
   it("DBA vê decisão e rodar checks; motivo é obrigatório", async () => {
@@ -264,7 +264,7 @@ describe("fila do DBA", () => {
 
   it("lista à esquerda e o resumo da escolhida à direita, com SQL, checks e o caminho para decidir", async () => {
     const mig = { ...detail().migrations[0], warnings: [warning] };
-    const other = { request: request({ id: 8, title: "Índice em fin.feng_antifraud", scope: "feng:dev" }),
+    const other = { request: request({ id: 8, title: "Índice em fin.feng_antifraud", scope: "feng" }),
       migration: { ...detail().migrations[0], id: 6, warnings: [], generated_sql: "CREATE INDEX ix ON fin.feng_antifraud (id);" } };
     fakeApi([...base(BIA), { path: /^\/review-queue/, body: { items: [{ request: request(), migration: mig }, other] } },
       { path: "/requests/7", body: detail({ migrations: [mig] }) },
@@ -479,7 +479,7 @@ describe("linha do tempo e passos e log", () => {
     const run = (id: number, scope: string, status: string, steps: object[]) =>
       checkRun({ id, batch: 20, scope, status: status as never, finished_at: status === "running" ? null : NOW,
         log: `### aplicar: update (exit 0, 1s)\nsaida de ${scope}\n`, result: { steps } as never });
-    const multi = detail({ scope: "whitelabel:dev", status: "checking" }); const m = multi.migrations[0];
+    const multi = detail({ scope: "whitelabel", status: "checking" }); const m = multi.migrations[0];
     m.check_runs = [run(23, "c:dev", "queued", []), run(22, "b:dev", "failed", [st("preparar", "passed"), st("aplicar", "failed")]),
       run(21, "a:dev", "succeeded", [st("preparar", "passed"), st("aplicar", "passed")])];
     fakeApi([...base(ANA), { path: "/requests/7", body: multi }]);

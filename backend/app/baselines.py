@@ -1,10 +1,10 @@
-"""Baseline = versão 0 de cada banco.
+"""Baseline = versão 0 de cada escopo.
 
-Cada banco de destino é um escopo (`<cliente>:<ambiente>`) e tem a baseline dele: o schema do banco (dump só de schema,
-em SQL puro) no repositório de changelogs, na `main`, em `baselines/<cliente>-<ambiente>.sql`. O deployer tira e
-registra no cadastro do banco; registrar de novo = um commit na `main` e uma linha em `hub.baselines` (vale a mais
-recente). A baseline nunca é aplicada no banco: é só o ponto de partida dos bancos de teste (checks) e do schema do
-escopo. O escopo compartilhado (`whitelabel:<ambiente>`) não tem baseline: o check dele usa a de cada banco.
+Cada escopo (`whitelabel` e cada cliente) tem uma v0: um dump só de schema, em SQL puro, no repositório de changelogs,
+na `main`, em `baselines/<escopo>.sql`. A de um cliente é o dump de prod dele e vale para os três ambientes (débito
+técnico: na vida real cada ambiente difere). O DBA sobe o dump (Gestão > Bancos, `POST /baselines/{escopo}` ou o
+terminal); subir de novo = um commit na `main` e uma linha em `hub.baselines` (vale a mais recente). A v0 nunca é
+aplicada no banco: é só o ponto de partida do schema do escopo e dos checks.
 
 Registrar pelo terminal (dentro do container da API, sem passar pela tela):
     python -m app.baselines <escopo> <arquivo.sql>      (ou scripts/set-baseline.sh)
@@ -20,7 +20,7 @@ from typing import Any
 
 from psycopg import Connection
 
-from .generation import DB_SCOPE, scope_label, scope_parts, scopes_of, state_key
+from .generation import SCOPE, scope_label
 from .git import GitProvider
 
 log = logging.getLogger("hub.baselines")
@@ -46,9 +46,8 @@ def normalize(content: str) -> str:
 
 
 def validate(scope: str, content: str) -> None:
-    if not DB_SCOPE.match(scope):
-        raise BaselineError(f"escopo '{scope}' inválido: a baseline é de um banco, <cliente>:<ambiente> "
-                            "(ex.: flamengo:dev, whitelabel:dev)")
+    if not SCOPE.match(scope):
+        raise BaselineError(f"escopo '{scope}' inválido; use whitelabel ou o nome do cliente (ex.: flamengo)")
     if content.startswith("PGDMP"):
         raise BaselineError("o arquivo está no formato custom do pg_dump; converta para SQL puro: "
                             "pg_restore --schema-only --no-owner --no-privileges -f baseline.sql baseline.dump")
@@ -58,9 +57,9 @@ def validate(scope: str, content: str) -> None:
 
 def register(conn: Connection, provider: GitProvider, *, scope: str, content: str,
              user: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Grava a baseline do banco na `main` do repositório de changelogs e registra o commit. Conteúdo igual ao atual
-    não cria commit novo (o registro aponta para o mesmo commit). O schema do banco e o dos escopos que valem para ele
-    (o do cliente, `whitelabel:<ambiente>` e `whitelabel`) ficam desatualizados e o runner refaz."""
+    """Grava a v0 do escopo na `main` do repositório de changelogs e registra o commit. Conteúdo igual ao atual
+    não cria commit novo (o registro aponta para o mesmo commit). O schema do escopo fica desatualizado e o runner
+    refaz."""
     validate(scope, content)
     content = normalize(content)
     if user:
@@ -75,48 +74,8 @@ def register(conn: Connection, provider: GitProvider, *, scope: str, content: st
            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
         (scope, file_path(scope), sha, hashlib.sha256(content.encode()).hexdigest(), len(content.encode()),
          user["id"] if user else None)).fetchone()
-    invalidate(conn, *scope_parts(scope))
+    conn.execute("UPDATE scope_schema SET main_version = -1 WHERE scope = %s", (scope,))
     return get(conn, row["id"])
-
-
-def invalidate(conn: Connection, client: str, environment: str) -> None:
-    """O schema do banco mudou (v0 nova, banco ativado ou desativado): o runner relê ele e os escopos que o contêm."""
-    keys = list(dict.fromkeys([state_key(client, environment), *scopes_of(client, environment)]))
-    conn.execute("UPDATE scope_schema SET main_version = -1 WHERE scope = ANY(%s)", (keys,))
-
-
-CAPTURED = """
-    SELECT t.id, t.client, t.environment, t.baseline_sql, u.id AS user_id, u.github_id, u.github_login, u.name
-    FROM target_databases t LEFT JOIN users u ON u.id = t.created_by
-    WHERE t.baseline_status = 'captured' {only}
-    ORDER BY t.id LIMIT 1
-    FOR UPDATE OF t SKIP LOCKED
-"""
-
-
-def register_captured(conn: Connection, provider: GitProvider, only_target_id: int | None = None) -> bool:
-    """Registra a v0 que o deployer tirou de um banco cadastrado (baseline_status captured). Roda no worker, que é
-    quem grava no repositório de changelogs. Devolve False se não havia nenhuma. `conn` em autocommit."""
-    from .git import GitError
-    with conn.transaction():
-        only = "AND t.id = %s" if only_target_id is not None else ""
-        row = conn.execute(CAPTURED.format(only=only), (only_target_id,) if only else ()).fetchone()
-        if row is None:
-            return False
-        scope = f"{row['client']}:{row['environment']}"
-        user = ({"id": row["user_id"], "github_id": row["github_id"], "github_login": row["github_login"],
-                 "name": row["name"]} if row["user_id"] else None)
-        try:
-            b = register(conn, provider, scope=scope, content=row["baseline_sql"], user=user)
-        except (BaselineError, GitError) as e:
-            conn.execute("""UPDATE target_databases SET baseline_status = 'error', baseline_error = %s,
-                            baseline_sql = NULL WHERE id = %s""", (f"{type(e).__name__}: {e}"[:2000], row["id"]))
-            log.warning("v0 de %s não registrada: %s", scope, type(e).__name__)
-            return True
-        conn.execute("""UPDATE target_databases SET baseline_status = 'ok', baseline_at = now(), baseline_sql = NULL
-                        WHERE id = %s""", (row["id"],))
-        log.info("v0 de %s registrada: %s no commit %s", scope, b["file_path"], b["commit_sha"][:12])
-    return True
 
 
 SELECT = """SELECT b.id, b.scope, b.file_path, b.commit_sha, b.sha256, b.size_bytes, b.created_at,
@@ -129,7 +88,7 @@ def get(conn: Connection, baseline_id: int) -> dict[str, Any]:
 
 
 def current(conn: Connection, scope: str) -> dict[str, Any] | None:
-    """A baseline do banco (escopo): a mais recente registrada para ele."""
+    """A v0 do escopo: a mais recente registrada para ele."""
     return conn.execute(f"{SELECT} WHERE b.scope = %s ORDER BY b.id DESC LIMIT 1", (scope,)).fetchone()
 
 

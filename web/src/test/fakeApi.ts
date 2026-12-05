@@ -35,7 +35,7 @@ export const NOW = "2026-11-28T12:00:00Z";
 
 export const request = (over: Partial<Request> = {}): Request => ({
   id: 7, requester: { id: 1, github_login: "dev-ana", name: "Ana" }, title: "Adicionar email em member",
-  mode: "guided", scope: "whitelabel:dev",
+  mode: "guided", scope: "whitelabel",
   input: { operations: [{ type: "add_column", table: "iam.member", column: { name: "email", data_type: "varchar(255)", nullable: true, primary_key: false } }] },
   status: "awaiting_dba", generation_error: null, branch: "migration/7-adicionar-email-em-member", publish_error: null,
   created_via: "web",
@@ -43,7 +43,7 @@ export const request = (over: Partial<Request> = {}): Request => ({
 });
 
 export const checkRun = (over: Partial<CheckRun> = {}): CheckRun => ({
-  id: 3, migration_id: 5, scope: "clientea:dev", batch: over.id ?? 3, status: "succeeded", requested_by: null, created_at: NOW, finished_at: NOW, log: null,
+  id: 3, migration_id: 5, scope: "clientea", batch: over.id ?? 3, status: "succeeded", requested_by: null, created_at: NOW, finished_at: NOW, log: null,
   result: {
     steps: [
       { name: "preparar", status: "passed", seconds: 1.2, detail: null },
@@ -59,7 +59,7 @@ export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
   generated_file: { file_path: "changelogs/whitelabel-dev/r7_adicionar-email-em-member.yaml", content: "databaseChangeLog: []" },
   migrations: [{
     id: 5, request_id: 7, changeset_id: "r7-adicionar-email-em-member", file_path: "changelogs/whitelabel-dev/r7.yaml",
-    scope: "whitelabel:dev", commit_sha: "a".repeat(40), is_latest_commit: true, version_number: null,
+    scope: "whitelabel", commit_sha: "a".repeat(40), is_latest_commit: true, version_number: null,
     generated_sql: "ALTER TABLE iam.member ADD email VARCHAR(255);", warnings: [], latest_check_status: "succeeded", check_outdated: false,
     created_at: NOW, check_runs: [checkRun()], decisions: [],
   }],
@@ -74,12 +74,12 @@ export const TARGETS: TargetDatabase[] = [
 ];
 
 export const applied = (n: number, over: Partial<AppliedMigration> = {}): AppliedMigration => ({
-  migration_id: 100 + n, version_number: n, scope: "whitelabel:dev", applied_at: NOW, request_id: 10 + n, title: `Versão ${n}`,
+  migration_id: 100 + n, version_number: n, scope: "whitelabel", applied_at: NOW, request_id: 10 + n, title: `Versão ${n}`,
   reverted_by: null, revert_request_id: null, ...over,
 });
 
 export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`, blocked_reason: string | null = null): PendingVersion => ({
-  version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "whitelabel:dev",
+  version_number: n, migration_id: 100 + n, request_id: 10 + n, title: `Versão ${n}`, scope: "whitelabel",
   file_path: `changelogs/whitelabel-dev/r${10 + n}_v.yaml`, changeset_id: `r${10 + n}-v`, generated_sql: sql, blocked_reason,
 });
 
@@ -95,9 +95,9 @@ const scol = (name: string, type: string, over: object = {}) =>
   ({ name, type, nullable: true, default: null, primary_key: false, identity: false, ...over });
 /** Um schema pequeno para o modo guiado: iam.member (id, name). */
 export const SCHEMA_MIN = {
-  scope: "whitelabel:dev", main_version: 1, baseline: "baselines/local-dev.sql@abc", taken_at: NOW,
+  scope: "whitelabel", main_version: 1, baseline: "baselines/local-dev.sql@abc", taken_at: NOW,
   schemas: [{ name: "iam", sequences: [], tables: [{ name: "member", columns: [
     scol("id", "bigint", { nullable: false, primary_key: true }), scol("name", "text", { nullable: false })],
     indexes: [{ name: "pk_member", columns: ["id"], unique: true, primary: true }], foreign_keys: [] }] }],
 };
-export const SCHEMA_ROUTE = { path: "/scopes/whitelabel%3Adev/schema", body: SCHEMA_MIN };
+export const SCHEMA_ROUTE = { path: "/scopes/whitelabel/schema", body: SCHEMA_MIN };
