@@ -1,46 +1,52 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import type { Baseline, ScopeItem, TargetAdmin, TargetCreate } from "../types";
 import { fmtTime } from "./CheckRunView";
 
 const ENVS = ["dev", "stg", "prod"] as const;
-/** O conteúdo do arquivo como texto (FileReader: funciona em todo navegador). */
-const readText = (file: File) => new Promise<string>((resolve, reject) => {
-  const r = new FileReader();
-  r.onload = () => resolve(String(r.result));
-  r.onerror = () => reject(new Error(`Não deu para ler o arquivo ${file.name}.`));
-  r.readAsText(file);
-});
 const EMPTY: TargetCreate = { client: "", environment: "dev", host: "", port: 5432, database: "", username: "", password: "" };
+const ORDER = ["prod", "stg", "dev"];
+const busy = (t: TargetAdmin) => t.baseline_status === "pending" || t.baseline_status === "running" || t.baseline_status === "captured";
 
-/** A v0 de um escopo: o dump mais recente registrado e o botão de subir outro. */
-function V0Row({ scope, v0, busy, onUpload }: {
-  scope: ScopeItem; v0: Baseline | undefined; busy: boolean; onUpload: (scope: string, file: File) => void;
+/** A v0 de um escopo: fixa (de onde veio, quando, quem) ou, sem v0, de qual banco do cliente tirar. */
+function V0Row({ scope, v0, dbs, saving, onTake }: {
+  scope: ScopeItem; v0: Baseline | undefined; dbs: TargetAdmin[]; saving: boolean; onTake: (t: TargetAdmin) => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const sorted = [...dbs].sort((a, b) => ORDER.indexOf(a.environment) - ORDER.indexOf(b.environment));
+  const [pick, setPick] = useState<number | null>(null);
+  const chosen = sorted.find((t) => t.id === pick) ?? sorted[0];
+  const taking = dbs.find(busy);
+  const failed = dbs.find((t) => t.baseline_status === "error");
   return (
     <tr>
       <td><code>{scope.scope}</code>{scope.scope === "whitelabel" && <span className="muted small"> · todos os clientes</span>}</td>
       <td>
-        {v0 ? <span title={v0.commit_sha}>
-          <span className="badge ok">v0</span> <span className="small">{fmtTime(v0.created_at)}{v0.created_by && ` · ${v0.created_by}`}
-            {` · ${(v0.size_bytes / 1024 / 1024).toFixed(1)} MB`}</span></span>
-          : <span className="muted small">sem v0: usa a baseline padrão</span>}
+        {v0 ? (
+          <span title={v0.commit_sha}><span className="badge ok">v0 fixa</span>{" "}
+            <span className="small">{v0.source ? `de ${v0.source} · ` : ""}{fmtTime(v0.created_at)}{v0.created_by && ` · ${v0.created_by}`}</span></span>
+        ) : taking ? <span className="badge run">tirando a v0 de {taking.client}/{taking.environment}…</span>
+          : !dbs.length ? <span className="muted small">sem banco cadastrado: cadastre um abaixo</span>
+          : <span className="muted small">sem v0{failed && <span className="bancos-erro"> · erro em {failed.environment}: {failed.baseline_error}</span>}</span>}
       </td>
       <td className="muted small">{scope.schema_ready ? "schema lido" : "lendo o schema…"}</td>
       <td style={{ textAlign: "right" }}>
-        <input ref={input} type="file" accept=".sql,text/plain" hidden aria-label={`Dump de ${scope.scope}`}
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(scope.scope, f); e.target.value = ""; }} />
-        <button type="button" disabled={busy} onClick={() => input.current?.click()}>{v0 ? "Trocar a v0" : "Subir a v0"}</button>
+        {!v0 && !taking && sorted.length > 0 && (
+          <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+            <select aria-label={`Banco da v0 de ${scope.scope}`} value={chosen.id} onChange={(e) => setPick(Number(e.target.value))}>
+              {sorted.map((t) => <option key={t.id} value={t.id}>{t.client}/{t.environment}</option>)}
+            </select>
+            <button type="button" className="primary" disabled={saving} onClick={() => onTake(chosen)}>Tirar a v0</button>
+          </span>
+        )}
       </td>
     </tr>
   );
 }
 
 /**
- * Gestão > Bancos. Em cima, a v0 de cada escopo (`whitelabel` e cada cliente): o dump só de schema que é o ponto de
- * partida do editor e dos checks. A de um cliente é o dump de prod dele e vale para os três ambientes. Embaixo, os
- * bancos de destino: onde as versões são aplicadas no deploy. A senha é cifrada no servidor e nunca volta para a tela.
+ * Gestão > Bancos. Em cima, a v0 de cada escopo (`whitelabel` e cada cliente): tirada uma vez de um banco cadastrado
+ * do cliente (o padrão é o de prod) e fixa depois disso. Ela vale para os três ambientes do cliente. Embaixo, os
+ * bancos: recebem os deploys do cliente e são a fonte da v0. A senha é cifrada no servidor e nunca volta para a tela.
  */
 export function GestaoBancos() {
   const [items, setItems] = useState<TargetAdmin[] | null>(null);
@@ -56,12 +62,12 @@ export function GestaoBancos() {
     .then(([t, s, b]) => { setItems(t.items); setScopes(s.items); setV0s(b.items); })
     .catch((e) => setError((e as Error).message)), []);
   useEffect(() => { void load(); }, [load]);
-  // Depois de subir uma v0, o runner relê o schema do escopo: atualiza até ficar pronto.
+  // Enquanto a v0 é tirada e o runner relê o schema do escopo, atualiza sozinho.
   useEffect(() => {
-    if (!scopes?.some((s) => !s.schema_ready)) return;
+    if (!scopes?.some((s) => !s.schema_ready) && !items?.some(busy)) return;
     const t = setTimeout(() => void load(), 3000);
     return () => clearTimeout(t);
-  }, [scopes, load]);
+  }, [scopes, items, load]);
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setError(null); setNotice(null); setSaving(true);
@@ -89,8 +95,8 @@ export function GestaoBancos() {
       database: t.database ?? "", username: t.username ?? "", password: "" });
   }
 
-  const upload = (scope: string, file: File) =>
-    void run(async () => api.setBaseline(scope, await readText(file)), `v0 de ${scope} registrada: o schema do escopo vai ser relido.`);
+  const take = (t: TargetAdmin) =>
+    void run(() => api.requestTargetBaseline(t.id), `Tirando a v0 de ${t.client} a partir de ${t.client}/${t.environment}.`);
 
   const set = (k: keyof TargetCreate) => (e: { target: { value: string } }) =>
     setForm({ ...form, [k]: k === "port" ? Number(e.target.value) : e.target.value });
@@ -102,8 +108,8 @@ export function GestaoBancos() {
         <h1>Bancos</h1>
         <span className="muted small">
           O escopo de uma requisição é <code>whitelabel</code> (vale para todos os clientes) ou um cliente. O schema do
-          editor e os checks partem da v0 do escopo mais as versões que valem para ele. Os bancos são só destino de
-          deploy: a versão vai de dev para stg e prod, nessa ordem.
+          editor e os checks partem da v0 do escopo mais as versões que valem para ele. Cada banco cadastrado recebe os
+          deploys do cliente (de dev para stg e prod, nessa ordem) e pode ser a fonte da v0.
         </span>
       </div>
       {error && <div className="alert bad" role="alert">{error}</div>}
@@ -112,14 +118,16 @@ export function GestaoBancos() {
       <section className="panel" aria-label="v0 dos escopos">
         <h2 style={{ margin: 0 }}>v0 dos escopos</h2>
         <span className="muted small">
-          O dump só de schema, em SQL puro (<code>pg_dump --schema-only --no-owner --no-privileges -Fp</code>). Do cliente,
-          use o dump de prod: ele vale para os três ambientes. Um cliente aparece aqui quando tem um banco cadastrado.
+          O schema de um banco do cliente (<code>pg_dump --schema-only</code>), tirado uma vez. Use o de prod: ele vale
+          para os três ambientes. Depois de tirada, a v0 é fixa. Um cliente aparece aqui quando tem um banco cadastrado;
+          o whitelabel, com um banco do cliente <code>whitelabel</code>.
         </span>
         {!scopes ? <p className="muted">Carregando…</p> : (
           <div style={{ overflowX: "auto" }}>
             <table className="bancos-table">
               <thead><tr><th>Escopo</th><th>v0</th><th>Schema</th><th /></tr></thead>
-              <tbody>{scopes.map((s) => <V0Row key={s.scope} scope={s} v0={current(s.scope)} busy={saving} onUpload={upload} />)}</tbody>
+              <tbody>{scopes.map((s) => <V0Row key={s.scope} scope={s} v0={current(s.scope)} saving={saving} onTake={take}
+                dbs={(items ?? []).filter((t) => t.client === s.scope && t.is_active && !t.from_env)} />)}</tbody>
             </table>
           </div>
         )}

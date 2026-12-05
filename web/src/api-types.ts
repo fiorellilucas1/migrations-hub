@@ -623,6 +623,31 @@ export interface paths {
         patch: operations["updateTargetAdmin"];
         trace?: never;
     };
+    "/admin/target-databases/{target_id}/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tirar a v0 do escopo do cliente a partir deste banco (gestor)
+         * @description O deployer tira o schema do banco (`pg_dump --schema-only`) e o worker registra como a v0 do escopo do cliente.
+         *     Uma vez só: depois a v0 é fixa. 409 se o escopo já tem v0, se algum banco do cliente já está tirando ou se o
+         *     banco está desativado.
+         *
+         */
+        post: operations["requestTargetBaseline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/baselines": {
         parameters: {
             query?: never;
@@ -655,11 +680,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Registrar ou trocar a baseline de um escopo (DBA)
-         * @description O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<cliente>-<ambiente>.sql` na
-         *     `main` do repositório de changelogs, num commit `baseline: <escopo>`. Conteúdo igual ao atual não cria
-         *     commit novo. A baseline nunca é aplicada nos bancos de destino: é o ponto de partida dos checks e do schema
-         *     do escopo, que o runner refaz em seguida.
+         * Registrar a v0 de um escopo a partir de um arquivo (DBA)
+         * @description Para escopo ainda sem v0 (409 se já tem: ela é fixa). O caminho normal é tirar de um banco cadastrado
+         *     (`POST /admin/target-databases/{id}/baseline`). O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai
+         *     para `baselines/<escopo>.sql` na `main` do repositório de changelogs, num commit `baseline: <escopo>`. A v0
+         *     nunca é aplicada nos bancos: é o ponto de partida dos checks e do schema do escopo.
          *
          */
         post: operations["setBaseline"];
@@ -1231,6 +1256,12 @@ export interface components {
             has_password: boolean;
             /** @description A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro. */
             from_env: boolean;
+            /**
+             * @description A v0 do escopo do cliente, quando tirada deste banco: pending (pedida), running, captured (o worker registra), ok ou error (motivo em baseline_error).
+             * @enum {string|null}
+             */
+            baseline_status: "pending" | "running" | "captured" | "ok" | "error" | null;
+            baseline_error: string | null;
             created_at: components["schemas"]["Timestamp"];
         };
         TargetCreate: {
@@ -1254,6 +1285,8 @@ export interface components {
         Baseline: {
             id: components["schemas"]["Id"];
             scope: components["schemas"]["Scope"];
+            /** @description O banco de onde a v0 foi tirada (cliente/ambiente); nulo se veio de arquivo. */
+            source: string | null;
             file_path: string;
             /** @description Commit da main com o arquivo. */
             commit_sha: string;
@@ -2619,6 +2652,32 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    requestTargetBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pedido (`baseline_status` pending). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetAdmin"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listBaselines: {
         parameters: {
             query?: never;
@@ -2658,7 +2717,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A baseline registrada. */
+            /** @description A v0 registrada. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -2670,6 +2729,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             /** @description Falha no Git. Nada foi gravado; dá para tentar de novo. */
             502: {
                 headers: {

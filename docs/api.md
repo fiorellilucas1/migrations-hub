@@ -333,14 +333,15 @@ O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem
 
 ## Bancos de destino (Gestão, só gestor)
 
-- `GET /admin/target-databases`: os bancos (destino de deploy), com a conexão (`host`, `port`, `database`, `username`, `has_password`; a senha nunca sai). `from_env` = conexão das variáveis de ambiente (testes).
+- `GET /admin/target-databases`: os bancos, com a conexão (`host`, `port`, `database`, `username`, `has_password`; a senha nunca sai) e o estado da v0 tirada dele (`baseline_status` `pending|running|captured|ok|error`, `baseline_error`). `from_env` = conexão das variáveis de ambiente (testes).
 - `POST /admin/target-databases` `{client, environment, host, port?, database, username, password}`: cadastra. 201. 409 se o banco já existe ou se o servidor não tem `HUB_SECRETS_KEY`.
 - `PATCH /admin/target-databases/{id}` `{host?, port?, database?, username?, password?, is_active?}`: a senha só muda se vier.
+- `POST /admin/target-databases/{id}/baseline`: tira a v0 do escopo do cliente a partir deste banco (202). Uma vez só: 409 se o escopo já tem v0 (fixa), se algum banco do cliente já está tirando ou se o banco está desativado.
 
 ## Baselines (versão 0)
 
-- `GET /baselines`: as v0 registradas, da mais nova para a mais antiga (`scope`, `file_path`, `commit_sha`, `sha256`, `size_bytes`, `created_at`, `created_by`). Vale para cada escopo a mais recente dele.
-- `POST /baselines/{escopo}` `{sql}`: só DBA. Grava a v0 do escopo (`whitelabel` ou o cliente) em `baselines/<escopo>.sql` na `main` do repositório de changelogs (commit `baseline: <escopo>`) e registra. Conteúdo igual ao atual não cria commit novo. Formato custom do `pg_dump`, SQL vazio ou escopo inválido: 400. Falha no Git: 502, nada gravado. O schema do escopo fica desatualizado e o runner relê.
+- `GET /baselines`: as v0 registradas, uma por escopo (`scope`, `source`: o banco de onde veio, `file_path`, `commit_sha`, `sha256`, `size_bytes`, `created_at`, `created_by`).
+- `POST /baselines/{escopo}` `{sql}`: só DBA. Registra a v0 de um escopo ainda sem v0 a partir de um arquivo (409 se já tem: ela é fixa). Grava em `baselines/<escopo>.sql` na `main` do repositório de changelogs (commit `baseline: <escopo>`). Formato custom do `pg_dump`, SQL vazio ou escopo inválido: 400. Falha no Git: 502, nada gravado.
 
 ## `GET /target-databases/{id}/applied-migrations`
 

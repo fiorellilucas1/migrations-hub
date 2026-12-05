@@ -850,6 +850,28 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /admin/target-databases/{target_id}/baseline:
+    parameters:
+      - { name: target_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    post:
+      tags: [target-admin]
+      operationId: requestTargetBaseline
+      summary: Tirar a v0 do escopo do cliente a partir deste banco (gestor)
+      description: |
+        O deployer tira o schema do banco (`pg_dump --schema-only`) e o worker registra como a v0 do escopo do cliente.
+        Uma vez só: depois a v0 é fixa. 409 se o escopo já tem v0, se algum banco do cliente já está tirando ou se o
+        banco está desativado.
+      responses:
+        "202":
+          description: Pedido (`baseline_status` pending).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TargetAdmin" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /baselines:
     get:
       tags: [baselines]
@@ -875,12 +897,12 @@ paths:
     post:
       tags: [baselines]
       operationId: setBaseline
-      summary: Registrar ou trocar a baseline de um escopo (DBA)
+      summary: Registrar a v0 de um escopo a partir de um arquivo (DBA)
       description: |
-        O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai para `baselines/<cliente>-<ambiente>.sql` na
-        `main` do repositório de changelogs, num commit `baseline: <escopo>`. Conteúdo igual ao atual não cria
-        commit novo. A baseline nunca é aplicada nos bancos de destino: é o ponto de partida dos checks e do schema
-        do escopo, que o runner refaz em seguida.
+        Para escopo ainda sem v0 (409 se já tem: ela é fixa). O caminho normal é tirar de um banco cadastrado
+        (`POST /admin/target-databases/{id}/baseline`). O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai
+        para `baselines/<escopo>.sql` na `main` do repositório de changelogs, num commit `baseline: <escopo>`. A v0
+        nunca é aplicada nos bancos: é o ponto de partida dos checks e do schema do escopo.
       parameters:
         - { name: scope, in: path, required: true, schema: { $ref: "#/components/schemas/Scope" } }
       requestBody:
@@ -890,13 +912,14 @@ paths:
             schema: { $ref: "#/components/schemas/BaselineCreate" }
       responses:
         "201":
-          description: A baseline registrada.
+          description: A v0 registrada.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Baseline" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "502":
           description: Falha no Git. Nada foi gravado; dá para tentar de novo.
           content:
@@ -1719,7 +1742,7 @@ components:
       type: object
       description: Um banco de destino como o gestor vê. A senha nunca sai pela API.
       required: [id, client, environment, wave, is_active, host, port, database, username, has_password, from_env,
-                 created_at]
+                 baseline_status, baseline_error, created_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         client: { type: string }
@@ -1732,6 +1755,11 @@ components:
         username: { type: [string, "null"] }
         has_password: { type: boolean }
         from_env: { type: boolean, description: "A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro." }
+        baseline_status:
+          type: [string, "null"]
+          enum: [pending, running, captured, ok, error, null]
+          description: "A v0 do escopo do cliente, quando tirada deste banco: pending (pedida), running, captured (o worker registra), ok ou error (motivo em baseline_error)."
+        baseline_error: { type: [string, "null"] }
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
     TargetCreate:
@@ -1760,11 +1788,12 @@ components:
 
     Baseline:
       type: object
-      required: [id, scope, file_path, commit_sha, sha256, size_bytes, created_at, created_by]
+      required: [id, scope, file_path, commit_sha, sha256, size_bytes, created_at, created_by, source]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         scope: { $ref: "#/components/schemas/Scope" }
-        file_path: { type: string, examples: [baselines/flamengo-dev.sql] }
+        source: { type: [string, "null"], description: "O banco de onde a v0 foi tirada (cliente/ambiente); nulo se veio de arquivo." }
+        file_path: { type: string, examples: [baselines/flamengo.sql] }
         commit_sha: { type: string, description: Commit da main com o arquivo. }
         sha256: { type: string }
         size_bytes: { type: integer }

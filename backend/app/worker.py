@@ -20,7 +20,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from . import checks
+from . import baselines, checks
 from .generation import GenerationError, generate, slugify
 from .git import GitError, GitProvider, make_provider
 
@@ -120,7 +120,7 @@ def main() -> None:
         while True:
             try:
                 # Publicar requisições primeiro; depois, a v0 dos bancos cadastrados que o deployer já tirou
-                worked = publish_one(conn, provider)
+                worked = publish_one(conn, provider) or baselines.register_captured(conn, provider)
             except Exception:
                 log.exception("erro inesperado no worker")
                 worked = False

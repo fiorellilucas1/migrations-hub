@@ -9,11 +9,12 @@ const GESTOR = { ...BIA, can_manage_users: true };
 const NOW = "2026-12-04T15:00:00Z";
 const banco = (over: Partial<TargetAdmin> = {}): TargetAdmin => ({
   id: 5, client: "flamengo", environment: "dev", wave: 1, is_active: true, host: "host.docker.internal", port: 15100,
-  database: "flamengo", username: "hub", has_password: true, from_env: false, created_at: NOW, ...over,
+  database: "flamengo", username: "hub", has_password: true, from_env: false, baseline_status: null, baseline_error: null,
+  created_at: NOW, ...over,
 });
 const SCOPES = { items: [{ scope: "whitelabel", schema_ready: true }, { scope: "flamengo", schema_ready: true }] };
 const V0 = { id: 1, scope: "whitelabel", file_path: "baselines/whitelabel.sql", commit_sha: "a".repeat(40), sha256: "b".repeat(64),
-  size_bytes: 3 * 1024 * 1024, created_at: NOW, created_by: "dba-bia" };
+  size_bytes: 3 * 1024 * 1024, created_at: NOW, created_by: "dba-bia", source: "whitelabel/dev" };
 const base = [{ path: "/me", body: GESTOR }, { path: "/auth/dev-users", body: DEV_USERS },
   { path: /^\/users/, body: { items: [], total: 0, page: 1, per_page: 8 } },
   { path: "/scopes", body: SCOPES }, { path: "/baselines", body: { items: [V0] } }];
@@ -25,30 +26,23 @@ async function openBancos() {
 }
 
 describe("Gestão > Bancos", () => {
-  it("lista a v0 de cada escopo e os bancos com a conexão (sem senha)", async () => {
-    fakeApi([...base, { path: "/admin/target-databases", body: { items: [banco(), banco({ id: 6, environment: "prod" })] } }]);
+  it("a v0 fixa só aparece; sem v0, escolhe o banco do cliente (prod primeiro) e tira", async () => {
+    const calls = fakeApi([...base, { path: "/admin/target-databases", body: { items: [banco(), banco({ id: 6, environment: "prod" })] } },
+      { method: "POST", path: "/admin/target-databases/6/baseline", status: 202, body: banco({ id: 6, environment: "prod", baseline_status: "pending" }) }]);
     const p = await openBancos();
     const v0 = within(await within(p).findByRole("region", { name: "v0 dos escopos" })).getAllByRole("row");
     expect(v0[1]).toHaveTextContent("whitelabel");
-    expect(v0[1]).toHaveTextContent("3.0 MB");
-    expect(within(v0[1]).getByRole("button", { name: "Trocar a v0" })).toBeInTheDocument();
-    expect(v0[2]).toHaveTextContent("sem v0: usa a baseline padrão");
-    expect(within(v0[2]).getByRole("button", { name: "Subir a v0" })).toBeInTheDocument();
+    expect(v0[1]).toHaveTextContent("v0 fixa");
+    expect(v0[1]).toHaveTextContent("de whitelabel/dev");
+    expect(within(v0[1]).queryByRole("button")).not.toBeInTheDocument();       // fixa: sem ação
+    expect(v0[2]).toHaveTextContent("sem v0");
+    expect(within(v0[2]).getByLabelText("Banco da v0 de flamengo")).toHaveValue("6");   // o de prod
+    await userEvent.click(within(v0[2]).getByRole("button", { name: "Tirar a v0" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/admin/target-databases/6/baseline")).toBe(true));
+    expect(await within(p).findByText("Tirando a v0 de flamengo a partir de flamengo/prod.")).toBeInTheDocument();
     const rows = within(within(p).getByRole("region", { name: "Bancos cadastrados" })).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("flamengo/dev");
     expect(rows[1]).toHaveTextContent("hub@host.docker.internal:15100/flamengo");
-    expect(rows[2]).toHaveTextContent("flamengo/prod");
-  });
-
-  it("subir a v0 de um escopo manda o dump", async () => {
-    const calls = fakeApi([...base, { path: "/admin/target-databases", body: { items: [banco()] } },
-      { method: "POST", path: "/baselines/flamengo", status: 201, body: { ...V0, id: 2, scope: "flamengo" } }]);
-    const p = await openBancos();
-    const v0 = await within(p).findByRole("region", { name: "v0 dos escopos" });
-    await userEvent.upload(within(v0).getByLabelText("Dump de flamengo"),
-      new File(["CREATE TABLE iam.member (id bigint);"], "flamengo-prod.sql", { type: "text/plain" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ sql: "CREATE TABLE iam.member (id bigint);" }));
-    expect(await within(p).findByText("v0 de flamengo registrada: o schema do escopo vai ser relido.")).toBeInTheDocument();
   });
 
   it("cadastra: manda a conexão e a senha", async () => {

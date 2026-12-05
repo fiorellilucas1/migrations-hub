@@ -1,4 +1,4 @@
-"""Baselines (versão 0) por escopo: GET /baselines (histórico) e POST /baselines/{escopo} (DBA registra ou troca).
+"""v0 por escopo: GET /baselines (as registradas) e POST /baselines/{escopo} (DBA registra de arquivo, se ainda não tem).
 
 O arquivo vai para a `main` do repositório de changelogs (`baselines/<escopo>.sql`) e o commit fica em
 `hub.baselines`. Ver app/baselines.py.
@@ -32,9 +32,12 @@ def list_baselines(user=Depends(current_user), conn: Connection = Depends(get_co
 @router.post("/{scope}", status_code=201)
 def set_baseline(body: BaselineCreate, request: Request, scope: str = Path(pattern=SCOPE.pattern),
                  user=Depends(require_dba), conn: Connection = Depends(get_conn, scope="function")):
-    """Registra ou troca a baseline do escopo: dump só de schema, em SQL puro (pg_dump --schema-only -Fp)."""
+    """Registra a v0 do escopo a partir de um arquivo (dump só de schema, em SQL puro). Só se o escopo ainda não tem
+    v0: ela é fixa (409). O caminho normal é tirar de um banco cadastrado (Gestão > Bancos)."""
     try:
         return baselines.register(conn, request.app.state.git, scope=scope, content=body.sql, user=user)
+    except baselines.BaselineFixed as e:
+        raise HTTPException(409, str(e))
     except baselines.BaselineError as e:
         raise HTTPException(400, str(e))
     except GitError as e:

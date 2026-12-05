@@ -55,8 +55,7 @@ export const api = {
   updateTarget: (id: number, body: TargetUpdate) =>
     call<TargetAdmin>(`/admin/target-databases/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   listBaselines: () => call<{ items: Baseline[] }>("/baselines"),
-  setBaseline: (scope: string, sql: string) =>
-    call<Baseline>(`/baselines/${encodeURIComponent(scope)}`, { method: "POST", body: JSON.stringify({ sql }) }),
+  requestTargetBaseline: (id: number) => call<TargetAdmin>(`/admin/target-databases/${id}/baseline`, { method: "POST" }),
   listUsers: (f: { q?: string; page?: number; perPage?: number }) =>
     call<{ items: UserAdmin[]; total: number; page: number; per_page: number }>(
       `/users${qs({ q: f.q, page: f.page ?? 1, per_page: f.perPage ?? 8 })}`),

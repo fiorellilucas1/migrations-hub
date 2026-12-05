@@ -359,9 +359,9 @@ def test_baseline_registrada_no_git_vale_para_o_escopo(hub, provider, cfg, git_b
                              content=whitelabel + "\nCREATE TABLE iam.only_x (id int PRIMARY KEY);\n")
     assert row["file_path"] == "baselines/x.sql" and row["created_by"] is None
     assert "iam.only_x" in provider.read_file("main", "baselines/x.sql")
-    # mesmo conteúdo: mesmo commit
-    assert baselines.register(hub, provider, scope="x", content=whitelabel
-                              + "\nCREATE TABLE iam.only_x (id int PRIMARY KEY);\n")["commit_sha"] == row["commit_sha"]
+    # a v0 é fixa: registrar de novo é recusado
+    with pytest.raises(baselines.BaselineFixed):
+        baselines.register(hub, provider, scope="x", content=whitelabel)
 
     req, run, _ = checked(hub, provider, cfg, mode="sql", inp=ONLY_X, scope="x")
     assert run["status"] == "succeeded", run["result"]

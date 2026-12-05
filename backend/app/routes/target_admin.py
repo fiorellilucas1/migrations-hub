@@ -1,11 +1,13 @@
-"""Cadastro dos bancos de destino (tela de Gestão, aba Bancos). Só gestor (`can_manage_users`).
+"""Cadastro dos bancos (tela de Gestão, aba Bancos). Só gestor (`can_manage_users`).
 
-Os bancos são onde as versões são aplicadas (deploy). O schema do editor e os checks não leem os bancos: vêm da v0 do
-escopo (`whitelabel` ou o cliente, ver app/baselines.py).
+Um banco cadastrado recebe os deploys do cliente dele e pode ser a fonte da v0 do escopo do cliente: o gestor tira a
+v0 uma vez, de um dos bancos do cliente, e ela fica fixa (ver app/baselines.py).
 
-- `GET /admin/target-databases`: os bancos, com a conexão (sem a senha).
+- `GET /admin/target-databases`: os bancos, com a conexão (sem a senha) e o estado da v0 tirada dele.
 - `POST /admin/target-databases`: cadastra. A senha é cifrada (HUB_SECRETS_KEY) e nunca volta.
 - `PATCH /admin/target-databases/{id}`: muda a conexão (senha só se vier) ou desativa/reativa.
+- `POST /admin/target-databases/{id}/baseline`: tira a v0 do escopo do cliente deste banco. Só se o escopo ainda não
+  tem v0 (409 se já tem: ela é fixa) e se nenhum banco do cliente está tirando.
 
 O hub nunca conecta no banco pela API: quem conecta é o deployer.
 """
@@ -25,7 +27,7 @@ router = APIRouter(prefix="/admin/target-databases", tags=["target-admin"])
 
 COLS = """t.id, t.client, t.environment, t.wave, t.is_active, t.host, t.port, t.dbname AS database, t.username,
           t.password_enc IS NOT NULL AS has_password, t.connection_ref IS NOT NULL AND t.host IS NULL AS from_env,
-          t.created_at"""
+          t.baseline_status, t.baseline_error, t.created_at"""
 
 Name = Field(pattern=r"^[a-z0-9_-]+$", min_length=1, max_length=40)
 Host = Field(pattern=r"^[A-Za-z0-9._-]+$", min_length=1, max_length=253)
@@ -101,4 +103,20 @@ def update_target(target_id: int, body: TargetUpdate, user=Depends(require_manag
         args.append(_encrypt(body.password))
     if sets:
         conn.execute(f"UPDATE target_databases SET {', '.join(sets)} WHERE id = %s", (*args, target_id))
+    return _get(conn, target_id)
+
+
+@router.post("/{target_id}/baseline", status_code=202)
+def request_baseline(target_id: int, user=Depends(require_manager), conn: Connection = Depends(get_conn, scope="function")):
+    """Pede ao deployer a v0 do escopo do cliente a partir deste banco. Uma vez só: depois a v0 é fixa."""
+    t = _get(conn, target_id)
+    if not t["is_active"]:
+        raise HTTPException(409, "O banco está desativado.")
+    if conn.execute("SELECT 1 FROM baselines WHERE scope = %s", (t["client"],)).fetchone():
+        raise HTTPException(409, f"O escopo {t['client']} já tem v0, e ela é fixa.")
+    if conn.execute("""SELECT 1 FROM target_databases WHERE client = %s
+                       AND baseline_status IN ('pending', 'running', 'captured')""", (t["client"],)).fetchone():
+        raise HTTPException(409, f"A v0 de {t['client']} já está sendo tirada.")
+    conn.execute("""UPDATE target_databases SET baseline_status = 'pending', baseline_requested_at = now(),
+                    baseline_error = NULL WHERE id = %s""", (target_id,))
     return _get(conn, target_id)

@@ -49,11 +49,11 @@ def test_recusas(client, provider):
     assert sql(client, "SELECT count(*) AS n FROM baselines")[0]["n"] == 0
 
 
-def test_mesmo_dump_com_chave_do_restrict_diferente_e_a_mesma_baseline(client, provider):
-    """O pg_dump/pg_restore recentes põem \\restrict <chave aleatória> em cada execução: sai no registro, e o mesmo
-    dump dá o mesmo commit e o mesmo sha256."""
+def test_v0_e_fixa_e_sai_o_restrict(client, provider):
+    """A v0 é registrada uma vez: a segunda é recusada (409). As linhas \\restrict <chave aleatória> do pg_dump saem."""
     dba = client_as(client, 1002)
-    a = dba.post(f"{API}/baselines/bl_r", json={"sql": "\\restrict AAA111\n" + BASELINE + "\\unrestrict AAA111\n"}).json()
-    b = dba.post(f"{API}/baselines/bl_r", json={"sql": "\\restrict BBB222\n" + BASELINE + "\\unrestrict BBB222\n"}).json()
-    assert (a["commit_sha"], a["sha256"]) == (b["commit_sha"], b["sha256"])
+    r = dba.post(f"{API}/baselines/bl_r", json={"sql": "\\restrict AAA111\n" + BASELINE + "\\unrestrict AAA111\n"})
+    assert r.status_code == 201, r.text
     assert "restrict" not in provider.read_file("main", "baselines/bl_r.sql")
+    again = dba.post(f"{API}/baselines/bl_r", json={"sql": BASELINE})
+    assert again.status_code == 409 and "fixa" in again.json()["detail"]

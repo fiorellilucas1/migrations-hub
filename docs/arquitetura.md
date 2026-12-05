@@ -195,22 +195,29 @@ cliente; o ambiente é só a conexão.
 
 ## v0 por escopo
 
-Cada escopo tem uma v0: um dump só de schema em SQL puro (`pg_dump --schema-only --no-owner --no-privileges -Fp`). A
-do cliente é o dump de prod dele e vale para os três ambientes; a do whitelabel é o dump do banco do produto. **Débito
-técnico:** na vida real os ambientes de um cliente diferem; isso fica para quando o sistema for para o ar.
+Cada escopo tem uma v0, **fixa**: o schema de um banco cadastrado do cliente, tirado uma vez. O gestor escolhe o banco
+em **Gestão → Bancos → v0 dos escopos** (o padrão é o de prod) e clica em **Tirar a v0**
+(`POST /admin/target-databases/{id}/baseline`). A v0 vale para os três ambientes do cliente. **Débito técnico:** na
+vida real os ambientes de um cliente diferem; isso fica para quando o sistema for para o ar.
 
-O DBA sobe a v0 em **Gestão → Bancos → v0 dos escopos** (ou `POST /baselines/{escopo}`, ou
-`scripts/set-baseline.sh <escopo> <arquivo>`). Ela vai para `baselines/<escopo>.sql` na `main` do repositório de
-changelogs, com uma linha em `hub.baselines` (vale a mais recente). As linhas `\restrict`/`\unrestrict` do pg_dump
-(chave aleatória) saem, então o mesmo schema não cria commit novo. A v0 nunca é aplicada nem marcada no banco: é o
-ponto de partida dos checks e do schema do escopo. Subir uma v0 marca o schema do escopo como desatualizado
-(`scope_schema.main_version = -1`), e o runner relê. Escopo sem v0 usa `<escopo>.*` de `HUB_BASELINES_DIR` e, por fim,
+1. a API marca o banco com `baseline_status = pending` (409 se o escopo já tem v0 ou se algum banco do cliente já está
+   tirando);
+2. o deployer, com a fila de deploys vazia naquele banco, conecta e tira `pg_dump --schema-only --no-owner
+   --no-privileges` em SQL puro, guarda em `target_databases.baseline_sql` e marca `captured` (ou `error`, com o motivo
+   sem a senha);
+3. o worker registra: `baselines/<escopo>.sql` na `main` do repositório de changelogs e uma linha em `hub.baselines`,
+   com `source` (o banco de onde veio). As linhas `\restrict`/`\unrestrict` do pg_dump saem. Marca `ok`.
+
+Depois disso a v0 não muda: `hub.baselines.scope` é único, e registrar de novo (pela tela, pelo
+`POST /baselines/{escopo}` ou pelo `scripts/set-baseline.sh`) é recusado. O `POST /baselines/{escopo}` e o script
+servem para um escopo ainda sem v0 cujo banco o hub não alcança. A v0 nunca é aplicada nem marcada no banco: é o
+ponto de partida dos checks e do schema do escopo. Escopo sem v0 usa `<escopo>.*` de `HUB_BASELINES_DIR` e, por fim,
 `HUB_BASELINE_FILE`.
 
-Os bancos de destino (Gestão → Bancos: cliente, ambiente, host, porta, banco, usuário e senha, em
-`/admin/target-databases`) são só destino de deploy. A senha vai cifrada para `target_databases.password_enc` (Fernet,
-chave `HUB_SECRETS_KEY`, fora do Git); só a API (para cifrar) e o deployer (para conectar) têm a chave, e a senha nunca
-sai pela API. O deployer só conecta nos `host:porta` de `HUB_TARGET_ALLOWED`.
+Os bancos cadastrados (cliente, ambiente, host, porta, banco, usuário e senha, em `/admin/target-databases`) recebem os
+deploys do cliente e são a fonte da v0. A senha vai cifrada para `target_databases.password_enc` (Fernet, chave
+`HUB_SECRETS_KEY`, fora do Git); só a API (para cifrar) e o deployer (para conectar) têm a chave, e a senha nunca sai
+pela API. O deployer só conecta nos `host:porta` de `HUB_TARGET_ALLOWED`.
 
 Bancos no `check-db`:
 

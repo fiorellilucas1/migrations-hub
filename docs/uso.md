@@ -567,14 +567,14 @@ A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o
 
 ## 6. Baseline (v0) de cada escopo
 
-Cada escopo (`whitelabel` e cada cliente) tem uma **v0**: um dump só de schema, em SQL puro, que é o ponto de partida do schema do editor e dos checks. A do cliente é o dump de prod dele e vale para os três ambientes (débito técnico: na vida real os ambientes diferem). A v0 nunca é aplicada no banco.
+Cada escopo (`whitelabel` e cada cliente) tem uma **v0**: o schema de um banco cadastrado do cliente, tirado uma vez. Ela é o ponto de partida do schema do editor e dos checks, vale para os três ambientes do cliente (débito técnico: na vida real os ambientes diferem) e **não muda mais**. A v0 nunca é aplicada no banco.
 
-```bash
-pg_dump --schema-only --no-owner --no-privileges -Fp -h <host> -U <usuario> <banco> > teste.sql
-```
+1. Cadastre os bancos do cliente (ver [6.1](#61-bancos-de-destino)). Para o whitelabel, cadastre um banco com o cliente `whitelabel`.
+2. Em **Gestão → Bancos → v0 dos escopos**, na linha do cliente, escolha o banco (o padrão é o de prod) e clique em **Tirar a v0**. O deployer tira o `pg_dump --schema-only` e o worker grava em `baselines/<escopo>.sql` na `main` do repositório de changelogs (`GET /baselines` lista). A linha mostra "tirando a v0…" e depois "v0 fixa", com o banco de onde veio; se a conexão falhar, mostra o erro e dá para tentar de novo.
+3. O runner lê o schema do escopo (a coluna **Schema** mostra "lendo o schema…" e depois "schema lido").
 
-- **Subir:** **Gestão → Bancos → v0 dos escopos → Subir a v0** (ou **Trocar a v0**) e escolha o `.sql`. O hub grava em `baselines/<escopo>.sql` na `main` do repositório de changelogs (`GET /baselines` lista) e relê o schema do escopo. O mesmo schema não cria commit novo. Um cliente aparece na lista quando tem um banco cadastrado.
-- **Pela API ou pelo terminal (DBA):** `POST /baselines/{escopo}` com o SQL, ou `scripts/set-baseline.sh <escopo> <arquivo.sql|arquivo.dump>`, que converte `.dump` para SQL puro com o `pg_restore` do runner.
+Com a v0 registrada, a tela não oferece mais nada naquela linha, e a API recusa trocar (409). Para um escopo ainda sem v0 cujo banco o hub não alcança, o DBA pode registrar de arquivo: `POST /baselines/{escopo}` com o SQL, ou `scripts/set-baseline.sh <escopo> <arquivo.sql|arquivo.dump>`.
+
 - **Cada check** mostra a v0 que usou (`baselines/<escopo>.sql@<commit>`): no front, nos passos e log; na API, em `result.baseline`. O log do check diz o modelo copiado (`### modelo: main_..._v<N>`).
 - **Modelo por escopo:** o primeiro check de um escopo restaura a v0 num banco modelo e aplica as versões em cima, o que leva cerca de 14 s para 782 tabelas. Os seguintes copiam esse modelo e preparam em cerca de 1 s. O modelo é refeito quando entra uma versão nova.
 
@@ -586,13 +586,13 @@ O hub não traz banco de destino: quem desenvolve cadastra os seus (um Postgres 
 
 1. No `.env`, libere o `host:porta` do banco em `HUB_TARGET_ALLOWED` e recrie a API e o deployer (`docker compose up -d hub-api hub-deployer`). O deployer só conecta nos `host:porta` dessa lista; num banco fora dela o deploy fica `failed`, sem o hub tocar nele. Para um banco publicado numa porta da sua máquina, use `host.docker.internal` e a porta do host (por exemplo `host.docker.internal:15100`).
 2. Em **Gestão → Bancos**, preencha cliente, ambiente, host, porta, banco, usuário e senha e clique em **Cadastrar**. A senha é cifrada no banco do hub (`HUB_SECRETS_KEY`) e nunca volta para a tela.
-3. Suba a v0 do cliente (ver [6](#6-baseline-v0-de-cada-escopo)), se ainda não tiver.
+3. Se o cliente ainda não tem v0, tire a v0 de um banco dele (ver [6](#6-baseline-v0-de-cada-escopo)).
 
 O cliente do banco vira um escopo da requisição. **Editar** muda a conexão (a senha só se for preenchida); **Desativar** tira o banco das listas e dos deploys.
 
 Cuidados:
 - **A trava não sabe o que está atrás de uma porta liberada.** Não libere a porta de um túnel para banco real (`tsh proxy db` e parecidos).
-- **Usuário:** o deploy precisa de um usuário que altere o schema.
+- **Usuário:** para tirar a v0 basta ler o schema; o deploy precisa de um usuário que altere o schema.
 - **No primeiro deploy num banco**, o Liquibase cria a `databasechangelog` e a `databasechangeloglock` nele.
 
 ## 6.2 Testes de ponta a ponta (Playwright)
