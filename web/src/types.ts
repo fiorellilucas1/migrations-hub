@@ -6,6 +6,7 @@ export type User = S["User"];
 export type UserAdmin = S["UserAdmin"];
 export type TargetAdmin = S["TargetAdmin"];
 export type Baseline = S["Baseline"];
+export type ScopeAdmin = S["ScopeAdmin"];
 export type TargetCreate = S["TargetCreate"];
 export type TargetUpdate = S["TargetUpdate"];
 export type UserChange = S["UserChange"];

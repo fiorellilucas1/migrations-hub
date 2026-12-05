@@ -9,7 +9,6 @@ import psycopg
 from psycopg.rows import dict_row
 
 from ..git import make_provider
-from .baseline import capture_one
 from .run import DeployerConfig, deploy_one, recover_interrupted
 
 log = logging.getLogger("hub.deployer")
@@ -27,8 +26,7 @@ def main() -> None:
         log.info("deployer iniciado (timeout %ss)", cfg.timeout)
         while True:
             try:
-                # Deploys primeiro; com a fila vazia, a v0 que o gestor pediu
-                worked = deploy_one(hub, provider, cfg) or capture_one(hub, provider, cfg.timeout)
+                worked = deploy_one(hub, provider, cfg)
             except Exception:
                 log.exception("erro inesperado no deployer")
                 worked = False

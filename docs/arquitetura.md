@@ -155,7 +155,7 @@ Algumas operações do modo guiado precisam saber como a coluna está antes da m
 - `set_not_null` / `drop_not_null`: se a coluna já está no estado pedido, a operação não muda nada e o rollback inverteria um estado que a migration não criou.
 - `add_primary_key`: o Postgres torna NOT NULL as colunas da PK, e o rollback automático (`dropPrimaryKey`) não devolve a nulabilidade. Se alguma coluna aceitava nulo no ponto da requisição (pelos fatos, ou por uma operação anterior que a criou ou mudou), o rollback explícito ganha um `dropNotNullConstraint` dela logo depois do `dropPrimaryKey`.
 
-Com a fila de checks vazia, o runner pega cada escopo (`whitelabel`, cada cliente com banco ativo, os de requisições e os com v0) sem estado em dia, monta ou reaproveita o modelo do escopo (v0 + versões até a vN, ver [v0 por escopo](#v0-por-escopo)), lê o `pg_catalog` dele e grava em `hub.scope_schema`, com a versão da `main`:
+Com a fila de checks vazia, o runner pega cada escopo (os cadastrados em `hub.scopes` e os de requisições) sem estado em dia, monta ou reaproveita o modelo do escopo (v0 + versões até a vN, ver [Escopos cadastrados e v0](#escopos-cadastrados-e-v0)), lê o `pg_catalog` dele e grava em `hub.scope_schema`, com a versão da `main`:
 
 - `columns`: `{"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}}`;
 - `objects`: `{indexes, foreign_keys, sequences}`.
@@ -193,31 +193,25 @@ As versões têm um número só, em ordem; cada banco recebe as que valem para e
 resto. O modelo segue o nx-feng-db: `@FengDB` é o whitelabel e `src/@custom-db/st-<cliente>-db` é o projeto do
 cliente; o ambiente é só a conexão.
 
-## v0 por escopo
+## Escopos cadastrados e v0
 
-Cada escopo tem uma v0, **fixa**: o schema de um banco cadastrado do cliente, tirado uma vez. O gestor escolhe o banco
-em **Gestão → Bancos → v0 dos escopos** (o padrão é o de prod) e clica em **Tirar a v0**
-(`POST /admin/target-databases/{id}/baseline`). A v0 vale para os três ambientes do cliente. **Débito técnico:** na
-vida real os ambientes de um cliente diferem; isso fica para quando o sistema for para o ar.
+O gestor cadastra cada escopo em **Gestão → Escopos** (`POST /admin/scopes`, tabela `hub.scopes`): o nome
+(`whitelabel` ou o cliente) e a **v0**, num passo só. A v0 é um dump só de schema em SQL puro
+(`pg_dump --schema-only --no-owner --no-privileges -Fp`); a do cliente é o dump de prod dele e vale para os três
+ambientes. **Débito técnico:** na vida real os ambientes de um cliente diferem; isso fica para quando o sistema for
+para o ar.
 
-1. a API marca o banco com `baseline_status = pending` (409 se o escopo já tem v0 ou se algum banco do cliente já está
-   tirando);
-2. o deployer, com a fila de deploys vazia naquele banco, conecta e tira `pg_dump --schema-only --no-owner
-   --no-privileges` em SQL puro, guarda em `target_databases.baseline_sql` e marca `captured` (ou `error`, com o motivo
-   sem a senha);
-3. o worker registra: `baselines/<escopo>.sql` na `main` do repositório de changelogs e uma linha em `hub.baselines`,
-   com `source` (o banco de onde veio). As linhas `\restrict`/`\unrestrict` do pg_dump saem. Marca `ok`.
+A v0 vai para `baselines/<escopo>.sql` na `main` do repositório de changelogs, com uma linha em `hub.baselines`
+(`scope` único). As linhas `\restrict`/`\unrestrict` do pg_dump (chave aleatória) saem. **A v0 é fixa:** não há rota
+nem tela para trocar. Nunca é aplicada nem marcada no banco: é o ponto de partida dos checks e do schema do escopo.
+Escopo sem v0 (só os criados pela migration a partir de bancos antigos, ou pelo `scripts/set-baseline.sh`, que registra
+num escopo ainda sem v0) usa `<escopo>.*` de `HUB_BASELINES_DIR` e, por fim, `HUB_BASELINE_FILE`.
 
-Depois disso a v0 não muda: `hub.baselines.scope` é único, e registrar de novo (pela tela, pelo
-`POST /baselines/{escopo}` ou pelo `scripts/set-baseline.sh`) é recusado. O `POST /baselines/{escopo}` e o script
-servem para um escopo ainda sem v0 cujo banco o hub não alcança. A v0 nunca é aplicada nem marcada no banco: é o
-ponto de partida dos checks e do schema do escopo. Escopo sem v0 usa `<escopo>.*` de `HUB_BASELINES_DIR` e, por fim,
-`HUB_BASELINE_FILE`.
-
-Os bancos cadastrados (cliente, ambiente, host, porta, banco, usuário e senha, em `/admin/target-databases`) recebem os
-deploys do cliente e são a fonte da v0. A senha vai cifrada para `target_databases.password_enc` (Fernet, chave
-`HUB_SECRETS_KEY`, fora do Git); só a API (para cifrar) e o deployer (para conectar) têm a chave, e a senha nunca sai
-pela API. O deployer só conecta nos `host:porta` de `HUB_TARGET_ALLOWED`.
+Depois, o gestor cadastra os bancos do escopo (`POST /admin/target-databases`, com `client` = o escopo, que precisa
+existir): ambiente, host, porta, banco, usuário e senha. Eles recebem as versões do whitelabel e as do escopo no
+deploy. A senha vai cifrada para `target_databases.password_enc` (Fernet, chave `HUB_SECRETS_KEY`, fora do Git); só a
+API (para cifrar) e o deployer (para conectar) têm a chave, e a senha nunca sai pela API. O deployer só conecta nos
+`host:porta` de `HUB_TARGET_ALLOWED`.
 
 Bancos no `check-db`:
 

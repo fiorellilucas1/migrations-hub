@@ -8,13 +8,11 @@ from psycopg import Connection
 from .generation import fact_keys
 
 
-# Os escopos que o hub conhece: `whitelabel`, cada cliente com banco ativo, os usados em requisições e os com v0
-# registrada. GET /scopes lista estes, e o runner lê o schema (v0 + versões) de cada um.
+# Os escopos que o hub conhece: os cadastrados (hub.scopes) e os usados em requisições. GET /scopes lista estes, e o
+# runner lê o schema (v0 + versões) de cada um.
 KNOWN_SCOPES = """
-    SELECT 'whitelabel' AS scope
-    UNION SELECT DISTINCT client FROM target_databases WHERE is_active
+    SELECT name AS scope FROM scopes
     UNION SELECT DISTINCT scope FROM requests
-    UNION SELECT DISTINCT scope FROM baselines
 """
 
 

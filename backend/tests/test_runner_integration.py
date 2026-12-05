@@ -440,17 +440,15 @@ def test_set_default_sobre_default_existente_desfaz(hub, provider, cfg):
     assert "set default now()" in run["result"]["rollback_sql"].lower()
 
 
-def test_escopo_de_cliente_so_com_banco_cadastrado_tem_o_schema_lido(hub, provider, cfg):
-    """GET /scopes lista o cliente de todo banco ativo; o runner tem que ler o schema dele mesmo sem nenhuma
-    requisição no escopo (antes ficava para sempre em "ainda não foi lido")."""
+def test_escopo_cadastrado_tem_o_schema_lido(hub, provider, cfg):
+    """GET /scopes lista o escopo cadastrado; o runner lê o schema dele mesmo sem nenhuma requisição no escopo."""
     from app.runner.run import stale_scopes
-    tid = hub.execute("INSERT INTO target_databases (client, environment, connection_ref) VALUES ('so_banco', 'dev', "
-                      "'secret/so_banco-dev') RETURNING id").fetchone()["id"]
+    hub.execute("INSERT INTO scopes (name) VALUES ('so_escopo')")
     try:
-        assert "so_banco" in stale_scopes(hub)[0]
+        assert "so_escopo" in stale_scopes(hub)[0]
         while refresh_scope_schema(cfg, hub, provider):
             pass
-        assert hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'so_banco'").fetchone()
+        assert hub.execute("SELECT 1 FROM scope_schema WHERE scope = 'so_escopo'").fetchone()
     finally:
-        hub.execute("DELETE FROM scope_schema WHERE scope = 'so_banco'")
-        hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))
+        hub.execute("DELETE FROM scope_schema WHERE scope = 'so_escopo'")
+        hub.execute("DELETE FROM scopes WHERE name = 'so_escopo'")

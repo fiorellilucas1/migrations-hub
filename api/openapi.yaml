@@ -48,8 +48,10 @@ tags:
     description: Aplicar e desfazer versões, banco a banco.
   - name: scopes
     description: Escopos e o schema de cada um (baseline + main), para o modo guiado.
+  - name: scope-admin
+    description: Cadastro dos escopos (tela de Gestão, aba Escopos), cada um com a v0 fixa.
   - name: target-admin
-    description: Cadastro dos bancos de destino (tela de Gestão, aba Bancos), com a conexão cifrada e a v0 automática.
+    description: Cadastro dos bancos de cada escopo (tela de Gestão, aba Escopos), com a conexão cifrada.
   - name: baselines
     description: Baseline (versão 0) de cada escopo, guardada na main do repositório de changelogs.
   - name: webhooks
@@ -784,6 +786,53 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /admin/scopes:
+    get:
+      tags: [scope-admin]
+      operationId: listScopeAdmin
+      summary: Escopos cadastrados, com a v0 de cada um (gestor)
+      responses:
+        "200":
+          description: "`whitelabel` primeiro e depois os clientes."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ScopeAdmin" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [scope-admin]
+      operationId: createScope
+      summary: Cadastrar um escopo com a v0 dele (gestor)
+      description: |
+        Cadastra o escopo (`whitelabel` ou um cliente) e registra a v0 dele: o SQL (dump só de schema,
+        `pg_dump --schema-only -Fp`) vai para `baselines/<escopo>.sql` na `main` do repositório de changelogs. A v0 é
+        fixa: não há como trocar. Ela vale para os três ambientes do cliente. Depois, cadastre os bancos do escopo
+        (`POST /admin/target-databases`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScopeCreate" }
+      responses:
+        "201":
+          description: O escopo cadastrado, com a v0.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScopeAdmin" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: Falha no Git. Nada foi gravado; dá para tentar de novo.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /admin/target-databases:
     get:
       tags: [target-admin]
@@ -806,9 +855,9 @@ paths:
       operationId: createTargetAdmin
       summary: Cadastrar um banco de destino (gestor)
       description: |
-        A senha é cifrada com a HUB_SECRETS_KEY do servidor e nunca volta. O banco é só destino de deploy: o schema
-        do editor e os checks vêm da v0 do escopo (`POST /baselines/{escopo}`). 409 se o banco já existe ou se o
-        servidor não tem a chave.
+        Cadastra um banco num escopo que existe (`client` = o nome do escopo). A senha é cifrada com a HUB_SECRETS_KEY
+        do servidor e nunca volta. O banco recebe as versões do whitelabel e as do escopo dele no deploy. 409 se o
+        escopo não existe, se o banco já existe ou se o servidor não tem a chave.
       requestBody:
         required: true
         content:
@@ -850,28 +899,6 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
-  /admin/target-databases/{target_id}/baseline:
-    parameters:
-      - { name: target_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
-    post:
-      tags: [target-admin]
-      operationId: requestTargetBaseline
-      summary: Tirar a v0 do escopo do cliente a partir deste banco (gestor)
-      description: |
-        O deployer tira o schema do banco (`pg_dump --schema-only`) e o worker registra como a v0 do escopo do cliente.
-        Uma vez só: depois a v0 é fixa. 409 se o escopo já tem v0, se algum banco do cliente já está tirando ou se o
-        banco está desativado.
-      responses:
-        "202":
-          description: Pedido (`baseline_status` pending).
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TargetAdmin" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-
   /baselines:
     get:
       tags: [baselines]
@@ -892,39 +919,6 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Baseline" } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-
-  /baselines/{scope}:
-    post:
-      tags: [baselines]
-      operationId: setBaseline
-      summary: Registrar a v0 de um escopo a partir de um arquivo (DBA)
-      description: |
-        Para escopo ainda sem v0 (409 se já tem: ela é fixa). O caminho normal é tirar de um banco cadastrado
-        (`POST /admin/target-databases/{id}/baseline`). O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai
-        para `baselines/<escopo>.sql` na `main` do repositório de changelogs, num commit `baseline: <escopo>`. A v0
-        nunca é aplicada nos bancos: é o ponto de partida dos checks e do schema do escopo.
-      parameters:
-        - { name: scope, in: path, required: true, schema: { $ref: "#/components/schemas/Scope" } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/BaselineCreate" }
-      responses:
-        "201":
-          description: A v0 registrada.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Baseline" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "502":
-          description: Falha no Git. Nada foi gravado; dá para tentar de novo.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
 
   /scopes:
     get:
@@ -1738,11 +1732,33 @@ components:
             - $ref: "#/components/schemas/GuidedInput"
             - $ref: "#/components/schemas/SqlInput"
 
+    ScopeAdmin:
+      type: object
+      description: Um escopo cadastrado, com a v0 (fixa) e quantos bancos ativos ele tem.
+      required: [name, created_at, created_by, databases, v0]
+      properties:
+        name: { $ref: "#/components/schemas/Scope" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        created_by: { type: [string, "null"], description: Login de quem cadastrou. }
+        databases: { type: integer }
+        v0:
+          oneOf:
+            - $ref: "#/components/schemas/Baseline"
+            - type: "null"
+
+    ScopeCreate:
+      type: object
+      required: [name, sql]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z0-9_-]+$", maxLength: 40, examples: [whitelabel, flamengo] }
+        sql: { type: string, minLength: 1, description: "A v0: dump só de schema, em SQL puro." }
+
     TargetAdmin:
       type: object
       description: Um banco de destino como o gestor vê. A senha nunca sai pela API.
       required: [id, client, environment, wave, is_active, host, port, database, username, has_password, from_env,
-                 baseline_status, baseline_error, created_at]
+                 created_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         client: { type: string }
@@ -1755,11 +1771,6 @@ components:
         username: { type: [string, "null"] }
         has_password: { type: boolean }
         from_env: { type: boolean, description: "A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro." }
-        baseline_status:
-          type: [string, "null"]
-          enum: [pending, running, captured, ok, error, null]
-          description: "A v0 do escopo do cliente, quando tirada deste banco: pending (pedida), running, captured (o worker registra), ok ou error (motivo em baseline_error)."
-        baseline_error: { type: [string, "null"] }
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
     TargetCreate:
@@ -1788,24 +1799,16 @@ components:
 
     Baseline:
       type: object
-      required: [id, scope, file_path, commit_sha, sha256, size_bytes, created_at, created_by, source]
+      required: [id, scope, file_path, commit_sha, sha256, size_bytes, created_at, created_by]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         scope: { $ref: "#/components/schemas/Scope" }
-        source: { type: [string, "null"], description: "O banco de onde a v0 foi tirada (cliente/ambiente); nulo se veio de arquivo." }
         file_path: { type: string, examples: [baselines/flamengo.sql] }
         commit_sha: { type: string, description: Commit da main com o arquivo. }
         sha256: { type: string }
         size_bytes: { type: integer }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         created_by: { type: [string, "null"], description: "Login de quem registrou; nulo quando veio do script." }
-
-    BaselineCreate:
-      type: object
-      required: [sql]
-      additionalProperties: false
-      properties:
-        sql: { type: string, minLength: 1, description: "Dump só de schema em SQL puro (não o formato custom)." }
 
     ApiToken:
       type: object

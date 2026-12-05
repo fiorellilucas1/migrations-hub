@@ -577,6 +577,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Escopos cadastrados, com a v0 de cada um (gestor) */
+        get: operations["listScopeAdmin"];
+        put?: never;
+        /**
+         * Cadastrar um escopo com a v0 dele (gestor)
+         * @description Cadastra o escopo (`whitelabel` ou um cliente) e registra a v0 dele: o SQL (dump só de schema,
+         *     `pg_dump --schema-only -Fp`) vai para `baselines/<escopo>.sql` na `main` do repositório de changelogs. A v0 é
+         *     fixa: não há como trocar. Ela vale para os três ambientes do cliente. Depois, cadastre os bancos do escopo
+         *     (`POST /admin/target-databases`).
+         *
+         */
+        post: operations["createScope"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/target-databases": {
         parameters: {
             query?: never;
@@ -589,9 +614,9 @@ export interface paths {
         put?: never;
         /**
          * Cadastrar um banco de destino (gestor)
-         * @description A senha é cifrada com a HUB_SECRETS_KEY do servidor e nunca volta. O banco é só destino de deploy: o schema
-         *     do editor e os checks vêm da v0 do escopo (`POST /baselines/{escopo}`). 409 se o banco já existe ou se o
-         *     servidor não tem a chave.
+         * @description Cadastra um banco num escopo que existe (`client` = o nome do escopo). A senha é cifrada com a HUB_SECRETS_KEY
+         *     do servidor e nunca volta. O banco recebe as versões do whitelabel e as do escopo dele no deploy. 409 se o
+         *     escopo não existe, se o banco já existe ou se o servidor não tem a chave.
          *
          */
         post: operations["createTargetAdmin"];
@@ -623,31 +648,6 @@ export interface paths {
         patch: operations["updateTargetAdmin"];
         trace?: never;
     };
-    "/admin/target-databases/{target_id}/baseline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                target_id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Tirar a v0 do escopo do cliente a partir deste banco (gestor)
-         * @description O deployer tira o schema do banco (`pg_dump --schema-only`) e o worker registra como a v0 do escopo do cliente.
-         *     Uma vez só: depois a v0 é fixa. 409 se o escopo já tem v0, se algum banco do cliente já está tirando ou se o
-         *     banco está desativado.
-         *
-         */
-        post: operations["requestTargetBaseline"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/baselines": {
         parameters: {
             query?: never;
@@ -664,30 +664,6 @@ export interface paths {
         get: operations["listBaselines"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/baselines/{scope}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Registrar a v0 de um escopo a partir de um arquivo (DBA)
-         * @description Para escopo ainda sem v0 (409 se já tem: ela é fixa). O caminho normal é tirar de um banco cadastrado
-         *     (`POST /admin/target-databases/{id}/baseline`). O SQL (dump só de schema, `pg_dump --schema-only -Fp`) vai
-         *     para `baselines/<escopo>.sql` na `main` do repositório de changelogs, num commit `baseline: <escopo>`. A v0
-         *     nunca é aplicada nos bancos: é o ponto de partida dos checks e do schema do escopo.
-         *
-         */
-        post: operations["setBaseline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1242,6 +1218,20 @@ export interface components {
             /** @description `GuidedInput` quando `mode` = `guided`; `SqlInput` quando `mode` = `sql`. */
             input: components["schemas"]["GuidedInput"] | components["schemas"]["SqlInput"];
         };
+        /** @description Um escopo cadastrado, com a v0 (fixa) e quantos bancos ativos ele tem. */
+        ScopeAdmin: {
+            name: components["schemas"]["Scope"];
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Login de quem cadastrou. */
+            created_by: string | null;
+            databases: number;
+            v0: components["schemas"]["Baseline"] | null;
+        };
+        ScopeCreate: {
+            name: string;
+            /** @description A v0: dump só de schema, em SQL puro. */
+            sql: string;
+        };
         /** @description Um banco de destino como o gestor vê. A senha nunca sai pela API. */
         TargetAdmin: {
             id: components["schemas"]["Id"];
@@ -1256,12 +1246,6 @@ export interface components {
             has_password: boolean;
             /** @description A conexão vem das variáveis de ambiente do deployer (testes), não do cadastro. */
             from_env: boolean;
-            /**
-             * @description A v0 do escopo do cliente, quando tirada deste banco: pending (pedida), running, captured (o worker registra), ok ou error (motivo em baseline_error).
-             * @enum {string|null}
-             */
-            baseline_status: "pending" | "running" | "captured" | "ok" | "error" | null;
-            baseline_error: string | null;
             created_at: components["schemas"]["Timestamp"];
         };
         TargetCreate: {
@@ -1285,8 +1269,6 @@ export interface components {
         Baseline: {
             id: components["schemas"]["Id"];
             scope: components["schemas"]["Scope"];
-            /** @description O banco de onde a v0 foi tirada (cliente/ambiente); nulo se veio de arquivo. */
-            source: string | null;
             file_path: string;
             /** @description Commit da main com o arquivo. */
             commit_sha: string;
@@ -1295,10 +1277,6 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /** @description Login de quem registrou; nulo quando veio do script. */
             created_by: string | null;
-        };
-        BaselineCreate: {
-            /** @description Dump só de schema em SQL puro (não o formato custom). */
-            sql: string;
         };
         ApiToken: {
             id: components["schemas"]["Id"];
@@ -2569,6 +2547,67 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listScopeAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `whitelabel` primeiro e depois os clientes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ScopeAdmin"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeCreate"];
+            };
+        };
+        responses: {
+            /** @description O escopo cadastrado, com a v0. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeAdmin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description Falha no Git. Nada foi gravado; dá para tentar de novo. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listTargetAdmin: {
         parameters: {
             query?: never;
@@ -2652,32 +2691,6 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
-    requestTargetBaseline: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                target_id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Pedido (`baseline_status` pending). */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TargetAdmin"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
     listBaselines: {
         parameters: {
             query?: never;
@@ -2700,45 +2713,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-        };
-    };
-    setBaseline: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                scope: components["schemas"]["Scope"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BaselineCreate"];
-            };
-        };
-        responses: {
-            /** @description A v0 registrada. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Baseline"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
-            /** @description Falha no Git. Nada foi gravado; dá para tentar de novo. */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
         };
     };
     listScopes: {

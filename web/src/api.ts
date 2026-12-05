@@ -1,5 +1,5 @@
 import type {
-  ApiToken, ApiTokenCreated, AppliedMigration, Baseline, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix,
+  ApiToken, ApiTokenCreated, AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix,
 } from "./types";
 
 export const API = "/api/v1";
@@ -54,8 +54,9 @@ export const api = {
     call<TargetAdmin>("/admin/target-databases", { method: "POST", body: JSON.stringify(body) }),
   updateTarget: (id: number, body: TargetUpdate) =>
     call<TargetAdmin>(`/admin/target-databases/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  listBaselines: () => call<{ items: Baseline[] }>("/baselines"),
-  requestTargetBaseline: (id: number) => call<TargetAdmin>(`/admin/target-databases/${id}/baseline`, { method: "POST" }),
+  listScopeAdmin: () => call<{ items: ScopeAdmin[] }>("/admin/scopes"),
+  createScope: (name: string, sql: string) =>
+    call<ScopeAdmin>("/admin/scopes", { method: "POST", body: JSON.stringify({ name, sql }) }),
   listUsers: (f: { q?: string; page?: number; perPage?: number }) =>
     call<{ items: UserAdmin[]; total: number; page: number; per_page: number }>(
       `/users${qs({ q: f.q, page: f.page ?? 1, per_page: f.perPage ?? 8 })}`),

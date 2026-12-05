@@ -12,8 +12,10 @@ from tests.test_users import gestor, make_user, sql  # noqa: F401 (fixture)
 @pytest.fixture()
 def nome(client):  # noqa: F811
     name = f"cad{uuid.uuid4().hex[:6]}"
+    sql(client, "INSERT INTO scopes (name) VALUES (%s)", (name,))     # o escopo existe antes dos bancos
     yield name
     sql(client, "DELETE FROM target_databases WHERE client = %s", (name,))
+    sql(client, "DELETE FROM scopes WHERE name = %s", (name,))
 
 
 BODY = {"environment": "dev", "host": "host.docker.internal", "port": 15100, "database": "teste",
@@ -32,14 +34,13 @@ def test_cadastro_cifra_a_senha(client, gestor, nome):  # noqa: F811
     t = r.json()
     assert (t["client"], t["environment"], t["has_password"], t["from_env"]) == (nome, "dev", True, False)
     assert (t["host"], t["port"], t["database"], t["username"]) == ("host.docker.internal", 15100, "teste", "hub_leitura")
-    assert "password" not in t and "s3nha" not in r.text and t["baseline_status"] is None
+    assert "password" not in t and "s3nha" not in r.text
     [row] = sql(client, "SELECT password_enc, created_by FROM target_databases WHERE id = %s", (t["id"],))
     assert b"s3nha" not in bytes(row["password_enc"]) and secrets.decrypt(row["password_enc"]) == "s3nha-s3creta"
     assert row["created_by"] == uid
     assert any(x["id"] == t["id"] for x in g.get(f"{API}/admin/target-databases").json()["items"])
-    # o cliente vira um escopo (sem ambiente), ao lado do whitelabel
-    scopes = [s["scope"] for s in g.get(f"{API}/scopes").json()["items"]]
-    assert nome in scopes and "whitelabel" in scopes
+    r = g.post(f"{API}/admin/target-databases", json={**BODY, "client": "naoexiste"})
+    assert r.status_code == 409 and "cadastre o escopo" in r.json()["detail"]
 
     assert g.post(f"{API}/admin/target-databases", json={**BODY, "client": nome}).status_code == 409   # já existe
     assert g.post(f"{API}/admin/target-databases", json={**BODY, "client": "Com Espaço"}).status_code == 400
@@ -70,23 +71,3 @@ def test_sem_a_chave_nao_cadastra(client, gestor, nome, monkeypatch):  # noqa: F
     g, _ = gestor
     r = g.post(f"{API}/admin/target-databases", json={**BODY, "client": nome})
     assert r.status_code == 409 and "HUB_SECRETS_KEY" in r.json()["detail"]
-
-
-def test_tirar_a_v0_uma_vez_so(client, gestor, nome):  # noqa: F811
-    """O gestor pede a v0 do escopo do cliente a partir de um banco dele; enquanto tira, outro pedido é recusado; com
-    a v0 registrada, ela é fixa."""
-    g, _ = gestor
-    t = g.post(f"{API}/admin/target-databases", json={**BODY, "client": nome}).json()
-    p = g.post(f"{API}/admin/target-databases", json={**BODY, "client": nome, "environment": "prod"}).json()
-    r = g.post(f"{API}/admin/target-databases/{p['id']}/baseline")
-    assert r.status_code == 202 and r.json()["baseline_status"] == "pending"
-    r = g.post(f"{API}/admin/target-databases/{t['id']}/baseline")
-    assert r.status_code == 409 and "sendo tirada" in r.json()["detail"]
-    sql(client, "UPDATE target_databases SET baseline_status = 'ok' WHERE id = %s", (p["id"],))
-    sql(client, """INSERT INTO baselines (scope, file_path, commit_sha, sha256, size_bytes, source)
-                   VALUES (%s, %s, 'a', 'b', 1, %s)""", (nome, f"baselines/{nome}.sql", f"{nome}/prod"))
-    try:
-        r = g.post(f"{API}/admin/target-databases/{t['id']}/baseline")
-        assert r.status_code == 409 and "fixa" in r.json()["detail"]
-    finally:
-        sql(client, "DELETE FROM baselines WHERE scope = %s", (nome,))

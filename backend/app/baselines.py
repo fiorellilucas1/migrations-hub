@@ -1,13 +1,10 @@
-"""Baseline = versão 0 de cada escopo, fixa.
+"""v0 de cada escopo, fixa.
 
-Cada escopo (`whitelabel` e cada cliente) tem uma v0: o schema (dump só de schema, em SQL puro) de um banco cadastrado
-do cliente, tirado uma vez pelo gestor em Gestão > Bancos. Ela vale para os três ambientes do cliente (débito técnico:
-na vida real cada ambiente difere) e **não muda mais**: registrar de novo é recusado. Fica no repositório de changelogs,
-na `main`, em `baselines/<escopo>.sql`, e em `hub.baselines` (com `source`, o banco de onde veio). A v0 nunca é
-aplicada no banco: é só o ponto de partida do schema do escopo e dos checks.
-
-Fluxo: o gestor pede (`target_databases.baseline_status = pending`); o deployer tira o schema (`captured`,
-app/deployer/baseline.py); o worker registra (`register_captured`, `ok`).
+O gestor cadastra o escopo (`whitelabel` ou um cliente) com a v0 dele: um dump só de schema, em SQL puro
+(`pg_dump --schema-only -Fp`). A do cliente vale para os três ambientes (débito técnico: na vida real cada ambiente
+difere). A v0 **não muda mais**: registrar de novo é recusado. Fica no repositório de changelogs, na `main`, em
+`baselines/<escopo>.sql`, e em `hub.baselines`. Nunca é aplicada no banco: é só o ponto de partida do schema do
+escopo e dos checks.
 
 Pelo terminal, para um escopo ainda sem v0 (dentro do container da API):
     python -m app.baselines <escopo> <arquivo.sql>      (ou scripts/set-baseline.sh)
@@ -63,7 +60,7 @@ def validate(scope: str, content: str) -> None:
 
 
 def register(conn: Connection, provider: GitProvider, *, scope: str, content: str,
-             user: dict[str, Any] | None = None, source: str | None = None) -> dict[str, Any]:
+             user: dict[str, Any] | None = None) -> dict[str, Any]:
     """Grava a v0 do escopo na `main` do repositório de changelogs e registra o commit. Recusa se o escopo já tem v0
     (ela é fixa). O schema do escopo fica desatualizado e o runner relê."""
     validate(scope, content)
@@ -78,51 +75,15 @@ def register(conn: Connection, provider: GitProvider, *, scope: str, content: st
     sha = provider.commit_main(file_path=file_path(scope), content=content, message=f"baseline: {scope}",
                                author_name=author[0], author_email=author[1])
     row = conn.execute(
-        """INSERT INTO baselines (scope, file_path, commit_sha, sha256, size_bytes, created_by, source)
-           VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+        """INSERT INTO baselines (scope, file_path, commit_sha, sha256, size_bytes, created_by)
+           VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
         (scope, file_path(scope), sha, hashlib.sha256(content.encode()).hexdigest(), len(content.encode()),
-         user["id"] if user else None, source)).fetchone()
+         user["id"] if user else None)).fetchone()
     conn.execute("UPDATE scope_schema SET main_version = -1 WHERE scope = %s", (scope,))
     return get(conn, row["id"])
 
 
-CAPTURED = """
-    SELECT t.id, t.client, t.environment, t.baseline_sql, u.id AS user_id, u.github_id, u.github_login, u.name
-    FROM target_databases t LEFT JOIN users u ON u.id = t.created_by
-    WHERE t.baseline_status = 'captured' {only}
-    ORDER BY t.id LIMIT 1
-    FOR UPDATE OF t SKIP LOCKED
-"""
-
-
-def register_captured(conn: Connection, provider: GitProvider, only_target_id: int | None = None) -> bool:
-    """Registra a v0 que o deployer tirou de um banco cadastrado (baseline_status captured) como a v0 do escopo do
-    cliente do banco. Roda no worker, que é quem grava no repositório de changelogs. Devolve False se não havia
-    nenhuma. `conn` em autocommit."""
-    from .git import GitError
-    with conn.transaction():
-        only = "AND t.id = %s" if only_target_id is not None else ""
-        row = conn.execute(CAPTURED.format(only=only), (only_target_id,) if only else ()).fetchone()
-        if row is None:
-            return False
-        scope = row["client"]
-        user = ({"id": row["user_id"], "github_id": row["github_id"], "github_login": row["github_login"],
-                 "name": row["name"]} if row["user_id"] else None)
-        try:
-            b = register(conn, provider, scope=scope, content=row["baseline_sql"], user=user,
-                         source=f"{row['client']}/{row['environment']}")
-        except (BaselineError, GitError) as e:
-            conn.execute("""UPDATE target_databases SET baseline_status = 'error', baseline_error = %s,
-                            baseline_sql = NULL WHERE id = %s""", (f"{type(e).__name__}: {e}"[:2000], row["id"]))
-            log.warning("v0 de %s não registrada: %s", scope, type(e).__name__)
-            return True
-        conn.execute("""UPDATE target_databases SET baseline_status = 'ok', baseline_at = now(), baseline_sql = NULL
-                        WHERE id = %s""", (row["id"],))
-        log.info("v0 de %s registrada: %s no commit %s", scope, b["file_path"], b["commit_sha"][:12])
-    return True
-
-
-SELECT = """SELECT b.id, b.scope, b.file_path, b.commit_sha, b.sha256, b.size_bytes, b.created_at, b.source,
+SELECT = """SELECT b.id, b.scope, b.file_path, b.commit_sha, b.sha256, b.size_bytes, b.created_at,
                    u.github_login AS created_by
             FROM baselines b LEFT JOIN users u ON u.id = b.created_by"""
 
@@ -156,6 +117,7 @@ def main() -> None:
             row = register(conn, make_provider(), scope=scope, content=content)
         except BaselineError as e:
             sys.exit(f"recusada: {e}")
+        conn.execute("INSERT INTO scopes (name) VALUES (%s) ON CONFLICT DO NOTHING", (scope,))
     print(f"baseline de {row['scope']} registrada: {row['file_path']} no commit {row['commit_sha'][:12]} "
           f"({row['size_bytes']} bytes, sha256 {row['sha256'][:12]})")
 

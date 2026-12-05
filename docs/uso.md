@@ -26,7 +26,7 @@ E a chave que cifra as senhas dos bancos de destino, que não se troca depois (t
 python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"   # vai em HUB_SECRETS_KEY
 ```
 
-Em `HUB_TARGET_ALLOWED`, liste os `host:porta` dos bancos de destino que o hub pode alcançar (ver [6.1](#61-bancos-de-destino)).
+Em `HUB_TARGET_ALLOWED`, liste os `host:porta` dos bancos de destino que o hub pode alcançar (ver [6](#6-escopos-v0-e-bancos)).
 
 Depois suba tudo. A primeira vez demora alguns minutos, porque as imagens são construídas:
 
@@ -61,7 +61,7 @@ Os DBAs do seed têm todas as permissões de escrita (criar, merge e deploy em d
 
 Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Alves).
 
-**Bancos e escopos:** o compose não traz banco de destino. Quem desenvolve cadastra os seus na tela **Gestão → Bancos** (ver [6.1](#61-bancos-de-destino)). O escopo de uma requisição é `whitelabel` (vale para todos os clientes) ou um cliente (por exemplo `teste`); o ambiente não é escopo, só entra no deploy. O schema do editor e o check partem da v0 do escopo (ver [6](#6-baseline-v0-de-cada-escopo)). Os exemplos abaixo usam um cliente `teste` com um banco em dev cadastrado.
+**Escopos e bancos:** o compose não traz escopo nem banco de destino. O gestor cadastra cada escopo com a v0 dele e os bancos do escopo em **Gestão → Escopos** (ver [6](#6-escopos-v0-e-bancos)). O escopo de uma requisição é `whitelabel` (vale para todos os clientes) ou um cliente (por exemplo `teste`); o ambiente não é escopo, só entra no deploy. Os exemplos abaixo usam um escopo `teste` com um banco em dev.
 
 **Baseline dos checks:** cada banco tem a v0 dele, tirada no cadastro. Escopo sem v0 usa a baseline fictícia [`db/seed/baseline_dev.sql`](../db/seed/baseline_dev.sql), que tem o schema `iam` com as tabelas `member` e `member_login`. Os exemplos abaixo usam essas tabelas; com a v0 de um banco de verdade, troque pelas tabelas dele.
 
@@ -159,7 +159,7 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 ### Gestão de usuários
 
-Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem duas abas: **Usuários** (abaixo) e **Bancos**, o cadastro dos bancos de destino (ver [6.1](#61-bancos-de-destino)).
+Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem duas abas: **Usuários** (abaixo) e **Escopos**, o cadastro dos escopos, com a v0 e os bancos de cada um (ver [6](#6-escopos-v0-e-bancos)).
 
 A aba Usuários lista todos os usuários, 8 por página, com busca por login ou nome. Cada linha tem:
 
@@ -565,34 +565,27 @@ A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o
 | Repositório de changelogs | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
 | Arquivo de um commit | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
 
-## 6. Baseline (v0) de cada escopo
+## 6. Escopos, v0 e bancos
 
-Cada escopo (`whitelabel` e cada cliente) tem uma **v0**: o schema de um banco cadastrado do cliente, tirado uma vez. Ela é o ponto de partida do schema do editor e dos checks, vale para os três ambientes do cliente (débito técnico: na vida real os ambientes diferem) e **não muda mais**. A v0 nunca é aplicada no banco.
+O gestor monta cada escopo em **Gestão → Escopos** (só gestor). Nunca cadastre banco real.
 
-1. Cadastre os bancos do cliente (ver [6.1](#61-bancos-de-destino)). Para o whitelabel, cadastre um banco com o cliente `whitelabel`.
-2. Em **Gestão → Bancos → v0 dos escopos**, na linha do cliente, escolha o banco (o padrão é o de prod) e clique em **Tirar a v0**. O deployer tira o `pg_dump --schema-only` e o worker grava em `baselines/<escopo>.sql` na `main` do repositório de changelogs (`GET /baselines` lista). A linha mostra "tirando a v0…" e depois "v0 fixa", com o banco de onde veio; se a conexão falhar, mostra o erro e dá para tentar de novo.
-3. O runner lê o schema do escopo (a coluna **Schema** mostra "lendo o schema…" e depois "schema lido").
+1. **Novo escopo:** o nome (`whitelabel` ou o cliente, minúsculas, números, `_` e `-`) e o arquivo da **v0**, o dump só de schema em SQL puro. Do cliente, use o dump de prod: ele vale para os três ambientes (débito técnico: na vida real os ambientes diferem).
 
-Com a v0 registrada, a tela não oferece mais nada naquela linha, e a API recusa trocar (409). Para um escopo ainda sem v0 cujo banco o hub não alcança, o DBA pode registrar de arquivo: `POST /baselines/{escopo}` com o SQL, ou `scripts/set-baseline.sh <escopo> <arquivo.sql|arquivo.dump>`.
+   ```bash
+   pg_dump --schema-only --no-owner --no-privileges -Fp -h <host> -U <usuario> <banco> > teste.sql
+   ```
+
+   **Cadastrar escopo** grava a v0 em `baselines/<escopo>.sql` na `main` do repositório de changelogs (`GET /baselines` lista) e o runner lê o schema do escopo. **A v0 é fixa:** não há como trocar.
+2. **Bancos do escopo:** no cartão do escopo, **+ Banco**: ambiente, host, porta, banco, usuário e senha. Antes, libere o `host:porta` em `HUB_TARGET_ALLOWED` no `.env` e recrie a API e o deployer (`docker compose up -d hub-api hub-deployer`); num banco fora da lista o deploy fica `failed`, sem o hub tocar nele. Para um banco numa porta da sua máquina, use `host.docker.internal` e a porta do host. A senha é cifrada no banco do hub (`HUB_SECRETS_KEY`) e nunca volta para a tela. **Editar** muda a conexão (a senha só se for preenchida); **Desativar** tira o banco das listas e dos deploys.
+3. **Próximo escopo:** a mesma coisa.
 
 - **Cada check** mostra a v0 que usou (`baselines/<escopo>.sql@<commit>`): no front, nos passos e log; na API, em `result.baseline`. O log do check diz o modelo copiado (`### modelo: main_..._v<N>`).
 - **Modelo por escopo:** o primeiro check de um escopo restaura a v0 num banco modelo e aplica as versões em cima, o que leva cerca de 14 s para 782 tabelas. Os seguintes copiam esse modelo e preparam em cerca de 1 s. O modelo é refeito quando entra uma versão nova.
-
-**Sem v0:** o escopo usa `<escopo>.sql|.dump` da pasta `HUB_BASELINES_DIR` e, por fim, a `HUB_BASELINE_FILE`.
-
-## 6.1 Bancos de destino
-
-O hub não traz banco de destino: quem desenvolve cadastra os seus (um Postgres da máquina ou de outro compose) na tela **Gestão → Bancos** (só gestor). Nunca cadastre banco real.
-
-1. No `.env`, libere o `host:porta` do banco em `HUB_TARGET_ALLOWED` e recrie a API e o deployer (`docker compose up -d hub-api hub-deployer`). O deployer só conecta nos `host:porta` dessa lista; num banco fora dela o deploy fica `failed`, sem o hub tocar nele. Para um banco publicado numa porta da sua máquina, use `host.docker.internal` e a porta do host (por exemplo `host.docker.internal:15100`).
-2. Em **Gestão → Bancos**, preencha cliente, ambiente, host, porta, banco, usuário e senha e clique em **Cadastrar**. A senha é cifrada no banco do hub (`HUB_SECRETS_KEY`) e nunca volta para a tela.
-3. Se o cliente ainda não tem v0, tire a v0 de um banco dele (ver [6](#6-baseline-v0-de-cada-escopo)).
-
-O cliente do banco vira um escopo da requisição. **Editar** muda a conexão (a senha só se for preenchida); **Desativar** tira o banco das listas e dos deploys.
+- **Escopo sem v0** (só os que já tinham banco antes da migration 0025) usa `<escopo>.sql|.dump` da pasta `HUB_BASELINES_DIR` e, por fim, a `HUB_BASELINE_FILE`. Pelo terminal, `scripts/set-baseline.sh <escopo> <arquivo.sql|arquivo.dump>` registra a v0 de um escopo que ainda não tem.
 
 Cuidados:
 - **A trava não sabe o que está atrás de uma porta liberada.** Não libere a porta de um túnel para banco real (`tsh proxy db` e parecidos).
-- **Usuário:** para tirar a v0 basta ler o schema; o deploy precisa de um usuário que altere o schema.
+- **Usuário:** o deploy precisa de um usuário que altere o schema.
 - **No primeiro deploy num banco**, o Liquibase cria a `databasechangelog` e a `databasechangeloglock` nele.
 
 ## 6.2 Testes de ponta a ponta (Playwright)

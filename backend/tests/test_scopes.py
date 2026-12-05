@@ -51,17 +51,15 @@ def test_schema_do_escopo(client):
 
 
 def test_lista_de_escopos(client):
-    """whitelabel primeiro e depois os clientes com banco ativo (um por cliente, sem ambiente)."""
-    sql(client, "INSERT INTO target_databases (client, environment, connection_ref) VALUES ('listado', 'dev', 'X'), "
-                "('listado', 'prod', 'X') ON CONFLICT DO NOTHING")
+    """whitelabel primeiro e depois os escopos cadastrados (hub.scopes)."""
+    sql(client, "INSERT INTO scopes (name) VALUES ('listado') ON CONFLICT DO NOTHING")
     sql(client, "INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES ('listado', 1, 'b', '{}') "
                 "ON CONFLICT DO NOTHING")
     try:
         items = login(client).get(f"{API}/scopes").json()["items"]
         scopes = [i["scope"] for i in items]
-        assert scopes[0] == "whitelabel" and scopes.count("listado") == 1 and "clientea" in scopes
-        assert not any(":" in x for x in scopes)
+        assert scopes[0] == "whitelabel" and "clientea" in scopes and scopes.count("listado") == 1
         assert {"scope": "listado", "schema_ready": True} in items
     finally:
         sql(client, "DELETE FROM scope_schema WHERE scope = 'listado'")
-        sql(client, "DELETE FROM target_databases WHERE client = 'listado'")
+        sql(client, "DELETE FROM scopes WHERE name = 'listado'")
