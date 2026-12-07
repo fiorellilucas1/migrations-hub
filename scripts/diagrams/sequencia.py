@@ -23,10 +23,10 @@ STEPS = [
         ("Pessoa / front", "hub-api", "GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)"),
     ]),
     ("2. Criar requisição", "#3b5bdb", [
-        ("Pessoa / front", "hub-api", "GET /scopes, /scopes/{escopo}/schema: navega pelo schema (lido pelo runner, 4b)"),
+        ("Pessoa / front", "hub-api", "GET /scopes, /scopes/{escopo}/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo runner, 4b)"),
         ("hub-api", "hub-db", "scope_schema (colunas, índices, FKs, sequências)"),
         ("Pessoa / front", "hub-api", "POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar"),
-        ("Pessoa / front", "hub-api", "POST /requests (pede can_create; guiado: 13 operações | SQL + rollback)"),
+        ("Pessoa / front", "hub-api", "POST /requests (pede can_create; escopo whitelabel ou cliente; guiado: 13 operações | SQL + rollback)"),
         ("hub-api", "hub-api", "generate(): YAML do changeset, com os fatos das colunas (rollback do default e da PK)"),
         ("hub-api", "hub-db", "INSERT requests (created_via = web; awaiting_publish | generation_failed)"),
     ]),
@@ -47,16 +47,17 @@ STEPS = [
     ("4. Checar", "#e8590c", [
         ("hub-runner", "hub-db", "pega check_runs queued (SKIP LOCKED); status checking"),
         ("hub-runner", "hub-git", "git show: arquivos da main + do PR"),
-        ("hub-runner", "check-db", "CREATE DATABASE run_<id> TEMPLATE baseline (por escopo)"),
-        ("hub-runner", "check-db", "Liquibase: update (main), update-sql → lint (Squawk + irreversible)"),
+        ("hub-runner", "check-db", "CREATE DATABASE run_<id> TEMPLATE main_<escopo>_<v0>_v<N> (a v0 + as versões do escopo)"),
+        ("hub-runner", "check-db", "Liquibase: update (o que falta da main), update-sql → lint (Squawk + irreversible)"),
         ("hub-runner", "check-db", "update, rollback-count-sql (guarda), rollback-count, update"),
         ("hub-runner", "hub-db", "result + status: awaiting_dba | rejected (+ decisão automática)"),
     ]),
     ("4b. Estado do schema por escopo (runner com a fila vazia)", "#e8590c", [
-        ("hub-runner", "hub-db", "escopos sem estado ou com a main mudada"),
-        ("hub-runner", "check-db", "CREATE DATABASE state_<escopo> TEMPLATE baseline; liquibase update (main)"),
+        ("hub-runner", "hub-db", "escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova"),
+        ("hub-runner", "hub-git", "git show main:baselines/<escopo>.sql (a v0) e os arquivos das versões"),
+        ("hub-runner", "check-db", "baseline_<sha> (a v0) → main_<escopo>_<v0>_v<N>: liquibase update (whitelabel or <cliente>)"),
         ("hub-runner", "check-db", "lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências"),
-        ("hub-runner", "hub-db", "UPSERT scope_schema (columns, objects, main_version); DROP state_<escopo>"),
+        ("hub-runner", "hub-db", "UPSERT scope_schema (columns, objects, main_version)"),
     ]),
     ("5. Revisão do DBA", "#9c36b5", [
         ("Pessoa / front", "hub-api", "POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)"),
@@ -69,13 +70,14 @@ STEPS = [
         ("hub-api", "hub-db", "version_number, merge_commit_sha; status merged"),
     ]),
     ("7. Deploy (linear: até a versão N)", "#0c8599", [
-        ("Pessoa / front", "hub-api", "GET /target-databases/{id}/pending (prévia, SQL do check)"),
-        ("Pessoa / front", "hub-api", "POST /deployments {target_database_id, to_version}"),
-        ("hub-api", "hub-db", "regras (can_deploy_<env do banco>; fora de dev, exige dev); INSERT deployments queued, um por versão"),
-        ("hub-deployer", "hub-db", "pega deployments queued (SKIP LOCKED + lock do banco); running"),
+        ("Pessoa / front", "hub-api", "GET /target-databases/{id}/pending (prévia: SQL do check e o motivo se fora da ordem)"),
+        ("Pessoa / front", "hub-api", "POST /deployments {target_database_id, to_version, override_reason?}"),
+        ("hub-api", "hub-db", "regras: can_deploy_<env>; ordem dev → stg → prod (409 com o motivo; DBA fura com motivo)"),
+        ("hub-api", "hub-db", "INSERT deployments queued, um por versão (override_reason quando furou a ordem)"),
+        ("hub-deployer", "hub-db", "pega deployments queued (SKIP LOCKED + lock do banco); running; decifra a senha"),
         ("hub-deployer", "banco de destino", "databasechangelog: já aplicada?"),
         ("hub-deployer", "hub-git", "git show <merge_commit_sha>:<arquivo>"),
-        ("hub-deployer", "banco de destino", "liquibase update (filtro do cliente, lock_timeout)"),
+        ("hub-deployer", "banco de destino", "liquibase update (whitelabel or <cliente>)"),
         ("hub-deployer", "hub-db", "succeeded | failed (+ canceled nas seguintes), log"),
     ]),
     ("8. Reverter uma versão (para a frente)", "#5f3dc4", [
@@ -94,6 +96,13 @@ STEPS = [
         ("Pessoa / front", "hub-api", "PATCH /users {changes} (as chaves acumuladas, em lote)"),
         ("hub-api", "hub-api", "regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca"),
         ("hub-api", "hub-db", "UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)"),
+    ]),
+    ("11. Escopos e bancos (só gestor: Gestão → Escopos)", "#e67700", [
+        ("Pessoa / front", "hub-api", "POST /admin/scopes {name, sql}: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)"),
+        ("hub-api", "hub-git", "commit na main: baselines/<escopo>.sql (a v0 é fixa: não há como trocar)"),
+        ("hub-api", "hub-db", "INSERT scopes + baselines (uma v0 por escopo); scope_schema refeito pelo runner (4b)"),
+        ("Pessoa / front", "hub-api", "POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}"),
+        ("hub-api", "hub-db", "INSERT target_databases (escopo precisa existir; senha cifrada com HUB_SECRETS_KEY)"),
     ]),
 ]
 
@@ -119,9 +128,10 @@ def svg() -> str:
     out.append("<title>Fluxo do hub em sequência</title>")
     out.append("<desc>Mensagens entre a pessoa (front), um cliente de IA pelo MCP, os serviços do hub e os bancos: login, "
                "criar a requisição pela tela (navegando pelo schema, com a prévia) ou pelo MCP (chave pessoal e prévia "
-               "obrigatória), publicar no Git, o estado do schema por escopo, checar (com o lint e a captura do SQL de rollback), revisão "
-               "do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira "
-               "versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões.</desc>")
+               "obrigatória), publicar no Git, o estado do schema por escopo (v0 + versões), checar (com o lint e a captura do SQL de rollback), revisão "
+               "do DBA, merge, deploy linear até a versão N na ordem dev → stg → prod, reverter uma versão para a frente (uma requisição que vira "
+               "versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões e "
+               "cadastra os escopos (com a v0) e os bancos de cada escopo.</desc>")
     out.append("""<style>
 .bg{fill:#ffffff}.lane{fill:#eef2ff;stroke:#4c6ef5;stroke-width:1.5}.lname{fill:#1f2328;font-size:15px;font-weight:700}
 .life{stroke:#adb5bd;stroke-width:1;stroke-dasharray:4 4}.lbl{fill:#1f2328;font-size:12.5px}.arrow{stroke:#495057;stroke-width:1.4;fill:none}

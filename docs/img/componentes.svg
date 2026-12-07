@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 820" width="1400" height="820" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>Componentes do migrations-hub</title>
-  <desc>Tudo roda numa máquina com docker compose. A hub-api fala com o GitHub (login OAuth do GitHub App e a reconferência da org, com a chave montada de secrets/) e atende o MCP em /api/v1/mcp (Claude Code, Cursor). A baseline de cada escopo fica no repositório de changelogs (baselines/ no host é a transição); o runner monta, além dos run_id dos checks, um modelo main_escopo_vN por escopo, que os checks copiam e de onde lê o schema. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina; depois dele, o hub-seed aplica o seed de desenvolvimento (usuários) no hub-db e também termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e no hub-api (merge) e só leitura no hub-runner; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de seed (db/seed/dev_seed.sql) é montado só leitura no hub-seed; o arquivo de baseline é montado só leitura no hub-runner. Os bancos de destino ficam fora do compose: cada pessoa cadastra os seus e põe a conexão no targets.env. O hub-deployer, na rede default, lê a fila de deploys no hub-db por SQL, lê os arquivos no hub-git (só leitura) e aplica com o Liquibase nos bancos de destino.</desc>
+  <desc>Tudo roda numa máquina com docker compose. A hub-api fala com o GitHub (login OAuth do GitHub App e a reconferência da org, com a chave montada de secrets/) e atende o MCP em /api/v1/mcp (Claude Code, Cursor). A v0 de cada escopo (whitelabel ou um cliente), subida pelo gestor em Gestão → Escopos, fica no repositório de changelogs em baselines/escopo.sql (a pasta baselines/ do host só vale para escopo sem v0 cadastrada); o runner monta, além dos run_id dos checks, um modelo main_escopo_v0_vN por escopo (a v0 + as versões do escopo), que os checks copiam e de onde lê o schema do editor. Fora dela, o navegador abre o hub-web em 127.0.0.1:8080, que repassa /api para o hub-api; curl e Swagger acessam o hub-api em 127.0.0.1:8000 e um psql opcional acessa o hub-db em 127.0.0.1:HUB_DB_PORT. Na rede default ficam hub-web, hub-api, hub-worker, hub-runner, hub-db e hub-migrate. A rede interna checks contém o check-db e também o hub-runner, que está nas duas redes. hub-api, hub-worker e hub-runner se conectam ao hub-db por SQL; o hub-migrate aplica o schema no hub-db e termina; depois dele, o hub-seed aplica o seed de desenvolvimento (usuários) no hub-db e também termina. O hub-runner cria um banco run_id por check no check-db. Volumes e arquivos ficam fora das redes: hub-git é montado com escrita no hub-worker e no hub-api (merge e v0) e só leitura no hub-runner e no hub-deployer; hub-db-data guarda os dados do hub-db; a pasta db/changelog é montada só leitura no hub-migrate; o arquivo de seed (db/seed/dev_seed.sql) é montado só leitura no hub-seed; a pasta de baselines é montada só leitura no hub-runner. Os bancos de destino ficam fora do compose: o gestor cadastra cada um dentro de um escopo, na tela, e a senha fica cifrada no hub-db com HUB_SECRETS_KEY. O hub-deployer, na rede default, lê a fila de deploys no hub-db por SQL, lê os arquivos no hub-git (só leitura) e decifra a senha e aplica com o Liquibase nos bancos de destino, só nos host:porta de HUB_TARGET_ALLOWED.</desc>
   <style>
     .bg { fill: #ffffff; }
     .host { fill: #fafbfc; stroke: #8b93a1; stroke-width: 1.5; }
@@ -82,7 +82,7 @@
   <!-- serviços -->
   <rect class="svc" x="1112" y="470" width="200" height="70" rx="10"/>
   <text class="title mono" x="1212" y="500" text-anchor="middle">hub-deployer</text>
-  <text class="sub" x="1212" y="520" text-anchor="middle">deploy · lê hub-git (ro)</text>
+  <text class="sub" x="1212" y="520" text-anchor="middle">deploy · decifra a senha</text>
   <rect class="svc" x="300" y="182" width="200" height="70" rx="10"/>
   <text class="title mono" x="400" y="212" text-anchor="middle">hub-api</text>
   <text class="sub" x="400" y="232" text-anchor="middle">FastAPI · API e MCP</text>
@@ -118,25 +118,22 @@
   <path class="store" d="M310,604 v50 a90,11 0 0 0 180,0 v-50"/>
   <ellipse class="store-top" cx="400" cy="604" rx="90" ry="11"/>
   <text class="title mono" x="400" y="634" text-anchor="middle">check-db</text>
-  <text class="sub" x="400" y="652" text-anchor="middle">run_&lt;id&gt; · main_&lt;escopo&gt;_v&lt;N&gt;</text>
+  <text class="sub" x="400" y="652" text-anchor="middle">run_&lt;id&gt; · modelo por escopo</text>
 
   <!-- target-db -->
   <path class="store" d="M1122,604 v50 a90,11 0 0 0 180,0 v-50"/>
   <ellipse class="store-top" cx="1212" cy="604" rx="90" ry="11"/>
   <text class="title mono" x="1212" y="634" text-anchor="middle">bancos de destino</text>
-  <text class="sub" x="1212" y="652" text-anchor="middle">cadastrados por quem desenvolve</text>
+  <text class="sub" x="1212" y="652" text-anchor="middle">Gestão → Escopos</text>
   <!-- volumes e arquivos (fora das redes) -->
-  <path class="file" d="M1102,728 h178 l22,22 v34 h-200 z"/>
-  <text class="title mono" x="1202" y="756" text-anchor="middle" font-size="12">targets.env</text>
-  <text class="sub" x="1202" y="774" text-anchor="middle">conexões · fora do Git</text>
   <path class="vol" d="M45,390 v48 a75,10 0 0 0 150,0 v-48"/>
   <ellipse class="vol-top" cx="120" cy="390" rx="75" ry="10"/>
   <text class="title mono" x="120" y="420" text-anchor="middle" font-size="14">hub-git</text>
-  <text class="sub" x="120" y="438" text-anchor="middle">volume · repo bare</text>
+  <text class="sub" x="120" y="438" text-anchor="middle">repo bare · com as v0</text>
 
   <path class="file" d="M45,596 h128 l22,22 v42 h-150 z"/>
   <text class="title mono" x="120" y="630" text-anchor="middle" font-size="13">baselines/</text>
-  <text class="sub" x="120" y="648" text-anchor="middle">transição · host</text>
+  <text class="sub" x="120" y="648" text-anchor="middle">só escopo sem v0</text>
 
   <path class="vol" d="M620,604 v40 a80,10 0 0 0 160,0 v-40"/>
   <ellipse class="vol-top" cx="700" cy="604" rx="80" ry="10"/>
@@ -188,8 +185,6 @@
   <line class="conn" x1="1212" y1="540" x2="1212" y2="591" marker-end="url(#a)"/>
   <text class="lbl" x="1222" y="582">liquibase update</text>
   <!-- montagens -->
-  <path class="mount" d="M1302,760 C1345,760 1345,640 1302,640"/>
-  <text class="lbl-vol" x="1344" y="704">ro</text>
   <path class="mount" d="M195,382 C245,382 245,232 300,232"/>
   <text class="lbl-vol" x="232" y="262" text-anchor="middle">rw</text>
 
@@ -228,5 +223,5 @@
   <text class="sub" x="120" y="228" text-anchor="middle">chave do GitHub App</text>
   <path class="mount" d="M195,214 H300"/>
   <text class="lbl-vol" x="247" y="207" text-anchor="middle">ro</text>
-  <text class="lbl" x="40" y="796">Bancos de destino fora do compose: targets.env + HUB_TARGET_ALLOWED (host.docker.internal ou a rede hub-bancos-teste).</text>
+  <text class="lbl" x="40" y="796">Bancos de destino: cadastrados no escopo (senha cifrada no hub-db, HUB_SECRETS_KEY); o deployer só conecta nos host:porta de HUB_TARGET_ALLOWED.</text>
 </svg>

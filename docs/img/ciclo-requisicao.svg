@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 800" width="1500" height="800" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Ciclo de vida de uma requisição</title>
-<desc>Cada coluna é uma etapa do fluxo (criar pela tela ou pelo MCP; merge e deploy pedem as permissões can_merge e can_deploy do ambiente), com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking; ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a awaiting_checks. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para awaiting_publish e gera commit novo. Depois do merge, a requisição fica em merged; o deploy tem um status próprio por versão e banco: POST /deployments cria deployments em queued, o hub-deployer leva a running e, ao terminar, a succeeded ou failed; depois de uma falha, os seguintes do mesmo banco ficam canceled. Desfazer uma versão é revertê-la para a frente (POST /versions/N/revert cria uma requisição que vira uma versão nova); o rollback direto é só de emergência.</desc>
+<desc>Cada coluna é uma etapa do fluxo (criar pela tela ou pelo MCP; o escopo é whitelabel ou um cliente; merge e deploy pedem as permissões can_merge e can_deploy do ambiente), com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking (o check roda num banco copiado da v0 do escopo com as versões que valem para ele); ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a awaiting_checks. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para awaiting_publish e gera commit novo. Depois do merge, a requisição fica em merged; o deploy tem um status próprio por versão e banco: POST /deployments cria deployments em queued, na ordem dev → stg → prod (fora dela, 409, a menos que um DBA fure com motivo), o hub-deployer leva a running e, ao terminar, a succeeded ou failed; depois de uma falha, os seguintes do mesmo banco ficam canceled. Desfazer uma versão é revertê-la para a frente (POST /versions/N/revert cria uma requisição que vira uma versão nova); o rollback direto é só de emergência.</desc>
 <style>
  .bg{fill:#ffffff}
  .band{fill:#f6f8fa;stroke:#d0d7de}
@@ -44,6 +44,7 @@
 <text class="ln" x="34" y="111">ou criar_requisicao pelo MCP</text>
 <text class="ln" x="34" y="128">gera o arquivo (em memória)</text>
 <text class="ln" x="34" y="145">grava: requests (created_via)</text>
+<text class="ln" x="34" y="162">escopo: whitelabel ou cliente</text>
 <line x1="30" y1="176" x2="245" y2="176" stroke="#d0d7de" stroke-width="1"/>
 <rect class="band" x="265" y="14" width="235" height="772" rx="10"/>
 <text class="bt" x="279" y="38">3. Publicar no Git</text>
@@ -64,7 +65,7 @@
 <rect class="chip" x="524" y="76" width="62" height="20" rx="10"/>
 <text class="ct" x="555.0" y="90" text-anchor="middle">hub-git</text>
 <text class="ln" x="524" y="120">fila: check_runs em queued</text>
-<text class="ln" x="524" y="137">Liquibase em run_&lt;id&gt;</text>
+<text class="ln" x="524" y="137">run_&lt;id&gt; = v0 + versões do escopo</text>
 <text class="ln" x="524" y="154">grava: resultado, decisão auto.</text>
 <line x1="520" y1="176" x2="735" y2="176" stroke="#d0d7de" stroke-width="1"/>
 <rect class="band" x="755" y="14" width="235" height="772" rx="10"/>
@@ -98,10 +99,10 @@
 <text class="ct" x="1346.0" y="64" text-anchor="middle">hub-api</text>
 <rect class="chip" x="1381" y="50" width="94" height="20" rx="10"/>
 <text class="ct" x="1428.0" y="64" text-anchor="middle">hub-deployer</text>
-<rect class="chip" x="1259" y="76" width="76" height="20" rx="10"/>
-<text class="ct" x="1297.0" y="90" text-anchor="middle">target-db</text>
+<rect class="chip" x="1259" y="76" width="118" height="20" rx="10"/>
+<text class="ct" x="1318.0" y="90" text-anchor="middle">bancos do escopo</text>
 <text class="ln" x="1259" y="120">POST /deployments (até a versão N)</text>
-<text class="ln" x="1259" y="137">reverter = versão nova</text>
+<text class="ln" x="1259" y="137">ordem dev → stg → prod (DBA fura)</text>
 <text class="ln" x="1259" y="154">grava: deployments, databasechangelog</text>
 <text class="ln" x="1259" y="170">pede can_deploy_&lt;ambiente&gt;</text>
 <line x1="1255" y1="176" x2="1470" y2="176" stroke="#d0d7de" stroke-width="1"/>
@@ -181,6 +182,7 @@
 <text class="ln" x="1258" y="709">succeeded sem rodar o Liquibase</text>
 <text class="ln" x="1258" y="733">rollback de emergência: mesmos</text>
 <text class="ln" x="1258" y="749">status, um por versão, do topo</text>
+<text class="ln" x="1258" y="773">reverter = versão nova</text>
 <text class="ln" x="34" y="740">Cada coluna é uma etapa.</text>
 <text class="ln" x="34" y="756">O status dentro dela é o que</text>
 <text class="ln" x="34" y="772">o serviço da etapa pega.</text>
