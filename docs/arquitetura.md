@@ -51,6 +51,7 @@ Precisa de um **GitHub App** instalado na org com a permissão *Members: read* (
 sequenceDiagram
     autonumber
     participant P as Pessoa / front
+    participant AI as Claude (MCP)
     participant API as hub-api
     participant DB as hub-db
     participant W as hub-worker
@@ -70,10 +71,22 @@ sequenceDiagram
     end
     rect rgba(59, 91, 219, 0.12)
         Note over P,TDB: 2. Criar requisição
+        P->>API: GET /scopes, /scopes/#123;escopo#125;/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo runner, 4b)
+        API->>DB: scope_schema (colunas, índices, FKs, sequências)
         P->>API: POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar
-        P->>API: POST /requests (pede can_create, guiado: 13 operações | SQL + rollback)
-        API->>API: generate(): YAML ou SQL do changeset
-        API->>DB: INSERT requests (awaiting_publish | generation_failed)
+        P->>API: POST /requests (pede can_create, escopo whitelabel ou cliente, guiado: 13 operações | SQL + rollback)
+        API->>API: generate(): YAML do changeset, com os fatos das colunas (rollback do default e da PK)
+        API->>DB: INSERT requests (created_via = web, awaiting_publish | generation_failed)
+    end
+    rect rgba(25, 113, 194, 0.12)
+        Note over P,TDB: 2b. Criar pelo MCP (Claude Code, Cursor, VS Code)
+        P->>API: Integrar ao Claude: POST /me/tokens → chave hub_... (aparece uma vez)
+        API->>DB: INSERT api_tokens (só o SHA-256)
+        AI->>API: POST /api/v1/mcp (Bearer hub_...): listar_escopos, descrever_schema
+        API->>DB: a cada ferramenta: chave válida, dono ativo (e na org), last_used_at
+        AI->>API: previa_requisicao → erros | preview_id (HMAC do conteúdo)
+        AI->>API: criar_requisicao(requisicao, preview_id), depois da confirmação da pessoa
+        API->>DB: INSERT requests (created_via = mcp), segue na etapa 3
     end
     rect rgba(47, 158, 68, 0.12)
         Note over P,TDB: 3. Publicar no Git
@@ -85,10 +98,18 @@ sequenceDiagram
         Note over P,TDB: 4. Checar
         R->>DB: pega check_runs queued (SKIP LOCKED), status checking
         R->>GIT: git show: arquivos da main + do PR
-        R->>CDB: CREATE DATABASE run_#lt;id#gt; TEMPLATE main_#lt;escopo#gt;_v#lt;N#gt; (baseline + main)
+        R->>CDB: CREATE DATABASE run_#lt;id#gt; TEMPLATE main_#lt;escopo#gt;_#lt;v0#gt;_v#lt;N#gt; (a v0 + as versões do escopo)
         R->>CDB: Liquibase: update (o que falta da main), update-sql → lint (Squawk + irreversible)
         R->>CDB: update, rollback-count-sql (guarda), rollback-count, update
         R->>DB: result + status: awaiting_dba | rejected (+ decisão automática)
+    end
+    rect rgba(232, 89, 12, 0.12)
+        Note over P,TDB: 4b. Estado do schema por escopo (runner com a fila vazia)
+        R->>DB: escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova
+        R->>GIT: git show main:baselines/#lt;escopo#gt;.sql (a v0) e os arquivos das versões
+        R->>CDB: baseline_#lt;sha#gt; (a v0) → main_#lt;escopo#gt;_#lt;v0#gt;_v#lt;N#gt;: liquibase update (whitelabel or #lt;cliente#gt;)
+        R->>CDB: lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências
+        R->>DB: UPSERT scope_schema (columns, objects, main_version)
     end
     rect rgba(156, 54, 181, 0.12)
         Note over P,TDB: 5. Revisão do DBA
@@ -104,13 +125,14 @@ sequenceDiagram
     end
     rect rgba(12, 133, 153, 0.12)
         Note over P,TDB: 7. Deploy (linear: até a versão N)
-        P->>API: GET /target-databases/#123;id#125;/pending (prévia, SQL do check)
-        P->>API: POST /deployments #123;target_database_id, to_version#125;
-        API->>DB: regras (can_deploy_#lt;env do banco#gt;, fora de dev, exige dev), INSERT deployments queued, um por versão
-        D->>DB: pega deployments queued (SKIP LOCKED + lock do banco), running
+        P->>API: GET /target-databases/#123;id#125;/pending (prévia: SQL do check e o motivo se fora da ordem)
+        P->>API: POST /deployments #123;target_database_id, to_version, override_reason?#125;
+        API->>DB: regras: can_deploy_#lt;env#gt;, ordem dev → stg → prod (409 com o motivo, DBA fura com motivo)
+        API->>DB: INSERT deployments queued, um por versão (override_reason quando furou a ordem)
+        D->>DB: pega deployments queued (SKIP LOCKED + lock do banco), running, decifra a senha
         D->>TDB: databasechangelog: já aplicada?
         D->>GIT: git show #lt;merge_commit_sha#gt;:#lt;arquivo#gt;
-        D->>TDB: liquibase update (filtro do cliente, lock_timeout)
+        D->>TDB: liquibase update (whitelabel or #lt;cliente#gt;)
         D->>DB: succeeded | failed (+ canceled nas seguintes), log
     end
     rect rgba(95, 61, 196, 0.12)
@@ -132,6 +154,14 @@ sequenceDiagram
         P->>API: PATCH /users #123;changes#125; (as chaves acumuladas, em lote)
         API->>API: regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca
         API->>DB: UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)
+    end
+    rect rgba(230, 119, 0, 0.12)
+        Note over P,TDB: 11. Escopos e bancos (só gestor: Gestão → Escopos)
+        P->>API: POST /admin/scopes #123;name, sql#125;: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)
+        API->>GIT: commit na main: baselines/#lt;escopo#gt;.sql (a v0 é fixa: não há como trocar)
+        API->>DB: INSERT scopes + baselines (uma v0 por escopo), scope_schema refeito pelo runner (4b)
+        P->>API: POST /admin/target-databases #123;client = escopo, ambiente, host, porta, banco, usuário, senha#125;
+        API->>DB: INSERT target_databases (escopo precisa existir, senha cifrada com HUB_SECRETS_KEY)
     end
 ```
 

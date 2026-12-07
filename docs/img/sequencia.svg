@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2085 2838" width="2085" height="2838" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2085 3138" width="2085" height="3138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Fluxo do hub em sequência</title>
-<desc>Mensagens entre a pessoa (front), um cliente de IA pelo MCP, os serviços do hub e os bancos: login, criar a requisição pela tela (navegando pelo schema, com a prévia) ou pelo MCP (chave pessoal e prévia obrigatória), publicar no Git, o estado do schema por escopo, checar (com o lint e a captura do SQL de rollback), revisão do DBA, merge, deploy linear até a versão N, reverter uma versão para a frente (uma requisição que vira versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões.</desc>
+<desc>Mensagens entre a pessoa (front), um cliente de IA pelo MCP, os serviços do hub e os bancos: login, criar a requisição pela tela (navegando pelo schema, com a prévia) ou pelo MCP (chave pessoal e prévia obrigatória), publicar no Git, o estado do schema por escopo (v0 + versões), checar (com o lint e a captura do SQL de rollback), revisão do DBA, merge, deploy linear até a versão N na ordem dev → stg → prod, reverter uma versão para a frente (uma requisição que vira versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões e cadastra os escopos (com a v0) e os bancos de cada escopo.</desc>
 <style>
 .bg{fill:#ffffff}.lane{fill:#eef2ff;stroke:#4c6ef5;stroke-width:1.5}.lname{fill:#1f2328;font-size:15px;font-weight:700}
 .life{stroke:#adb5bd;stroke-width:1;stroke-dasharray:4 4}.lbl{fill:#1f2328;font-size:12.5px}.arrow{stroke:#495057;stroke-width:1.4;fill:none}
@@ -8,7 +8,7 @@
 @media (prefers-color-scheme: dark){.bg{fill:#0d1117}.lane{fill:#16223b;stroke:#6d8cff}.lname,.lbl{fill:#e6edf3}.life{stroke:#484f58}.arrow{stroke:#9198a1}.head{fill:#9198a1}}
 </style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
-<rect class="bg" x="0" y="0" width="2085" height="2838"/>
+<rect class="bg" x="0" y="0" width="2085" height="3138"/>
 <rect x="14" y="96" width="2057" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="117" fill="#3b5bdb">1. Login</text>
 <rect x="14" y="372" width="2057" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
@@ -19,48 +19,50 @@
 <text class="stitle" x="30" y="969" fill="#2f9e44">3. Publicar no Git</text>
 <rect x="14" y="1112" width="2057" height="250" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1133" fill="#e8590c">4. Checar</text>
-<rect x="14" y="1378" width="2057" height="182" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
+<rect x="14" y="1378" width="2057" height="216" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1399" fill="#e8590c">4b. Estado do schema por escopo (runner com a fila vazia)</text>
-<rect x="14" y="1576" width="2057" height="114" rx="10" fill="#9c36b5" fill-opacity="0.05" stroke="#9c36b5" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1597" fill="#9c36b5">5. Revisão do DBA</text>
-<rect x="14" y="1706" width="2057" height="182" rx="10" fill="#c92a2a" fill-opacity="0.05" stroke="#c92a2a" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1727" fill="#c92a2a">6. Merge</text>
-<rect x="14" y="1904" width="2057" height="318" rx="10" fill="#0c8599" fill-opacity="0.05" stroke="#0c8599" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1925" fill="#0c8599">7. Deploy (linear: até a versão N)</text>
-<rect x="14" y="2238" width="2057" height="158" rx="10" fill="#5f3dc4" fill-opacity="0.05" stroke="#5f3dc4" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="2259" fill="#5f3dc4">8. Reverter uma versão (para a frente)</text>
-<rect x="14" y="2412" width="2057" height="182" rx="10" fill="#868e96" fill-opacity="0.05" stroke="#868e96" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="2433" fill="#868e96">9. Rollback de emergência (só o banco, sem requisição)</text>
-<rect x="14" y="2610" width="2057" height="192" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="2631" fill="#e67700">10. Gestão (só gestor: can_manage_users)</text>
-<line class="life" x1="120" y1="70" x2="120" y2="2828"/>
+<rect x="14" y="1610" width="2057" height="114" rx="10" fill="#9c36b5" fill-opacity="0.05" stroke="#9c36b5" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1631" fill="#9c36b5">5. Revisão do DBA</text>
+<rect x="14" y="1740" width="2057" height="182" rx="10" fill="#c92a2a" fill-opacity="0.05" stroke="#c92a2a" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1761" fill="#c92a2a">6. Merge</text>
+<rect x="14" y="1938" width="2057" height="352" rx="10" fill="#0c8599" fill-opacity="0.05" stroke="#0c8599" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="1959" fill="#0c8599">7. Deploy (linear: até a versão N)</text>
+<rect x="14" y="2306" width="2057" height="158" rx="10" fill="#5f3dc4" fill-opacity="0.05" stroke="#5f3dc4" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="2327" fill="#5f3dc4">8. Reverter uma versão (para a frente)</text>
+<rect x="14" y="2480" width="2057" height="182" rx="10" fill="#868e96" fill-opacity="0.05" stroke="#868e96" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="2501" fill="#868e96">9. Rollback de emergência (só o banco, sem requisição)</text>
+<rect x="14" y="2678" width="2057" height="192" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="2699" fill="#e67700">10. Gestão (só gestor: can_manage_users)</text>
+<rect x="14" y="2886" width="2057" height="216" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="2907" fill="#e67700">11. Escopos e bancos (só gestor: Gestão → Escopos)</text>
+<line class="life" x1="120" y1="70" x2="120" y2="3128"/>
 <rect class="lane" x="28" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="120" y="53" text-anchor="middle">Pessoa / front</text>
-<line class="life" x1="325" y1="70" x2="325" y2="2828"/>
+<line class="life" x1="325" y1="70" x2="325" y2="3128"/>
 <rect class="lane" x="233" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="325" y="53" text-anchor="middle">Claude (MCP)</text>
-<line class="life" x1="530" y1="70" x2="530" y2="2828"/>
+<line class="life" x1="530" y1="70" x2="530" y2="3128"/>
 <rect class="lane" x="438" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="530" y="53" text-anchor="middle">hub-api</text>
-<line class="life" x1="735" y1="70" x2="735" y2="2828"/>
+<line class="life" x1="735" y1="70" x2="735" y2="3128"/>
 <rect class="lane" x="643" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="735" y="53" text-anchor="middle">hub-db</text>
-<line class="life" x1="940" y1="70" x2="940" y2="2828"/>
+<line class="life" x1="940" y1="70" x2="940" y2="3128"/>
 <rect class="lane" x="848" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="940" y="53" text-anchor="middle">hub-worker</text>
-<line class="life" x1="1145" y1="70" x2="1145" y2="2828"/>
+<line class="life" x1="1145" y1="70" x2="1145" y2="3128"/>
 <rect class="lane" x="1053" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1145" y="53" text-anchor="middle">hub-git</text>
-<line class="life" x1="1350" y1="70" x2="1350" y2="2828"/>
+<line class="life" x1="1350" y1="70" x2="1350" y2="3128"/>
 <rect class="lane" x="1258" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1350" y="53" text-anchor="middle">hub-runner</text>
-<line class="life" x1="1555" y1="70" x2="1555" y2="2828"/>
+<line class="life" x1="1555" y1="70" x2="1555" y2="3128"/>
 <rect class="lane" x="1463" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1555" y="53" text-anchor="middle">check-db</text>
-<line class="life" x1="1760" y1="70" x2="1760" y2="2828"/>
+<line class="life" x1="1760" y1="70" x2="1760" y2="3128"/>
 <rect class="lane" x="1668" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1760" y="53" text-anchor="middle">hub-deployer</text>
-<line class="life" x1="1965" y1="70" x2="1965" y2="2828"/>
+<line class="life" x1="1965" y1="70" x2="1965" y2="3128"/>
 <rect class="lane" x="1873" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1965" y="53" text-anchor="middle">banco de destino</text>
 <line class="arrow" x1="120" y1="142" x2="526" y2="142" marker-end="url(#a)"/>
@@ -76,13 +78,13 @@
 <line class="arrow" x1="120" y1="322" x2="526" y2="322" marker-end="url(#a)"/>
 <text class="lbl" x="130" y="316">GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)</text>
 <line class="arrow" x1="120" y1="418" x2="526" y2="418" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="412">GET /scopes, /scopes/{escopo}/schema: navega pelo schema (lido pelo runner, 4b)</text>
+<text class="lbl" x="130" y="412">GET /scopes, /scopes/{escopo}/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo runner, 4b)</text>
 <line class="arrow" x1="530" y1="452" x2="731" y2="452" marker-end="url(#a)"/>
 <text class="lbl" x="540" y="446">scope_schema (colunas, índices, FKs, sequências)</text>
 <line class="arrow" x1="120" y1="486" x2="526" y2="486" marker-end="url(#a)"/>
 <text class="lbl" x="130" y="480">POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar</text>
 <line class="arrow" x1="120" y1="520" x2="526" y2="520" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="514">POST /requests (pede can_create; guiado: 13 operações | SQL + rollback)</text>
+<text class="lbl" x="130" y="514">POST /requests (pede can_create; escopo whitelabel ou cliente; guiado: 13 operações | SQL + rollback)</text>
 <path class="arrow" d="M530,550 h44 v16 h-40" marker-end="url(#a)"/>
 <text class="lbl" x="582" y="562">generate(): YAML do changeset, com os fatos das colunas (rollback do default e da PK)</text>
 <line class="arrow" x1="530" y1="598" x2="731" y2="598" marker-end="url(#a)"/>
@@ -112,69 +114,83 @@
 <line class="arrow" x1="1350" y1="1192" x2="1149" y2="1192" marker-end="url(#a)"/>
 <text class="lbl" x="1155" y="1186">git show: arquivos da main + do PR</text>
 <line class="arrow" x1="1350" y1="1226" x2="1551" y2="1226" marker-end="url(#a)"/>
-<text class="lbl" x="1360" y="1220">CREATE DATABASE run_&lt;id&gt; TEMPLATE baseline (por escopo)</text>
+<text class="lbl" x="1360" y="1220">CREATE DATABASE run_&lt;id&gt; TEMPLATE main_&lt;escopo&gt;_&lt;v0&gt;_v&lt;N&gt; (a v0 + as versões do escopo)</text>
 <line class="arrow" x1="1350" y1="1260" x2="1551" y2="1260" marker-end="url(#a)"/>
-<text class="lbl" x="1360" y="1254">Liquibase: update (main), update-sql → lint (Squawk + irreversible)</text>
+<text class="lbl" x="1360" y="1254">Liquibase: update (o que falta da main), update-sql → lint (Squawk + irreversible)</text>
 <line class="arrow" x1="1350" y1="1294" x2="1551" y2="1294" marker-end="url(#a)"/>
 <text class="lbl" x="1360" y="1288">update, rollback-count-sql (guarda), rollback-count, update</text>
 <line class="arrow" x1="1350" y1="1328" x2="739" y2="1328" marker-end="url(#a)"/>
 <text class="lbl" x="745" y="1322">result + status: awaiting_dba | rejected (+ decisão automática)</text>
 <line class="arrow" x1="1350" y1="1424" x2="739" y2="1424" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="1418">escopos sem estado ou com a main mudada</text>
-<line class="arrow" x1="1350" y1="1458" x2="1551" y2="1458" marker-end="url(#a)"/>
-<text class="lbl" x="1360" y="1452">CREATE DATABASE state_&lt;escopo&gt; TEMPLATE baseline; liquibase update (main)</text>
+<text class="lbl" x="745" y="1418">escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova</text>
+<line class="arrow" x1="1350" y1="1458" x2="1149" y2="1458" marker-end="url(#a)"/>
+<text class="lbl" x="1155" y="1452">git show main:baselines/&lt;escopo&gt;.sql (a v0) e os arquivos das versões</text>
 <line class="arrow" x1="1350" y1="1492" x2="1551" y2="1492" marker-end="url(#a)"/>
-<text class="lbl" x="1360" y="1486">lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências</text>
-<line class="arrow" x1="1350" y1="1526" x2="739" y2="1526" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="1520">UPSERT scope_schema (columns, objects, main_version); DROP state_&lt;escopo&gt;</text>
-<line class="arrow" x1="120" y1="1622" x2="526" y2="1622" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1616">POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)</text>
-<line class="arrow" x1="530" y1="1656" x2="731" y2="1656" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="1650">INSERT decisions; status approved | rejected</text>
-<line class="arrow" x1="120" y1="1752" x2="526" y2="1752" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1746">POST /requests/{id}/merge (pede can_merge)</text>
-<line class="arrow" x1="530" y1="1786" x2="731" y2="1786" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="1780">nextval(migration_version_seq) → versão N</text>
-<line class="arrow" x1="530" y1="1820" x2="1141" y2="1820" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="1814">push main: merge --no-ff + changelogs/changelog.yaml</text>
-<line class="arrow" x1="530" y1="1854" x2="731" y2="1854" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="1848">version_number, merge_commit_sha; status merged</text>
-<line class="arrow" x1="120" y1="1950" x2="526" y2="1950" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1944">GET /target-databases/{id}/pending (prévia, SQL do check)</text>
+<text class="lbl" x="1360" y="1486">baseline_&lt;sha&gt; (a v0) → main_&lt;escopo&gt;_&lt;v0&gt;_v&lt;N&gt;: liquibase update (whitelabel or &lt;cliente&gt;)</text>
+<line class="arrow" x1="1350" y1="1526" x2="1551" y2="1526" marker-end="url(#a)"/>
+<text class="lbl" x="1360" y="1520">lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências</text>
+<line class="arrow" x1="1350" y1="1560" x2="739" y2="1560" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="1554">UPSERT scope_schema (columns, objects, main_version)</text>
+<line class="arrow" x1="120" y1="1656" x2="526" y2="1656" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="1650">POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)</text>
+<line class="arrow" x1="530" y1="1690" x2="731" y2="1690" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="1684">INSERT decisions; status approved | rejected</text>
+<line class="arrow" x1="120" y1="1786" x2="526" y2="1786" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="1780">POST /requests/{id}/merge (pede can_merge)</text>
+<line class="arrow" x1="530" y1="1820" x2="731" y2="1820" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="1814">nextval(migration_version_seq) → versão N</text>
+<line class="arrow" x1="530" y1="1854" x2="1141" y2="1854" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="1848">push main: merge --no-ff + changelogs/changelog.yaml</text>
+<line class="arrow" x1="530" y1="1888" x2="731" y2="1888" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="1882">version_number, merge_commit_sha; status merged</text>
 <line class="arrow" x1="120" y1="1984" x2="526" y2="1984" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="1978">POST /deployments {target_database_id, to_version}</text>
-<line class="arrow" x1="530" y1="2018" x2="731" y2="2018" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="2012">regras (can_deploy_&lt;env do banco&gt;; fora de dev, exige dev); INSERT deployments queued, um por versão</text>
-<line class="arrow" x1="1760" y1="2052" x2="739" y2="2052" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="2046">pega deployments queued (SKIP LOCKED + lock do banco); running</text>
-<line class="arrow" x1="1760" y1="2086" x2="1961" y2="2086" marker-end="url(#a)"/>
-<text class="lbl" x="1770" y="2080">databasechangelog: já aplicada?</text>
-<line class="arrow" x1="1760" y1="2120" x2="1149" y2="2120" marker-end="url(#a)"/>
-<text class="lbl" x="1155" y="2114">git show &lt;merge_commit_sha&gt;:&lt;arquivo&gt;</text>
+<text class="lbl" x="130" y="1978">GET /target-databases/{id}/pending (prévia: SQL do check e o motivo se fora da ordem)</text>
+<line class="arrow" x1="120" y1="2018" x2="526" y2="2018" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2012">POST /deployments {target_database_id, to_version, override_reason?}</text>
+<line class="arrow" x1="530" y1="2052" x2="731" y2="2052" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="2046">regras: can_deploy_&lt;env&gt;; ordem dev → stg → prod (409 com o motivo; DBA fura com motivo)</text>
+<line class="arrow" x1="530" y1="2086" x2="731" y2="2086" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="2080">INSERT deployments queued, um por versão (override_reason quando furou a ordem)</text>
+<line class="arrow" x1="1760" y1="2120" x2="739" y2="2120" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="2114">pega deployments queued (SKIP LOCKED + lock do banco); running; decifra a senha</text>
 <line class="arrow" x1="1760" y1="2154" x2="1961" y2="2154" marker-end="url(#a)"/>
-<text class="lbl" x="1770" y="2148">liquibase update (filtro do cliente, lock_timeout)</text>
-<line class="arrow" x1="1760" y1="2188" x2="739" y2="2188" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="2182">succeeded | failed (+ canceled nas seguintes), log</text>
-<line class="arrow" x1="120" y1="2284" x2="526" y2="2284" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="2278">POST /versions/{n}/revert</text>
-<line class="arrow" x1="530" y1="2318" x2="731" y2="2318" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="2312">INSERT requests &#x27;Reverte vN&#x27; (SQL = rollback da versão, reverts_version = N)</text>
-<path class="arrow" d="M530,2348 h44 v16 h-40" marker-end="url(#a)"/>
-<text class="lbl" x="582" y="2360">segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem</text>
-<line class="arrow" x1="120" y1="2458" x2="526" y2="2458" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="2452">POST /target-databases/{id}/rollback {to_version} (pede can_deploy_&lt;env&gt;)</text>
-<line class="arrow" x1="530" y1="2492" x2="731" y2="2492" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="2486">INSERT deployments rollback, da maior para a menor</text>
-<line class="arrow" x1="1760" y1="2526" x2="1961" y2="2526" marker-end="url(#a)"/>
-<text class="lbl" x="1770" y="2520">liquibase rollback-count --count=1</text>
-<line class="arrow" x1="1760" y1="2560" x2="739" y2="2560" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="2554">succeeded | failed, log: a versão volta a ser pendente</text>
-<line class="arrow" x1="120" y1="2656" x2="526" y2="2656" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="2650">GET /users?q&amp;page (8 por página, busca por login ou nome)</text>
-<line class="arrow" x1="120" y1="2690" x2="526" y2="2690" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="2684">PATCH /users {changes} (as chaves acumuladas, em lote)</text>
-<path class="arrow" d="M530,2720 h44 v16 h-40" marker-end="url(#a)"/>
-<text class="lbl" x="582" y="2732">regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca</text>
-<line class="arrow" x1="530" y1="2768" x2="731" y2="2768" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="2762">UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)</text>
+<text class="lbl" x="1770" y="2148">databasechangelog: já aplicada?</text>
+<line class="arrow" x1="1760" y1="2188" x2="1149" y2="2188" marker-end="url(#a)"/>
+<text class="lbl" x="1155" y="2182">git show &lt;merge_commit_sha&gt;:&lt;arquivo&gt;</text>
+<line class="arrow" x1="1760" y1="2222" x2="1961" y2="2222" marker-end="url(#a)"/>
+<text class="lbl" x="1770" y="2216">liquibase update (whitelabel or &lt;cliente&gt;)</text>
+<line class="arrow" x1="1760" y1="2256" x2="739" y2="2256" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="2250">succeeded | failed (+ canceled nas seguintes), log</text>
+<line class="arrow" x1="120" y1="2352" x2="526" y2="2352" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2346">POST /versions/{n}/revert</text>
+<line class="arrow" x1="530" y1="2386" x2="731" y2="2386" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="2380">INSERT requests &#x27;Reverte vN&#x27; (SQL = rollback da versão, reverts_version = N)</text>
+<path class="arrow" d="M530,2416 h44 v16 h-40" marker-end="url(#a)"/>
+<text class="lbl" x="582" y="2428">segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem</text>
+<line class="arrow" x1="120" y1="2526" x2="526" y2="2526" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2520">POST /target-databases/{id}/rollback {to_version} (pede can_deploy_&lt;env&gt;)</text>
+<line class="arrow" x1="530" y1="2560" x2="731" y2="2560" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="2554">INSERT deployments rollback, da maior para a menor</text>
+<line class="arrow" x1="1760" y1="2594" x2="1961" y2="2594" marker-end="url(#a)"/>
+<text class="lbl" x="1770" y="2588">liquibase rollback-count --count=1</text>
+<line class="arrow" x1="1760" y1="2628" x2="739" y2="2628" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="2622">succeeded | failed, log: a versão volta a ser pendente</text>
+<line class="arrow" x1="120" y1="2724" x2="526" y2="2724" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2718">GET /users?q&amp;page (8 por página, busca por login ou nome)</text>
+<line class="arrow" x1="120" y1="2758" x2="526" y2="2758" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2752">PATCH /users {changes} (as chaves acumuladas, em lote)</text>
+<path class="arrow" d="M530,2788 h44 v16 h-40" marker-end="url(#a)"/>
+<text class="lbl" x="582" y="2800">regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca</text>
+<line class="arrow" x1="530" y1="2836" x2="731" y2="2836" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="2830">UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)</text>
+<line class="arrow" x1="120" y1="2932" x2="526" y2="2932" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="2926">POST /admin/scopes {name, sql}: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)</text>
+<line class="arrow" x1="530" y1="2966" x2="1141" y2="2966" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="2960">commit na main: baselines/&lt;escopo&gt;.sql (a v0 é fixa: não há como trocar)</text>
+<line class="arrow" x1="530" y1="3000" x2="731" y2="3000" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="2994">INSERT scopes + baselines (uma v0 por escopo); scope_schema refeito pelo runner (4b)</text>
+<line class="arrow" x1="120" y1="3034" x2="526" y2="3034" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="3028">POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}</text>
+<line class="arrow" x1="530" y1="3068" x2="731" y2="3068" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="3062">INSERT target_databases (escopo precisa existir; senha cifrada com HUB_SECRETS_KEY)</text>
 </svg>
