@@ -11,6 +11,7 @@ export const DRIFT_TONE: Record<DriftColor, string> = { ok: "ok", yellow: "warn"
 
 export function DriftBadge({ color, status }: { color: DriftColor | null | undefined; status?: string | null }) {
   if (status === "queued" || status === "running") return <span className="badge run">comparando…</span>;
+  if (status === "skipped") return <span className="badge">sem v0</span>;
   if (!color) return <span className="muted small">{status === "error" ? "erro na comparação" : "não comparado"}</span>;
   return <span className={`badge ${DRIFT_TONE[color]}`}>{DRIFT_LABEL[color]}</span>;
 }
@@ -105,6 +106,7 @@ function DriftResult({ d }: { d: DriftCheck }) {
       {d.status === "queued" && <p className="muted">Na fila: o deployer compara quando não há deploy neste banco.</p>}
       {d.status === "running" && <p className="muted">Comparando…</p>}
       {d.status === "error" && <div className="alert bad">A comparação não terminou (erro do hub). Veja o log.</div>}
+      {d.status === "skipped" && <div className="alert warn">Não comparado: {reasons.join(" ")}</div>}
       {d.color === "ok" && <div className="alert ok">O schema do banco é o esperado.</div>}
       {d.color === "yellow" && (
         <div className="alert warn">

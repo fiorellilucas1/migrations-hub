@@ -2139,7 +2139,8 @@ components:
 
     DriftStatus:
       type: string
-      enum: [queued, running, done, error]
+      description: "`skipped`: o escopo do banco não tem v0 registrada, então não há esperado para comparar."
+      enum: [queued, running, done, error, skipped]
 
     DriftColor:
       type: string
@@ -2199,7 +2200,7 @@ components:
         reasons:
           type: [array, "null"]
           items: { type: string }
-          description: Por que ficou vermelho. Vazio no amarelo.
+          description: Por que ficou vermelho (ou, no `skipped`, por que não comparou). Vazio no amarelo.
         log: { type: [string, "null"] }
         created_at: { type: string, format: date-time }
         started_at: { type: [string, "null"], format: date-time }

@@ -63,4 +63,14 @@ describe("drift do banco", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Verificar agora" }));
     expect(calls.some((c) => c.method === "POST" && c.path === "/target-databases/1/drift")).toBe(true);
   });
+
+  it("escopo sem v0: não comparado, com o motivo", async () => {
+    fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: {
+      latest: driftCheck({ status: "skipped", color: null, items: [], script_sql: null,
+        reasons: ["o escopo clientea não tem v0 registrada: sem ela não há esperado para comparar."] }),
+      history: [] } }]);
+    const panel = await openDrift();
+    expect(await within(panel).findByText(/Não comparado: o escopo clientea não tem v0/)).toBeInTheDocument();
+    expect(within(screen.getByRole("tab", { name: /Drift/ })).getByText("sem v0")).toBeInTheDocument();
+  });
 });

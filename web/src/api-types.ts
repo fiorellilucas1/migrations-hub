@@ -1495,8 +1495,11 @@ export interface components {
             /** @description Cor da última comparação que terminou. Nulo se nenhuma terminou. */
             drift_color?: components["schemas"]["DriftColor"] | null;
         };
-        /** @enum {string} */
-        DriftStatus: "queued" | "running" | "done" | "error";
+        /**
+         * @description `skipped`: o escopo do banco não tem v0 registrada, então não há esperado para comparar.
+         * @enum {string}
+         */
+        DriftStatus: "queued" | "running" | "done" | "error" | "skipped";
         /**
          * @description `ok` sem drift; `yellow` a volta testada deixa igual sem perder dados; `red` um DBA analisa.
          * @enum {string}
@@ -1543,7 +1546,7 @@ export interface components {
             items: components["schemas"]["DriftItem"][] | null;
             /** @description SQL que volta o banco ao esperado (testado na cópia). */
             script_sql: string | null;
-            /** @description Por que ficou vermelho. Vazio no amarelo. */
+            /** @description Por que ficou vermelho (ou, no `skipped`, por que não comparou). Vazio no amarelo. */
             reasons: string[] | null;
             log: string | null;
             /** Format: date-time */

@@ -40,3 +40,13 @@ COMMENT ON COLUMN hub.drift_checks.items IS 'Diferenças: [{kind, key, status, a
 COMMENT ON COLUMN hub.drift_checks.script_sql IS 'SQL que leva o banco de volta ao esperado (testado na cópia).';
 COMMENT ON COLUMN hub.drift_checks.reasons IS 'Por que ficou vermelho (lista de frases). Vazio no amarelo.';
 GRANT SELECT, INSERT, UPDATE ON hub.drift_checks TO hub_app;
+
+--changeset hub:0026-drift-checks-skipped
+--comment: status skipped (escopo sem v0 registrada: não há esperado para comparar)
+--rollback ALTER TABLE hub.drift_checks DROP CONSTRAINT ck_drift_checks_status;
+--rollback ALTER TABLE hub.drift_checks ADD CONSTRAINT ck_drift_checks_status CHECK (status IN ('queued', 'running', 'done', 'error'));
+ALTER TABLE hub.drift_checks DROP CONSTRAINT ck_drift_checks_status;
+ALTER TABLE hub.drift_checks ADD CONSTRAINT ck_drift_checks_status
+    CHECK (status IN ('queued', 'running', 'done', 'error', 'skipped'));
+COMMENT ON COLUMN hub.drift_checks.status IS
+    'queued, running, done (com cor), error (erro do hub) ou skipped (o escopo não tem v0 registrada: não há esperado).';

@@ -3,6 +3,7 @@
 Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quando a fila de deploys está vazia:
 1. esperado: um banco modelo no check-db com a v0 do escopo do banco + só as versões aplicadas nele
    (`drift_t<banco>_<v0>_<versões>`, montado uma vez e reaproveitado enquanto nada muda);
+   Escopo sem v0 (o runner cairia na baseline padrão de desenvolvimento) não é comparado: fica `skipped`.
 2. foto: `pg_dump --schema-only` do banco de destino (só leitura), sem o schema `auditoria` e sem event triggers;
 3. `drift.compare` → itens; sem itens, `ok`;
 4. `drift.script` → SQL de volta; a foto é restaurada numa cópia descartável no check-db, o SQL roda nela e o
@@ -31,7 +32,7 @@ from psycopg.types.json import Jsonb
 from .. import drift, schema_catalog
 from ..git import GitProvider
 from ..runner import schema
-from ..runner.run import RunnerConfig, build_template, choose_baseline
+from ..runner.run import DEFAULT_BASELINE, BaselineSource, RunnerConfig, build_template, choose_baseline
 from . import targets
 from .run import LOCK, LOG_LIMIT, UNLOCK, redact
 
@@ -57,6 +58,7 @@ def runner_config() -> RunnerConfig | None:
 @dataclass
 class Outcome:
     color: str | None = None              # ok | yellow | red
+    skipped: bool = False                 # o escopo não tem v0: não dá para dizer o que é o esperado
     versions: list[int] = field(default_factory=list)
     items: list[dict[str, Any]] = field(default_factory=list)
     script_sql: str = ""
@@ -135,11 +137,11 @@ def check_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig) -> boo
     try:
         hub.execute("""UPDATE drift_checks SET status = %s, color = %s, expected_versions = %s, items = %s,
                               script_sql = %s, reasons = %s, log = %s, finished_at = now() WHERE id = %s""",
-                    ("done" if out.color else "error", out.color, out.versions, Jsonb(out.items),
+                    ("skipped" if out.skipped else "done" if out.color else "error", out.color, out.versions, Jsonb(out.items),
                      out.script_sql or None, Jsonb(out.reasons), text, job["id"]))
     finally:
         hub.execute(UNLOCK, (job["target_database_id"],))
-    log.info("drift %s terminou: %s", job["id"], out.color or "error")
+    log.info("drift %s terminou: %s", job["id"], "skipped" if out.skipped else out.color or "error")
     return True
 
 
@@ -151,9 +153,14 @@ def applied_versions(hub: Connection, target_database_id: int) -> list[int]:
            ORDER BY version_number""", (target_database_id,)).fetchall()]
 
 
+def has_v0(src: BaselineSource) -> bool:
+    """O escopo tem v0 própria (registrada ou o arquivo dele na pasta de transição). Sem ela, o runner cai na
+    baseline padrão de desenvolvimento (HUB_BASELINE_FILE), que não diz nada sobre o banco: comparar daria drift falso."""
+    return src.name != DEFAULT_BASELINE
+
+
 def expected_template(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, target_database_id: int,
-                      client: str, versions: list[int]) -> str:
-    src = choose_baseline(rcfg, hub, client)
+                      client: str, versions: list[int], src: BaselineSource) -> str:
     tag = hashlib.sha1(",".join(map(str, versions)).encode()).hexdigest()[:8]
     prefix = f"drift_t{target_database_id}_"
     return build_template(rcfg, hub, provider, client, src, prefix, f"{prefix}{src.digest[:10]}_{tag}",
@@ -230,7 +237,14 @@ def run(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, job: dict, t
     out.versions = applied_versions(hub, job["target_database_id"])
     out.log.append(f"banco {job['client']}/{job['environment']} ({target.database} em {target.host}:{target.port}); "
                    f"esperado: v0 de {job['client']} + versões {out.versions or 'nenhuma'}")
-    expected_db = expected_template(hub, provider, rcfg, job["target_database_id"], job["client"], out.versions)
+    src = choose_baseline(rcfg, hub, job["client"])
+    if not has_v0(src):
+        out.skipped = True
+        out.reasons.append(f"o escopo {job['client']} não tem v0 registrada: sem ela não há esperado para comparar. "
+                           "Registre a v0 em Gestão → Escopos.")
+        out.log.append(out.reasons[-1])
+        return
+    expected_db = expected_template(hub, provider, rcfg, job["target_database_id"], job["client"], out.versions, src)
     expected = schema.snapshot(host=rcfg.check_host, port=rcfg.check_port, user=rcfg.check_user,
                                password=rcfg.check_password, database=expected_db, comments=True, raw=True)
     photo = strip_event_triggers(schema.snapshot(host=target.host, port=target.port, user=target.user,

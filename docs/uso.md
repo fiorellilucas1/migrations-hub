@@ -561,6 +561,8 @@ Com diferença, ele gera o SQL que volta ao esperado e testa numa cópia descart
 - **amarelo**: a cópia fica igual ao esperado (conferido pelo catálogo) e a volta não perde dados;
 - **vermelho**: a volta falha, não fica igual, não tem SQL para algum objeto, ou perde dados (tabela ou coluna apagada no banco, ou a volta apagaria uma tabela ou coluna com dados). Os motivos aparecem na tela; um DBA analisa.
 
+Banco de escopo sem v0 registrada não é comparado (**sem v0**): sem ela não há esperado, e a baseline padrão de desenvolvimento daria drift falso. Registre a v0 em Gestão → Escopos.
+
 Para ver: num banco local cadastrado na Gestão (só banco local, com dados fictícios), rode um DDL fora do hub e peça a comparação.
 
 ```bash

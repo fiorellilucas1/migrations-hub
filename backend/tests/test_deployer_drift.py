@@ -157,3 +157,15 @@ def test_enfileira_os_bancos_sem_comparacao_recente(hub, tdb):  # noqa: F811
                     (tdb["id"],)).fetchone()["n"]
     assert q == 1
     hub.execute("DELETE FROM drift_checks")
+
+
+def test_escopo_sem_v0_nao_e_comparado(hub, provider, rcfg, tdb, monkeypatch):  # noqa: F811
+    """Sem v0 o runner cai na baseline padrão de desenvolvimento: comparar daria drift falso."""
+    from app.runner.run import DEFAULT_BASELINE, _local_source as local
+    monkeypatch.setattr(drift_job, "choose_baseline", lambda *_: local(BASE_SQL, DEFAULT_BASELINE))
+    hub.execute("INSERT INTO drift_checks (target_database_id) VALUES (%s)", (tdb["id"],))
+    assert drift_job.check_one(hub, provider, rcfg)
+    row = hub.execute("SELECT * FROM drift_checks WHERE target_database_id = %s ORDER BY id DESC LIMIT 1",
+                      (tdb["id"],)).fetchone()
+    assert (row["status"], row["color"], row["items"]) == ("skipped", None, [])
+    assert "não tem v0" in row["reasons"][0]
