@@ -19,7 +19,7 @@ backend/
     worker.py               fila de publicação (hub-worker)
     runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (conexão cadastrada ou variável de ambiente), run,
-                            baseline (v0 dos bancos cadastrados)
+                            baseline (v0 dos bancos cadastrados), drift_job (comparação de drift com a fila vazia)
     secrets.py              cifra das senhas dos bancos (Fernet, HUB_SECRETS_KEY)
     baselines.py            baseline (versão 0) de cada escopo no repositório de changelogs
     drift.py                drift (função pura): dois pg_dump -> diferenças por objeto e o SQL de volta e de aceite
@@ -73,6 +73,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
 | `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
+| `HUB_DRIFT_INTERVAL_HOURS` | De quanto em quanto tempo o deployer compara o schema de cada banco com o esperado (drift), em horas. `0` desliga a comparação automática (o "Verificar agora" continua) | `24` |
 | `HUB_DEPLOY_LOCK_TIMEOUT` | `lock_timeout` das conexões do deployer (deploy e rollback): quanto um comando espera por lock numa tabela do banco de destino antes de ser cancelado | `10s` |
 | `HUB_SEED_FILE` | Seed que o `hub-seed` aplica a cada `up`. O `scripts/test.sh` troca por `db/seed/test_seed.sql`, com os usuários fixos dos testes | `./db/seed/dev_seed.sql` |
 | `HUB_TARGET_ALLOWED` | Os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432). Sem nada, nenhum | vazio |
@@ -93,7 +94,7 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 | --- | --- |
 | pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, merge, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
 | runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado. Também a volta de drift ([`tests/test_drift_integration.py`](../backend/tests/test_drift_integration.py)): para cada cenário de [`tests/drift_cases.py`](../backend/tests/drift_cases.py) (DDL rodado fora do hub), o `drift.py` gera o SQL de volta, ele roda numa cópia e o catálogo confere que ficou idêntico ao esperado; os cenários sem volta (tabela apagada com dados, valor novo de enum) têm que falhar |
-| deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado |
+| deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado. Também o drift ([`tests/test_deployer_drift.py`](../backend/tests/test_deployer_drift.py)): banco sem drift fica `ok`, coluna nova vazia fica amarela com o SQL de volta, coluna nova com dados, coluna apagada e tabela apagada ficam vermelhas, a auditoria de DDL (schema `auditoria` e event trigger) não conta, o esperado leva as versões aplicadas, a comparação espera o deploy do banco e a fila diária não duplica |
 | ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
 | arquivos gerados | Os arquivos que o hub gera (inclusive um com todas as operações do modo guiado) rodam no Liquibase: update, filtro por label e rollback |

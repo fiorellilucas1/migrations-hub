@@ -1,0 +1,287 @@
+"""Drift: o schema do banco de destino comparado com o que ele deveria ter, e a volta testada numa cópia.
+
+Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quando a fila de deploys está vazia:
+1. esperado: um banco modelo no check-db com a v0 do escopo do banco + só as versões aplicadas nele
+   (`drift_t<banco>_<v0>_<versões>`, montado uma vez e reaproveitado enquanto nada muda);
+   Escopo sem v0 (o runner cairia na baseline padrão de desenvolvimento) não é comparado: fica `skipped`.
+2. foto: `pg_dump --schema-only` do banco de destino (só leitura), sem o schema `auditoria` e sem event triggers;
+3. `drift.compare` → itens; sem itens, `ok`;
+4. `drift.script` → SQL de volta; a foto é restaurada numa cópia descartável no check-db, o SQL roda nela e o
+   catálogo da cópia é comparado com o do esperado (`schema_catalog`);
+5. cor: `yellow` se a cópia ficou igual e a volta não perde dados; senão `red`, com os motivos.
+
+Perde dados (vermelho): a tabela ou coluna sumiu do banco (a volta recria vazia) ou a volta apaga uma tabela ou
+coluna que tem dados no banco (conferido com SELECT só leitura). Nada roda no banco de destino além disso.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import re
+import subprocess
+import uuid
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+import psycopg
+from psycopg import Connection, sql
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from .. import drift, schema_catalog
+from ..git import GitProvider
+from ..runner import schema
+from ..runner.run import DEFAULT_BASELINE, BaselineSource, RunnerConfig, build_template, choose_baseline
+from . import targets
+from .run import LOCK, LOG_LIMIT, UNLOCK, redact
+
+log = logging.getLogger("hub.drift")
+
+IGNORE_SCHEMAS = ("auditoria",)          # auditoria de DDL por event trigger: não é do schema da aplicação
+IGNORE = [p for s in IGNORE_SCHEMAS for p in (s, f"{s}.*")]
+MAX_DIFFS = 20
+
+
+def interval_hours() -> float:
+    """De quanto em quanto tempo cada banco é comparado sozinho (HUB_DRIFT_INTERVAL_HOURS, padrão 24; 0 desliga)."""
+    return float(os.environ.get("HUB_DRIFT_INTERVAL_HOURS", "24"))
+
+
+def runner_config() -> RunnerConfig | None:
+    """A conexão com o check-db, onde ficam o esperado e a cópia. Sem HUB_CHECK_DB_PASSWORD, o drift fica desligado."""
+    if not os.environ.get("HUB_CHECK_DB_PASSWORD"):
+        return None
+    return RunnerConfig.from_env()
+
+
+@dataclass
+class Outcome:
+    color: str | None = None              # ok | yellow | red
+    skipped: bool = False                 # o escopo não tem v0: não dá para dizer o que é o esperado
+    versions: list[int] = field(default_factory=list)
+    items: list[dict[str, Any]] = field(default_factory=list)
+    script_sql: str = ""
+    reasons: list[str] = field(default_factory=list)
+    log: list[str] = field(default_factory=list)
+
+
+# --- fila ------------------------------------------------------------------
+
+ENQUEUE_DUE = """
+    INSERT INTO drift_checks (target_database_id)
+    SELECT t.id FROM target_databases t
+    WHERE t.is_active
+      AND NOT EXISTS (SELECT 1 FROM drift_checks c WHERE c.target_database_id = t.id
+                      AND (c.status IN ('queued', 'running') OR c.created_at > now() - make_interval(secs => %s)))
+    ON CONFLICT DO NOTHING
+"""
+
+PICK = """
+    SELECT c.id, c.target_database_id, t.client, t.environment, t.connection_ref, t.host, t.port, t.dbname,
+           t.username, t.password_enc
+    FROM drift_checks c JOIN target_databases t ON t.id = c.target_database_id
+    WHERE c.status = 'queued'
+      AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.target_database_id = c.target_database_id
+                      AND d.status IN ('queued', 'running'))
+    ORDER BY c.id
+    LIMIT 1
+    FOR UPDATE OF c SKIP LOCKED
+"""
+
+
+def enqueue_due(hub: Connection, hours: float) -> int:
+    """Põe na fila os bancos ativos sem comparação nas últimas `hours` horas. Devolve quantos entraram."""
+    if hours <= 0:
+        return 0
+    return hub.execute(ENQUEUE_DUE, (hours * 3600,)).rowcount
+
+
+def recover_interrupted(hub: Connection) -> int:
+    """Na subida: comparação `running` sem ninguém no lock do banco morreu no meio e vira `error`."""
+    count = 0
+    for r in hub.execute("SELECT id, target_database_id FROM drift_checks WHERE status = 'running'").fetchall():
+        if not hub.execute(LOCK, (r["target_database_id"],)).fetchone()["ok"]:
+            continue
+        try:
+            hub.execute("""UPDATE drift_checks SET status = 'error', finished_at = now(),
+                                  log = coalesce(log || E'\n\n', '') || 'O deployer parou no meio desta comparação.'
+                           WHERE id = %s AND status = 'running'""", (r["id"],))
+            count += 1
+        finally:
+            hub.execute(UNLOCK, (r["target_database_id"],))
+    return count
+
+
+def check_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig) -> bool:
+    """Roda a próxima comparação da fila. Devolve False se não havia nada. `hub` em autocommit."""
+    with hub.transaction():
+        job = hub.execute(PICK).fetchone()
+        if job is None:
+            return False
+        if not hub.execute(LOCK, (job["target_database_id"],)).fetchone()["ok"]:
+            return False  # um deploy está neste banco
+        hub.execute("UPDATE drift_checks SET status = 'running', started_at = now() WHERE id = %s", (job["id"],))
+    log.info("drift %s: banco %s", job["id"], job["target_database_id"])
+    out = Outcome()
+    secrets: list[str] = []
+    try:
+        target = targets.for_row(job)
+        secrets.append(target.password)
+        run(hub, provider, rcfg, job, target, out)
+    except Exception as e:
+        out.color = None
+        out.log.append(f"Erro do hub: {type(e).__name__}: {e}")
+        log.warning("drift %s: %s", job["id"], type(e).__name__)
+    text = redact("\n\n".join(out.log), secrets)[-LOG_LIMIT:]
+    try:
+        hub.execute("""UPDATE drift_checks SET status = %s, color = %s, expected_versions = %s, items = %s,
+                              script_sql = %s, reasons = %s, log = %s, finished_at = now() WHERE id = %s""",
+                    ("skipped" if out.skipped else "done" if out.color else "error", out.color, out.versions, Jsonb(out.items),
+                     out.script_sql or None, Jsonb(out.reasons), text, job["id"]))
+    finally:
+        hub.execute(UNLOCK, (job["target_database_id"],))
+    log.info("drift %s terminou: %s", job["id"], "skipped" if out.skipped else out.color or "error")
+    return True
+
+
+# --- comparação ------------------------------------------------------------
+
+def applied_versions(hub: Connection, target_database_id: int) -> list[int]:
+    return [r["version_number"] for r in hub.execute(
+        """SELECT version_number FROM applied_migrations WHERE target_database_id = %s AND version_number IS NOT NULL
+           ORDER BY version_number""", (target_database_id,)).fetchall()]
+
+
+def has_v0(src: BaselineSource) -> bool:
+    """O escopo tem v0 própria (registrada ou o arquivo dele na pasta de transição). Sem ela, o runner cai na
+    baseline padrão de desenvolvimento (HUB_BASELINE_FILE), que não diz nada sobre o banco: comparar daria drift falso."""
+    return src.name != DEFAULT_BASELINE
+
+
+def expected_template(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, target_database_id: int,
+                      client: str, versions: list[int], src: BaselineSource) -> str:
+    tag = hashlib.sha1(",".join(map(str, versions)).encode()).hexdigest()[:8]
+    prefix = f"drift_t{target_database_id}_"
+    return build_template(rcfg, hub, provider, client, src, prefix, f"{prefix}{src.digest[:10]}_{tag}",
+                          versions=versions)
+
+
+_EVENT_TRIGGER = re.compile(r"^(CREATE|ALTER|COMMENT ON) EVENT TRIGGER\b.*?;\s*$", re.M | re.S)
+
+
+def strip_event_triggers(dump: str) -> str:
+    """Tira os event triggers do dump (a auditoria de DDL): não são de schema e apontam para o schema `auditoria`."""
+    return _EVENT_TRIGGER.sub("", dump)
+
+
+def _psql(rcfg: RunnerConfig, db: str, text: str) -> tuple[bool, str]:
+    r = subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", rcfg.check_host, "-p",
+                        str(rcfg.check_port), "-U", rcfg.check_user, "-d", db],
+                       input=text, text=True, capture_output=True, timeout=rcfg.step_timeout * 5,
+                       env={**os.environ, "PGPASSWORD": rcfg.check_password})
+    return r.returncode == 0, r.stderr.strip()
+
+
+def _catalog(rcfg: RunnerConfig, db: str) -> schema_catalog.Snapshot:
+    with psycopg.connect(host=rcfg.check_host, port=rcfg.check_port, user=rcfg.check_user,
+                         password=rcfg.check_password, dbname=db, row_factory=dict_row) as c:
+        snap = schema_catalog.snapshot(c)
+    return {k: v for k, v in snap.items() if not any(k[1] == s or k[1].startswith(f"{s}.") for s in IGNORE_SCHEMAS)}
+
+
+_DROP_TABLE = re.compile(r"^DROP TABLE (?:IF EXISTS )?([^\s;]+)", re.M)
+_DROP_COLUMN = re.compile(r"^ALTER TABLE (?:ONLY )?([^\s;]+) DROP COLUMN (?:IF EXISTS )?([^\s;]+)", re.M)
+_ADD_COLUMN = re.compile(r"^ALTER TABLE (?:ONLY )?([^\s;]+) ADD COLUMN ([^\s;]+)", re.M)
+
+
+def data_loss(items: list[drift.Item], target: targets.Target) -> list[str]:
+    """Os motivos de vermelho por perda de dados (lista vazia: a volta não perde nada)."""
+    reasons = []
+    for it in items:
+        if it.kind == "missing" and it.object_type == "TABLE":
+            reasons.append(f"a tabela {it.object_key} foi apagada no banco: a volta recria vazia, os dados se perderam")
+        for table, col in _ADD_COLUMN.findall(it.revert_sql or ""):
+            if it.kind != "missing":
+                reasons.append(f"a coluna {table}.{col} foi apagada no banco: a volta recria vazia")
+    drops = [(it, t, None) for it in items for t in _DROP_TABLE.findall(it.revert_sql or "")]
+    drops += [(it, t, c) for it in items for t, c in _DROP_COLUMN.findall(it.revert_sql or "")]
+    if not drops:
+        return reasons
+    with psycopg.connect(host=target.host, port=target.port, dbname=target.database, user=target.user,
+                         password=target.password, connect_timeout=10, autocommit=True,
+                         options="-c default_transaction_read_only=on -c statement_timeout=10000") as conn:
+        for _, table, col in drops:
+            what = f"{table}.{col}" if col else table
+            query = (f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {col} IS NOT NULL)" if col
+                     else f"SELECT EXISTS (SELECT 1 FROM {table})")
+            try:
+                has_rows = conn.execute(sql.SQL(query)).fetchone()[0]  # nomes vêm do catálogo do banco, já citados
+            except psycopg.Error as e:
+                reasons.append(f"não deu para conferir se {what} tem dados ({type(e).__name__})")
+                continue
+            if has_rows:
+                reasons.append(f"a volta apaga {'a coluna' if col else 'a tabela'} {what}, que tem dados no banco")
+    return reasons
+
+
+def _item(it: drift.Item) -> dict[str, Any]:
+    d = asdict(it)
+    return {k: d[k] for k in ("object_key", "object_type", "kind", "photo_ddl", "expected_ddl", "revert_sql",
+                              "renamed", "cascade")}
+
+
+def run(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, job: dict, target: targets.Target,
+        out: Outcome) -> None:
+    """Uma comparação. Preenche `out`; exceção = erro do hub (status `error`)."""
+    out.versions = applied_versions(hub, job["target_database_id"])
+    out.log.append(f"banco {job['client']}/{job['environment']} ({target.database} em {target.host}:{target.port}); "
+                   f"esperado: v0 de {job['client']} + versões {out.versions or 'nenhuma'}")
+    src = choose_baseline(rcfg, hub, job["client"])
+    if not has_v0(src):
+        out.skipped = True
+        out.reasons.append(f"o escopo {job['client']} não tem v0 registrada: sem ela não há esperado para comparar. "
+                           "Registre a v0 em Gestão → Escopos.")
+        out.log.append(out.reasons[-1])
+        return
+    expected_db = expected_template(hub, provider, rcfg, job["target_database_id"], job["client"], out.versions, src)
+    expected = schema.snapshot(host=rcfg.check_host, port=rcfg.check_port, user=rcfg.check_user,
+                               password=rcfg.check_password, database=expected_db, comments=True, raw=True)
+    photo = strip_event_triggers(schema.snapshot(host=target.host, port=target.port, user=target.user,
+                                                 password=target.password, database=target.database,
+                                                 comments=True, raw=True, exclude_schemas=IGNORE_SCHEMAS))
+    items = drift.compare(photo, expected, ignore=IGNORE)
+    out.items = [_item(it) for it in items]
+    if not items:
+        out.color = "ok"
+        out.log.append("sem drift: o schema do banco é o esperado")
+        return
+    s = drift.script(items)
+    out.script_sql = s.sql
+    out.log.append(f"{len(items)} diferença(s)")
+    if s.unsupported:
+        out.reasons.append(f"sem SQL de volta para: {', '.join(s.unsupported)}")
+
+    fix = f"drift_fix_{job['id']}_{uuid.uuid4().hex[:6]}"
+    with rcfg.admin_conn() as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(fix)))
+    try:
+        ok, err = _psql(rcfg, fix, photo)
+        if not ok:
+            raise RuntimeError(f"a foto do banco não restaurou na cópia: {err[-2000:]}")
+        ok, err = _psql(rcfg, fix, s.sql) if s.sql else (True, "")
+        if not ok:
+            out.reasons.append(f"o SQL de volta falhou na cópia: {err[-1000:]}")
+        else:
+            diffs = schema_catalog.compare(_catalog(rcfg, expected_db), _catalog(rcfg, fix))
+            if diffs:
+                out.reasons.append("a cópia não ficou igual ao esperado: "
+                                   + "; ".join(map(str, diffs[:MAX_DIFFS]))
+                                   + (f" (+{len(diffs) - MAX_DIFFS})" if len(diffs) > MAX_DIFFS else ""))
+            else:
+                out.log.append("volta testada na cópia: o schema ficou igual ao esperado")
+    finally:
+        with rcfg.admin_conn() as admin:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(fix)))
+    out.reasons += data_loss(items, target)
+    out.color = "red" if out.reasons else "yellow"

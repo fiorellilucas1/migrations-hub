@@ -1,0 +1,171 @@
+"""Drift de ponta a ponta no deployer: banco de destino de verdade (target-db), esperado e cópia no check-db.
+
+Cada teste cria um banco de destino com o schema do laboratório (tests/fixtures/drift/lab_base.sql, que faz o papel
+da v0 do escopo), roda um DDL fora do hub e confere a cor da comparação.
+Só roda no container do deployer:
+    docker compose run --rm hub-deployer pytest tests/test_deployer_drift.py
+"""
+import os
+import shutil
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from psycopg import sql as psql
+
+from app.deployer import drift_job, targets
+from app.deployer.run import deploy_one
+from app.runner.run import _local_source
+from tests.test_deployer_integration import admin_conn, cfg, hub, provider, queue, version  # noqa: F401
+
+pytestmark = pytest.mark.skipif(shutil.which("liquibase") is None or not os.environ.get("HUB_TARGET_CLIENTEA_DEV_PASSWORD")
+                                or not os.environ.get("HUB_CHECK_DB_PASSWORD"), reason="só no container do deployer")
+
+BASE_SQL = Path(__file__).parent / "fixtures" / "drift" / "lab_base.sql"
+
+
+@pytest.fixture()
+def rcfg():
+    return drift_job.runner_config()
+
+
+@pytest.fixture()
+def tdb(hub, monkeypatch, rcfg):  # noqa: F811
+    """Banco de destino com o schema do laboratório e a v0 do escopo apontando para o mesmo arquivo."""
+    client = f"dr{uuid.uuid4().hex[:8]}"
+    name = f"drifttest_{client}"
+    with admin_conn() as admin:
+        admin.execute(psql.SQL("CREATE DATABASE {}").format(psql.Identifier(name)))
+    a = targets.resolve("secret/clientea-dev")
+    prefix = targets.env_prefix(f"secret/{client}-dev")
+    for k, v in (("HOST", a.host), ("PORT", str(a.port)), ("DATABASE", name), ("USER", a.user),
+                 ("PASSWORD", a.password)):
+        monkeypatch.setenv(prefix + k, v)
+    t = targets.resolve(f"secret/{client}-dev")
+    run(t, BASE_SQL.read_text())
+    src = _local_source(BASE_SQL, "lab_base.sql")
+    monkeypatch.setattr(drift_job, "choose_baseline", lambda *_: src)
+    hub.execute("DELETE FROM drift_checks")
+    tid = hub.execute("INSERT INTO target_databases (client, environment, connection_ref) VALUES (%s, 'dev', %s) "
+                      "RETURNING id", (client, f"secret/{client}-dev")).fetchone()["id"]
+    info = {"id": tid, "client": client, "target": t, "migrations": []}
+    yield info
+    hub.execute("DELETE FROM drift_checks WHERE target_database_id = %s", (tid,))
+    hub.execute("DELETE FROM deployments WHERE target_database_id = %s", (tid,))
+    hub.execute("DELETE FROM target_databases WHERE id = %s", (tid,))
+    if info["migrations"]:
+        hub.execute("UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL "
+                    "WHERE id = ANY(%s)", (info["migrations"],))
+    with admin_conn() as admin:
+        admin.execute(psql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(psql.Identifier(name)))
+    with rcfg.admin_conn() as admin:
+        for (db,) in admin.execute("SELECT datname FROM pg_database WHERE datname LIKE %s",
+                                   (f"drift\\_t{tid}\\_%",)).fetchall():
+            admin.execute(psql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE false").format(psql.Identifier(db)))
+            admin.execute(psql.SQL("DROP DATABASE {} WITH (FORCE)").format(psql.Identifier(db)))
+
+
+def run(t: targets.Target, text: str) -> None:
+    with psycopg.connect(host=t.host, port=t.port, dbname=t.database, user=t.user, password=t.password,
+                         autocommit=True) as c:
+        c.execute(text)
+
+
+def compare(hub, provider, rcfg, tdb):  # noqa: F811
+    hub.execute("INSERT INTO drift_checks (target_database_id) VALUES (%s)", (tdb["id"],))
+    assert drift_job.check_one(hub, provider, rcfg)
+    row = hub.execute("SELECT * FROM drift_checks WHERE target_database_id = %s ORDER BY id DESC LIMIT 1",
+                      (tdb["id"],)).fetchone()
+    assert row["status"] == "done", row["log"]
+    return row
+
+
+def test_sem_drift_fica_ok(hub, provider, rcfg, tdb):  # noqa: F811
+    row = compare(hub, provider, rcfg, tdb)
+    assert (row["color"], row["items"], row["expected_versions"]) == ("ok", [], [])
+
+
+def test_coluna_nova_vazia_fica_amarela_com_a_volta(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE iam.feng_person ADD COLUMN phone varchar(20);")
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "yellow", row["reasons"]
+    assert "DROP COLUMN phone" in row["script_sql"]
+    assert [i["object_key"] for i in row["items"]] == ["iam.feng_person"]
+    assert "volta testada na cópia" in row["log"]
+
+
+def test_coluna_nova_com_dados_fica_vermelha(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE iam.feng_person ADD COLUMN phone varchar(20);"
+                       "UPDATE iam.feng_person SET phone = '21999999999';")
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "red"
+    assert any("phone" in r and "tem dados" in r for r in row["reasons"]), row["reasons"]
+
+
+def test_coluna_apagada_fica_vermelha(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE loy.feng_subscription DROP COLUMN sector CASCADE;")
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "red"
+    assert any("sector" in r and "apagada" in r for r in row["reasons"]), row["reasons"]
+
+
+def test_tabela_apagada_fica_vermelha(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "DROP TABLE loy.feng_plan CASCADE;")
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "red"
+
+
+def test_auditoria_de_ddl_nao_e_drift(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], """
+        CREATE SCHEMA auditoria;
+        CREATE TABLE auditoria.ddl_comando (id bigserial PRIMARY KEY, tag text);
+        CREATE FUNCTION auditoria.fn_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
+        BEGIN INSERT INTO auditoria.ddl_comando (tag) VALUES (tg_tag); END $$;
+        CREATE EVENT TRIGGER trg_auditoria_ddl ON ddl_command_end EXECUTE FUNCTION auditoria.fn_ddl();
+    """)
+    try:
+        row = compare(hub, provider, rcfg, tdb)
+        assert row["color"] == "ok", row["items"]
+    finally:
+        run(tdb["target"], "DROP EVENT TRIGGER trg_auditoria_ddl;")
+
+
+def test_esperado_tem_as_versoes_aplicadas(hub, provider, cfg, rcfg, tdb):  # noqa: F811
+    m = version(hub, provider, tdb, "CREATE TABLE iam.feng_note (id bigint PRIMARY KEY, body text);",
+                rollback="DROP TABLE iam.feng_note;", scope=tdb["client"])
+    [d] = queue(hub, tdb, m)
+    assert deploy_one(hub, provider, cfg, only_deployment_id=d)
+    row = compare(hub, provider, rcfg, tdb)
+    assert (row["color"], row["expected_versions"]) == ("ok", [m["version_number"]]), row["items"]
+
+
+def test_fila_espera_o_deploy_do_banco(hub, provider, rcfg, tdb):  # noqa: F811
+    hub.execute("INSERT INTO drift_checks (target_database_id) VALUES (%s)", (tdb["id"],))
+    dba = hub.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
+    m = version(hub, provider, tdb, "SELECT 1;", scope=tdb["client"])
+    hub.execute("INSERT INTO deployments (migration_id, target_database_id, kind, executed_by) VALUES (%s, %s, "
+                "'apply', %s)", (m["id"], tdb["id"], dba))
+    assert not drift_job.check_one(hub, provider, rcfg)
+
+
+def test_enfileira_os_bancos_sem_comparacao_recente(hub, tdb):  # noqa: F811
+    assert drift_job.enqueue_due(hub, 0) == 0
+    assert drift_job.enqueue_due(hub, 24) >= 1
+    assert drift_job.enqueue_due(hub, 24) == 0
+    q = hub.execute("SELECT count(*) AS n FROM drift_checks WHERE target_database_id = %s AND status = 'queued'",
+                    (tdb["id"],)).fetchone()["n"]
+    assert q == 1
+    hub.execute("DELETE FROM drift_checks")
+
+
+def test_escopo_sem_v0_nao_e_comparado(hub, provider, rcfg, tdb, monkeypatch):  # noqa: F811
+    """Sem v0 o runner cai na baseline padrão de desenvolvimento: comparar daria drift falso."""
+    from app.runner.run import DEFAULT_BASELINE, _local_source as local
+    monkeypatch.setattr(drift_job, "choose_baseline", lambda *_: local(BASE_SQL, DEFAULT_BASELINE))
+    hub.execute("INSERT INTO drift_checks (target_database_id) VALUES (%s)", (tdb["id"],))
+    assert drift_job.check_one(hub, provider, rcfg)
+    row = hub.execute("SELECT * FROM drift_checks WHERE target_database_id = %s ORDER BY id DESC LIMIT 1",
+                      (tdb["id"],)).fetchone()
+    assert (row["status"], row["color"], row["items"]) == ("skipped", None, [])
+    assert "não tem v0" in row["reasons"][0]

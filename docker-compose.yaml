@@ -157,6 +157,8 @@ services:
       dockerfile: runner.Dockerfile
     command: ["python", "-m", "app.deployer"]
     depends_on:
+      check-db:
+        condition: service_healthy
       hub-migrate:
         condition: service_completed_successfully
     extra_hosts:
@@ -170,8 +172,20 @@ services:
       HUB_SECRETS_KEY: ${HUB_SECRETS_KEY:-}
       # Os host:porta em que o deployer pode conectar, separados por vírgula. Sem nada, nenhum.
       HUB_TARGET_ALLOWED: ${HUB_TARGET_ALLOWED:-}
+      # Drift: o esperado (v0 + versões aplicadas) e a cópia que testa a volta ficam no check-db.
+      HUB_CHECK_DB_HOST: check-db
+      HUB_CHECK_DB_PASSWORD: ${HUB_CHECK_DB_PASSWORD}
+      HUB_BASELINE_PATH: /baseline/baseline
+      HUB_BASELINES_PATH: /baselines
+      # De quanto em quanto tempo cada banco é comparado sozinho (horas; 0 desliga a comparação automática).
+      HUB_DRIFT_INTERVAL_HOURS: ${HUB_DRIFT_INTERVAL_HOURS:-24}
+    networks:
+      - default
+      - checks
     volumes:
       - hub-git:/var/lib/hub-git:ro
+      - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro
+      - ${HUB_BASELINES_DIR:-./db/seed/baselines}:/baselines:ro
 
 networks:
   checks:

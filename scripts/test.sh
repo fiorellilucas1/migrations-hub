@@ -62,8 +62,8 @@ run "pytest (unitários, schema, API e contrato) com cobertura" \
   pytest -q -p no:cacheprovider -W ignore::DeprecationWarning --cov=app --cov-report=term-missing
 run "runner (Liquibase e Postgres dos checks de verdade) e volta de drift" \
   "${C[@]}" run --rm -T --no-deps hub-runner pytest -q -p no:cacheprovider --cov=app.runner --cov=app.drift --cov=app.schema_catalog --cov-report=term-missing tests/test_runner_integration.py tests/test_runner_unit.py tests/test_drift_integration.py
-run "deployer (Liquibase e bancos de destino de verdade)" \
-  "${C[@]}" run --rm -T --no-deps hub-deployer pytest -q -p no:cacheprovider --cov=app.deployer --cov-report=term-missing tests/test_deployer_integration.py tests/test_deployer_unit.py
+run "deployer (Liquibase, bancos de destino de verdade e drift)" \
+  "${C[@]}" run --rm -T --no-deps hub-deployer pytest -q -p no:cacheprovider --cov=app.deployer --cov-report=term-missing tests/test_deployer_integration.py tests/test_deployer_unit.py tests/test_deployer_drift.py
 worker_e2e() {
   "${C[@]}" up -d hub-worker hub-runner > /dev/null 2>&1 || return 1
   local rid

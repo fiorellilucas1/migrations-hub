@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  AppliedMigration, CheckRun, Deployment, PendingVersion, Request, RequestDetail, TargetDatabase, User,
+  AppliedMigration, CheckRun, Deployment, DriftCheck, PendingVersion, Request, RequestDetail, TargetDatabase, User,
 } from "../types";
 
 /** Simula a API trocando o `fetch`: cada rota responde o que o teste mandar. Guarda as chamadas. */
@@ -69,8 +69,8 @@ export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
 // --- versões, bancos e deploys (Front 2) ---
 
 export const TARGETS: TargetDatabase[] = [
-  { id: 1, client: "clientea", environment: "dev", wave: 1, is_active: true, current_version: 2, pending_count: 1 },
-  { id: 2, client: "clientea", environment: "prod", wave: 2, is_active: true, current_version: null, pending_count: 3 },
+  { id: 1, client: "clientea", environment: "dev", wave: 1, is_active: true, current_version: 2, pending_count: 1, drift_status: "done", drift_color: "yellow" },
+  { id: 2, client: "clientea", environment: "prod", wave: 2, is_active: true, current_version: null, pending_count: 3, drift_status: null, drift_color: null },
 ];
 
 export const applied = (n: number, over: Partial<AppliedMigration> = {}): AppliedMigration => ({
@@ -101,3 +101,14 @@ export const SCHEMA_MIN = {
     indexes: [{ name: "pk_member", columns: ["id"], unique: true, primary: true }], foreign_keys: [] }] }],
 };
 export const SCHEMA_ROUTE = { path: "/scopes/whitelabel/schema", body: SCHEMA_MIN };
+
+export const driftCheck = (over: Partial<DriftCheck> = {}): DriftCheck => ({
+  id: 9, target_database_id: 1, status: "done", color: "yellow", expected_versions: [1, 2],
+  items: [{
+    object_key: "iam.member", object_type: "TABLE", kind: "changed",
+    photo_ddl: "CREATE TABLE iam.member (id bigint, phone text);", expected_ddl: "CREATE TABLE iam.member (id bigint);",
+    revert_sql: "ALTER TABLE iam.member DROP COLUMN phone;", renamed: [], cascade: [],
+  }],
+  script_sql: "-- changed: table iam.member\nALTER TABLE iam.member DROP COLUMN phone;", reasons: [], log: "1 diferença(s)",
+  created_at: NOW, started_at: NOW, finished_at: NOW, requested_by: null, ...over,
+});
