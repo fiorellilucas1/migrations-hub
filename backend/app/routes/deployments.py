@@ -42,7 +42,11 @@ TARGET_SELECT = """
             WHERE m.version_number IS NOT NULL
               AND m.scope IN ('whitelabel', t.client)
               AND NOT EXISTS (SELECT 1 FROM applied_migrations a
-                              WHERE a.target_database_id = t.id AND a.migration_id = m.id)) AS pending_count
+                              WHERE a.target_database_id = t.id AND a.migration_id = m.id)) AS pending_count,
+           (SELECT c.status FROM drift_checks c WHERE c.target_database_id = t.id
+            ORDER BY c.id DESC LIMIT 1) AS drift_status,
+           (SELECT c.color FROM drift_checks c WHERE c.target_database_id = t.id AND c.status = 'done'
+            ORDER BY c.id DESC LIMIT 1) AS drift_color
     FROM target_databases t
 """
 

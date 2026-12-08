@@ -12,11 +12,12 @@ _ATTVER = re.compile(r",?\s*pg_attver=\d+")  # opção de coluna do PG 16 do pgd
 
 
 def snapshot(*, host: str, port: int, user: str, password: str, database: str, timeout: int = 120,
-             comments: bool = False, raw: bool = False) -> str:
+             comments: bool = False, raw: bool = False, exclude_schemas: tuple[str, ...] = ()) -> str:
     """`pg_dump --schema-only` do banco. `comments`: com os COMMENT ON (o drift compara); `raw`: sem normalizar (o
-    drift normaliza do jeito dele, sem mexer no corpo das funções)."""
+    drift normaliza do jeito dele, sem mexer no corpo das funções); `exclude_schemas`: schemas fora do dump."""
     args = ["pg_dump", "--schema-only", "--no-owner", "--no-privileges", *([] if comments else ["--no-comments"]),
             "--exclude-table=public.databasechangelog", "--exclude-table=public.databasechangeloglock",
+            *(f"--exclude-schema={x}" for x in exclude_schemas),
             "-h", host, "-p", str(port), "-U", user, "-d", database]
     r = subprocess.run(args, env={**os.environ, "PGPASSWORD": password}, capture_output=True, text=True,
                        timeout=timeout)

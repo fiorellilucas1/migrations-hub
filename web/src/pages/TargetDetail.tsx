@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { SqlBlock } from "../components/Code";
 import { fmtTime } from "../components/CheckRunView";
+import { DriftBadge, DriftPanel } from "../components/DriftPanel";
 import { HoldButton } from "../components/HoldButton";
 import { StatusBadge } from "../components/StatusBadge";
 import { useSession } from "../session";
@@ -31,6 +32,11 @@ export function TargetDetail() {
   const [confirmRevert, setConfirmRevert] = useState<number | null>(null);
   const [message, setMessage] = useState<Msg>(null);
   const [override, setOverride] = useState("");
+  const [tab, setTab] = useState<"versions" | "drift">(window.location.hash === "#drift" ? "drift" : "versions");
+  function pick(t: "versions" | "drift") {
+    setTab(t);
+    window.history.replaceState(null, "", t === "drift" ? "#drift" : window.location.pathname);
+  }
 
   const load = useCallback(() =>
     Promise.all([api.listTargets(), api.appliedMigrations(id), api.pendingVersions(id), api.listDeployments(id)])
@@ -86,6 +92,14 @@ export function TargetDetail() {
         </div>
       </div>
 
+      <div className="page-tabs" role="tablist" aria-label="Banco">
+        <button type="button" role="tab" aria-selected={tab === "versions"} onClick={() => pick("versions")}>Versões</button>
+        <button type="button" role="tab" aria-selected={tab === "drift"} onClick={() => pick("drift")}>
+          Drift <DriftBadge color={target.drift_color} status={target.drift_status} />
+        </button>
+      </div>
+
+      {tab === "drift" ? <DriftPanel targetId={id} canRequest={canDeploy || !!me?.can_approve} /> : (
       <div className="timeline-layout">
         <section className="panel" aria-label="Versões">
           <div className="row"><h2 style={{ margin: 0 }}>Versões</h2>
@@ -208,6 +222,7 @@ export function TargetDetail() {
           )}
         </aside>
       </div>
+      )}
     </>
   );
 }

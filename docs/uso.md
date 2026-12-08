@@ -552,6 +552,30 @@ curl -s -b dba.txt -X POST "$API/target-databases/$DEV/rollback" -H 'Content-Typ
 
 A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o `log` do rollback avisa isso. Para desfazer de vez, reverta a versão.
 
+### 4.12 Drift: o schema do banco diferente do esperado
+
+O deployer compara o schema de cada banco com o que ele deveria ter: a v0 do escopo + as versões aplicadas nele (montado no `check-db`). Roda sozinho uma vez por dia (`HUB_DRIFT_INTERVAL_HOURS`) e quando alguém pede, sempre com a fila de deploys do banco vazia. No banco de destino ele só lê: `pg_dump --schema-only` e, quando a volta apagaria uma tabela ou coluna, um `SELECT EXISTS` para ver se ela tem dados. O schema `auditoria` e os event triggers (auditoria de DDL) ficam fora.
+
+Com diferença, ele gera o SQL que volta ao esperado e testa numa cópia descartável (a foto do banco restaurada no `check-db`):
+
+- **amarelo**: a cópia fica igual ao esperado (conferido pelo catálogo) e a volta não perde dados;
+- **vermelho**: a volta falha, não fica igual, não tem SQL para algum objeto, ou perde dados (tabela ou coluna apagada no banco, ou a volta apagaria uma tabela ou coluna com dados). Os motivos aparecem na tela; um DBA analisa.
+
+Para ver: num banco local cadastrado na Gestão (só banco local, com dados fictícios), rode um DDL fora do hub e peça a comparação.
+
+```bash
+psql -h localhost -p "$PORTA" -U postgres -d "$BANCO" -c "ALTER TABLE iam.member ADD COLUMN phone varchar(20);"
+```
+
+Pelo front: **Bancos** → o banco → aba **Drift** → **Verificar agora** (pede permissão de deploy no ambiente do banco ou `can_approve`). A lista de bancos mostra a cor da última comparação. Pelo `curl`:
+
+```bash
+curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift" | json        # 202: na fila
+curl -s -b dba.txt "$API/target-databases/$DEV/drift" | json                # latest (cor, itens, SQL de volta, motivos) e history
+```
+
+Por enquanto o hub só detecta e mostra: a requisição de correção (amarelo) e o alerta ficam para depois.
+
 ## 5. Onde olhar
 
 | O quê | Como |

@@ -751,3 +751,8 @@ select.role.changed { border-color: var(--warn-mark); }
 .scope-picker-count { grid-column: 2; grid-row: 1; font-size: 11.5px; color: var(--muted); }
 .scope-picker-option.active { background: var(--accent-wash); }
 .scope-picker-option.on code { color: var(--accent); font-weight: 600; }
+
+/* Banco > Drift */
+.drift-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.drift-cols pre { white-space: pre-wrap; margin: 0; }
+@media (max-width: 900px) { .drift-cols { grid-template-columns: 1fr; } }

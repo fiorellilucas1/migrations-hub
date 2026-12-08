@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { DriftBadge } from "../components/DriftPanel";
 import type { TargetDatabase } from "../types";
 
 /** Bancos de destino: versão atual e quantas versões faltam em cada um. */
@@ -18,7 +19,7 @@ export function TargetList() {
       {items && (
         <div style={{ overflowX: "auto" }}>
           <table>
-            <thead><tr><th>Banco</th><th>Cliente</th><th>Ambiente</th><th>Versão atual</th><th>Pendentes</th></tr></thead>
+            <thead><tr><th>Banco</th><th>Cliente</th><th>Ambiente</th><th>Versão atual</th><th>Pendentes</th><th>Drift</th></tr></thead>
             <tbody>
               {items.map((t) => (
                 <tr key={t.id}>
@@ -27,9 +28,10 @@ export function TargetList() {
                   <td><span className={`badge ${t.environment === "prod" ? "warn" : ""}`}>{t.environment}</span></td>
                   <td className="num">{t.current_version ?? "nenhuma"}</td>
                   <td className="num">{t.pending_count ? <span className="badge run">{t.pending_count}</span> : "0"}</td>
+                  <td><Link to={`/databases/${t.id}#drift`}><DriftBadge color={t.drift_color} status={t.drift_status} /></Link></td>
                 </tr>
               ))}
-              {!items.length && <tr><td colSpan={5} className="muted">Nenhum banco de destino cadastrado.</td></tr>}
+              {!items.length && <tr><td colSpan={6} className="muted">Nenhum banco de destino cadastrado.</td></tr>}
             </tbody>
           </table>
         </div>

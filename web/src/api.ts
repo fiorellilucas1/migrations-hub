@@ -1,5 +1,5 @@
 import type {
-  ApiToken, ApiTokenCreated, AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix,
+  ApiToken, ApiTokenCreated, AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary,
 } from "./types";
 
 export const API = "/api/v1";
@@ -97,5 +97,8 @@ export const api = {
     call<RequestDetail>(`/versions/${versionNumber}/revert`, { method: "POST" }),
   rollback: (targetId: number, toVersion: number) =>
     call<{ items: Deployment[] }>(`/target-databases/${targetId}/rollback`, { method: "POST", body: JSON.stringify({ to_version: toVersion }) }),
+  getDrift: (targetId: number) =>
+    call<{ latest: DriftCheck | null; history: DriftCheckSummary[] }>(`/target-databases/${targetId}/drift`),
+  requestDrift: (targetId: number) => call<DriftCheck>(`/target-databases/${targetId}/drift`, { method: "POST" }),
   listDeployments: (targetId: number) => call<Page<Deployment>>(`/deployments${qs({ target_database_id: targetId, limit: 50 })}`),
 };

@@ -777,6 +777,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/target-databases/{target_database_id}/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Drift do banco
+         * @description A última comparação do schema do banco com o esperado (v0 do escopo + as versões aplicadas nele) e as últimas
+         *     20 do histórico. Quem compara é o deployer: sozinho uma vez por dia (HUB_DRIFT_INTERVAL_HOURS) ou quando
+         *     alguém pede. `yellow`: a volta foi testada numa cópia e deixa o schema igual ao esperado sem perder dados.
+         *     `red`: não volta igual ou perde dados (`reasons`); um DBA analisa.
+         *
+         */
+        get: operations["getDrift"];
+        put?: never;
+        /**
+         * Comparar agora
+         * @description Põe uma comparação na fila; o deployer roda quando a fila de deploys do banco está vazia. Pede a permissão de
+         *     deploy do ambiente do banco (`can_deploy_<env>`) ou `can_approve`.
+         *
+         */
+        post: operations["requestDrift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/target-databases/{target_database_id}/pending": {
         parameters: {
             query?: never;
@@ -1458,6 +1490,70 @@ export interface components {
             current_version: number | null;
             /** @description Versões mergeadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas. */
             pending_count: number;
+            /** @description Estado da última comparação de drift. Nulo se nunca comparou. */
+            drift_status?: components["schemas"]["DriftStatus"] | null;
+            /** @description Cor da última comparação que terminou. Nulo se nenhuma terminou. */
+            drift_color?: components["schemas"]["DriftColor"] | null;
+        };
+        /** @enum {string} */
+        DriftStatus: "queued" | "running" | "done" | "error";
+        /**
+         * @description `ok` sem drift; `yellow` a volta testada deixa igual sem perder dados; `red` um DBA analisa.
+         * @enum {string}
+         */
+        DriftColor: "ok" | "yellow" | "red";
+        DriftItem: {
+            /** @description schema.objeto */
+            object_key: string;
+            /** @description TABLE, VIEW, FUNCTION, INDEX, SCHEMA... */
+            object_type: string;
+            /**
+             * @description `extra` só no banco, `missing` só no esperado, `changed` diferente, `renamed` tabela renomeada.
+             * @enum {string}
+             */
+            kind: "extra" | "missing" | "changed" | "renamed";
+            /** @description DDL do objeto no banco. */
+            photo_ddl: string | null;
+            /** @description DDL do objeto no esperado. */
+            expected_ddl: string | null;
+            /** @description SQL que volta este item ao esperado. Nulo sem suporte. */
+            revert_sql: string | null;
+            /** @description Renomeações ("antigo → novo"). */
+            renamed: string[];
+            /** @description O que mudou junto, por causa deste item. */
+            cascade: string[];
+        };
+        DriftCheckSummary: {
+            id: components["schemas"]["Id"];
+            status: components["schemas"]["DriftStatus"];
+            color: components["schemas"]["DriftColor"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            item_count: number;
+        };
+        DriftCheck: {
+            id: components["schemas"]["Id"];
+            target_database_id: components["schemas"]["Id"];
+            status: components["schemas"]["DriftStatus"];
+            color: components["schemas"]["DriftColor"] | null;
+            /** @description Versões aplicadas no banco usadas no esperado (sobre a v0). */
+            expected_versions: number[] | null;
+            items: components["schemas"]["DriftItem"][] | null;
+            /** @description SQL que volta o banco ao esperado (testado na cópia). */
+            script_sql: string | null;
+            /** @description Por que ficou vermelho. Vazio no amarelo. */
+            reasons: string[] | null;
+            log: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** @description Quem pediu. Nulo na comparação diária automática. */
+            requested_by: components["schemas"]["UserSummary"] | null;
         };
         ScopeList: {
             items: {
@@ -2849,6 +2945,60 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getDrift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Última comparação (nula se nunca comparou) e histórico. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        latest: components["schemas"]["DriftCheck"] | null;
+                        history: components["schemas"]["DriftCheckSummary"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestDrift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Comparação na fila. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftCheck"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listPendingVersions: {

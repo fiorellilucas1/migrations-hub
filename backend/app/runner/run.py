@@ -195,12 +195,20 @@ def main_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sco
     o changeset da requisição; o estado do schema do escopo é lido dele.
     """
     version = main_version(hub)
-    base = _baseline_template(cfg, provider, src)
     prefix = f"main_{hashlib.sha1(scope.encode()).hexdigest()[:10]}_"
     name = f"{prefix}{src.digest[:10]}_v{version}"
+    build_template(cfg, hub, provider, scope, src, prefix, name, upto=version)
+    return name, version
+
+
+def build_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, scope: str, src: BaselineSource,
+                   prefix: str, name: str, upto: int | None = None, versions: list[int] | None = None) -> str:
+    """Monta o banco modelo `name` (baseline + versões da `main`: até `upto`, ou só as de `versions`) se ele ainda
+    não existe, e apaga os outros modelos com o mesmo `prefix`."""
+    base = _baseline_template(cfg, provider, src)
     with cfg.admin_conn() as admin:
         if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
-            return name, version
+            return name
         building = f"{name}_b"
         admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
         admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(sql.Identifier(building), sql.Identifier(base)))
@@ -210,7 +218,7 @@ def main_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sco
         with tempfile.TemporaryDirectory() as tmp:
             workdir = Path(tmp)
             os.chmod(workdir, 0o755)
-            master_main, _ = _write_changelogs(hub, provider, None, workdir, upto=version)
+            master_main, _ = _write_changelogs(hub, provider, None, workdir, upto=upto, versions=versions)
             r = lb.run(building, workdir, master_main, ["update"], label_filter=_labels(scope))
         if not r.ok:
             raise InfraError(f"a main não aplicou sobre a baseline: {_last_error(r.output)}")
@@ -225,8 +233,9 @@ def main_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sco
         with cfg.admin_conn() as admin:
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
         raise
-    log.info("modelo %s montado (escopo %s, %s, main v%s)", name, scope, src.name, version)
-    return name, version
+    log.info("modelo %s montado (escopo %s, %s, %s)", name, scope, src.name,
+             f"main v{upto}" if versions is None else f"versões {versions}")
+    return name
 
 
 def cleanup_leftovers(cfg: RunnerConfig) -> None:
@@ -246,13 +255,14 @@ def _labels(scope: str) -> str:
 
 
 def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path,
-                      upto: int | None = None) -> tuple[str, str]:
-    """Escreve os arquivos da `main` (na ordem do version_number, até `upto`) e o do PR. Devolve (master_main,
-    master_pr). Sem `job`, só a `main` (master_pr fica igual ao master_main)."""
+                      upto: int | None = None, versions: list[int] | None = None) -> tuple[str, str]:
+    """Escreve os arquivos da `main` (na ordem do version_number, até `upto`, ou só os de `versions`) e o do PR.
+    Devolve (master_main, master_pr). Sem `job`, só a `main` (master_pr fica igual ao master_main)."""
     main = hub.execute(
         """SELECT file_path, merge_commit_sha FROM migrations
            WHERE version_number IS NOT NULL AND version_number <= coalesce(%s, version_number)
-           ORDER BY version_number""", (upto,)).fetchall()
+             AND (%s::int[] IS NULL OR version_number = ANY(%s::int[]))
+           ORDER BY version_number""", (upto, versions, versions)).fetchall()
     includes = []
     for m in main:
         (workdir / m["file_path"]).parent.mkdir(parents=True, exist_ok=True)

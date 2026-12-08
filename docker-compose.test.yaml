@@ -34,7 +34,7 @@ services:
       HUB_TARGET_CLIENTEA_PROD_DATABASE: clientea_prod
       HUB_TARGET_CLIENTEA_PROD_USER: postgres
       HUB_TARGET_CLIENTEA_PROD_PASSWORD: ${HUB_TARGET_DB_PASSWORD}
-    networks: [default, targets]
+    networks: [default, targets, checks]
 
 networks:
   targets:

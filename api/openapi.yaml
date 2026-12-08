@@ -46,6 +46,8 @@ tags:
     description: Versões e estado dos bancos de destino.
   - name: deployments
     description: Aplicar e desfazer versões, banco a banco.
+  - name: drift
+    description: O schema de cada banco comparado com o esperado (v0 + versões aplicadas) e a volta testada numa cópia.
   - name: scopes
     description: Escopos e o schema de cada um (baseline + main), para o modo guiado.
   - name: scope-admin
@@ -1041,6 +1043,55 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /target-databases/{target_database_id}/drift:
+    parameters:
+      - $ref: "#/components/parameters/TargetDatabaseId"
+    get:
+      tags: [drift]
+      operationId: getDrift
+      summary: Drift do banco
+      description: |
+        A última comparação do schema do banco com o esperado (v0 do escopo + as versões aplicadas nele) e as últimas
+        20 do histórico. Quem compara é o deployer: sozinho uma vez por dia (HUB_DRIFT_INTERVAL_HOURS) ou quando
+        alguém pede. `yellow`: a volta foi testada numa cópia e deixa o schema igual ao esperado sem perder dados.
+        `red`: não volta igual ou perde dados (`reasons`); um DBA analisa.
+      responses:
+        "200":
+          description: Última comparação (nula se nunca comparou) e histórico.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [latest, history]
+                properties:
+                  latest:
+                    oneOf:
+                      - $ref: "#/components/schemas/DriftCheck"
+                      - type: "null"
+                  history:
+                    type: array
+                    items: { $ref: "#/components/schemas/DriftCheckSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [drift]
+      operationId: requestDrift
+      summary: Comparar agora
+      description: |
+        Põe uma comparação na fila; o deployer roda quando a fila de deploys do banco está vazia. Pede a permissão de
+        deploy do ambiente do banco (`can_deploy_<env>`) ou `can_approve`.
+      responses:
+        "202":
+          description: Comparação na fila.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DriftCheck" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
   /target-databases/{target_database_id}/pending:
     parameters:
@@ -2075,6 +2126,89 @@ components:
         pending_count:
           type: integer
           description: Versões mergeadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas.
+        drift_status:
+          oneOf:
+            - $ref: "#/components/schemas/DriftStatus"
+            - type: "null"
+          description: Estado da última comparação de drift. Nulo se nunca comparou.
+        drift_color:
+          oneOf:
+            - $ref: "#/components/schemas/DriftColor"
+            - type: "null"
+          description: Cor da última comparação que terminou. Nulo se nenhuma terminou.
+
+    DriftStatus:
+      type: string
+      enum: [queued, running, done, error]
+
+    DriftColor:
+      type: string
+      description: "`ok` sem drift; `yellow` a volta testada deixa igual sem perder dados; `red` um DBA analisa."
+      enum: [ok, yellow, red]
+
+    DriftItem:
+      type: object
+      required: [object_key, object_type, kind, photo_ddl, expected_ddl, revert_sql, renamed, cascade]
+      properties:
+        object_key: { type: string, description: "schema.objeto" }
+        object_type: { type: string, description: "TABLE, VIEW, FUNCTION, INDEX, SCHEMA..." }
+        kind:
+          type: string
+          description: "`extra` só no banco, `missing` só no esperado, `changed` diferente, `renamed` tabela renomeada."
+          enum: [extra, missing, changed, renamed]
+        photo_ddl: { type: [string, "null"], description: DDL do objeto no banco. }
+        expected_ddl: { type: [string, "null"], description: DDL do objeto no esperado. }
+        revert_sql: { type: [string, "null"], description: SQL que volta este item ao esperado. Nulo sem suporte. }
+        renamed: { type: array, items: { type: string }, description: 'Renomeações ("antigo → novo").' }
+        cascade: { type: array, items: { type: string }, description: "O que mudou junto, por causa deste item." }
+
+    DriftCheckSummary:
+      type: object
+      required: [id, status, color, created_at, finished_at, item_count]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        status: { $ref: "#/components/schemas/DriftStatus" }
+        color:
+          oneOf:
+            - $ref: "#/components/schemas/DriftColor"
+            - type: "null"
+        created_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        item_count: { type: integer }
+
+    DriftCheck:
+      type: object
+      required: [id, target_database_id, status, color, expected_versions, items, script_sql, reasons, log,
+                 created_at, started_at, finished_at, requested_by]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        target_database_id: { $ref: "#/components/schemas/Id" }
+        status: { $ref: "#/components/schemas/DriftStatus" }
+        color:
+          oneOf:
+            - $ref: "#/components/schemas/DriftColor"
+            - type: "null"
+        expected_versions:
+          type: [array, "null"]
+          items: { type: integer }
+          description: Versões aplicadas no banco usadas no esperado (sobre a v0).
+        items:
+          type: [array, "null"]
+          items: { $ref: "#/components/schemas/DriftItem" }
+        script_sql: { type: [string, "null"], description: SQL que volta o banco ao esperado (testado na cópia). }
+        reasons:
+          type: [array, "null"]
+          items: { type: string }
+          description: Por que ficou vermelho. Vazio no amarelo.
+        log: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        requested_by:
+          oneOf:
+            - $ref: "#/components/schemas/UserSummary"
+            - type: "null"
+          description: Quem pediu. Nulo na comparação diária automática.
 
     ScopeList:
       type: object
