@@ -270,6 +270,7 @@ schema (`hub.scope_schema`) é lido do mesmo modelo.
 | Versões, reversão e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
 | Tela Versões: árvore do Git (lida do banco do hub) | [`backend/app/routes/tree.py`](../backend/app/routes/tree.py), [`web/src/pages/GitTree.tsx`](../web/src/pages/GitTree.tsx) |
 | Bancos de destino, deploy, rollback de emergência e matriz de versões | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
+| Drift: diferenças, SQL de volta e conferência pelo catálogo (ainda sem fila nem tela) | [`backend/app/drift.py`](../backend/app/drift.py), [`backend/app/schema_catalog.py`](../backend/app/schema_catalog.py) |
 | Banco do hub | [`db/changelog/changes/`](../db/changelog/changes/) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |
 | Front | [`web/`](../web/); o construtor da requisição em [`web/src/components/guided/`](../web/src/components/guided/) |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Roda todos os testes do hub numa stack descartável (banco limpo a cada execução) e derruba no fim.
-#   1. pytest: geração, sessão, schema do banco, API (conferida contra o contrato), com cobertura
+#   1. pytest: geração, sessão, schema do banco, API (conferida contra o contrato), drift puro, com cobertura
 #   2. changelog do hub: aplica do zero, desfaz, reaplica e recusa edição
 #   3. arquivos gerados rodando no Liquibase
 #   deployer: deploy com Liquibase nos bancos de destino fictícios (target-db)
@@ -60,8 +60,8 @@ run "pytest (unitários, schema, API e contrato) com cobertura" \
   "${C[@]}" run --rm -T --no-deps -v "$PWD/api:/spec:ro" -e HUB_OPENAPI=/spec/openapi.yaml \
   -e HUB_COOKIE_SECURE=false hub-api \
   pytest -q -p no:cacheprovider -W ignore::DeprecationWarning --cov=app --cov-report=term-missing
-run "runner (Liquibase e Postgres dos checks de verdade)" \
-  "${C[@]}" run --rm -T --no-deps hub-runner pytest -q -p no:cacheprovider --cov=app.runner --cov-report=term-missing tests/test_runner_integration.py tests/test_runner_unit.py
+run "runner (Liquibase e Postgres dos checks de verdade) e volta de drift" \
+  "${C[@]}" run --rm -T --no-deps hub-runner pytest -q -p no:cacheprovider --cov=app.runner --cov=app.drift --cov=app.schema_catalog --cov-report=term-missing tests/test_runner_integration.py tests/test_runner_unit.py tests/test_drift_integration.py
 run "deployer (Liquibase e bancos de destino de verdade)" \
   "${C[@]}" run --rm -T --no-deps hub-deployer pytest -q -p no:cacheprovider --cov=app.deployer --cov-report=term-missing tests/test_deployer_integration.py tests/test_deployer_unit.py
 worker_e2e() {
