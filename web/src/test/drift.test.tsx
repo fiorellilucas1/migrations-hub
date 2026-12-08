@@ -49,6 +49,8 @@ describe("drift do banco", () => {
     const panel = await openDrift();
     const why = await within(panel).findByRole("generic", { name: "Motivos do vermelho" });
     expect(within(why).getByText(/tem dados no banco/)).toBeInTheDocument();
+    // o selo da aba acompanha a última comparação (a lista dizia amarelo)
+    expect(within(screen.getByRole("tab", { name: /Drift/ })).getByText("drift: DBA analisa")).toBeInTheDocument();
   });
 
   it("quem faz deploy pede a comparação e vê a fila", async () => {

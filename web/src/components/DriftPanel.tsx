@@ -23,7 +23,8 @@ const KIND: Record<DriftItem["kind"], string> = {
  * Aba Drift do banco: a última comparação do schema com o esperado (v0 + versões aplicadas), o que mudou objeto a
  * objeto, o SQL que volta ao esperado (já testado numa cópia) e, no vermelho, por que um DBA precisa olhar.
  */
-export function DriftPanel({ targetId, canRequest }: { targetId: number; canRequest: boolean }) {
+export function DriftPanel({ targetId, canRequest, onLatest }:
+  { targetId: number; canRequest: boolean; onLatest?: (d: DriftCheck | null) => void }) {
   const [latest, setLatest] = useState<DriftCheck | null>(null);
   const [history, setHistory] = useState<DriftCheckSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -34,6 +35,7 @@ export function DriftPanel({ targetId, canRequest }: { targetId: number; canRequ
     .catch((e) => setError(e.message)), [targetId]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (loaded) onLatest?.(latest); }, [latest, loaded, onLatest]);
   const busy = latest?.status === "queued" || latest?.status === "running";
   useEffect(() => {
     if (!busy) return;
