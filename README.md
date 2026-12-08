@@ -10,7 +10,7 @@ Protótipo do hub de migrations. O hub cuida do processo de uma migration:
 
 O motor que gera, aplica e registra as migrations é o **Liquibase**.
 
-Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino locais e fictícios. Ainda não existem: o provider do GitHub App (PRs de verdade), o cofre de segredos, o deploy em ondas e os avisos no Discord.
+Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino locais e fictícios. Ainda não existem: o provider do GitHub App (PRs de verdade), o cofre de segredos e o deploy em ondas. Os avisos no Discord (DM de quem pediu e lembrete da Fila do DBA) dependem de um bot configurado no `.env`.
 
 ## Começar
 

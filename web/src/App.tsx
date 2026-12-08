@@ -35,7 +35,7 @@ export function App() {
           <NavLink to="/databases">Bancos</NavLink>
           <NavLink to="/matrix">Matriz</NavLink>
           {me.can_manage_users && <NavLink to="/gestao">Gestão</NavLink>}
-          {me.can_create && <NavLink to="/integrar">Integrar ao Claude</NavLink>}
+          <NavLink to="/integrar">Integrações</NavLink>
         </nav>
         <div className="who">
           <UserSwitcher />

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../session";
-import type { ApiToken, ApiTokenCreated } from "../types";
+import type { ApiToken, ApiTokenCreated, DiscordLink } from "../types";
 
 type Client = "claude" | "cursor" | "vscode";
 const CLIENTS: { id: Client; label: string }[] = [
@@ -47,11 +48,77 @@ function Copy({ text, label }: { text: string; label: string }) {
   );
 }
 
+const DISCORD_RESULT: Record<string, { ok: boolean; text: string }> = {
+  ok: { ok: true, text: "Discord vinculado. Os avisos das suas requisições chegam por DM." },
+  cancelado: { ok: false, text: "Vínculo cancelado no Discord." },
+  em_uso: { ok: false, text: "Essa conta do Discord já está vinculada a outra pessoa do hub." },
+  state: { ok: false, text: "O vínculo expirou ou não começou por aqui. Tente de novo." },
+  erro: { ok: false, text: "O Discord não respondeu. Tente de novo." },
+};
+
+/** Integrações: o Discord (todo mundo) e o Claude (quem pode criar requisições). */
+export function Integrar() {
+  const { me } = useSession();
+  return (
+    <div className="integrar stack" style={{ gap: 16 }}>
+      <div className="page-head">
+        <h1>Integrações</h1>
+        <span className="muted">Conecte o hub às ferramentas que você já usa.</span>
+      </div>
+      <DiscordIntegration />
+      {me?.can_create && <ClaudeIntegration />}
+    </div>
+  );
+}
+
+/** Discord: vincula a conta da pessoa para os avisos por DM das requisições dela. */
+function DiscordIntegration() {
+  const { me } = useSession();
+  const [params, setParams] = useSearchParams();
+  const [link, setLink] = useState<DiscordLink | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const result = DISCORD_RESULT[params.get("discord") ?? ""];
+
+  const load = useCallback(() => api.myDiscord().then(setLink).catch((e) => setError((e as Error).message)), []);
+  useEffect(() => { void load(); }, [load]);
+
+  async function unlink() {
+    if (!window.confirm("Desvincular o Discord? Você para de receber os avisos por DM.")) return;
+    setError(null); setParams({}, { replace: true });
+    try { await api.unlinkDiscord(); await load(); }
+    catch (e) { setError((e as Error).message); }
+  }
+
+  return (
+    <section className="panel" aria-label="Discord">
+      <h2 style={{ margin: 0 }}>Discord</h2>
+      <span className="muted">
+        Receba por DM quando suas requisições mudam de status: entraram na Fila do DBA, foram aprovadas ou reprovadas,
+        deram erro na geração ou receberam merge.
+      </span>
+      {result && <div className={`alert ${result.ok ? "ok" : "bad"}`} role="status">{result.text}</div>}
+      {error && <div className="alert bad" role="alert">{error}</div>}
+      {link === null ? <span className="muted">Carregando…</span> : !link.configured ? (
+        <span className="muted small">O vínculo com o Discord ainda não está configurado neste hub. Fale com quem administra o hub.</span>
+      ) : me?.impersonated_by ? (
+        <span className="muted small">Volte a ser você mesmo para vincular ou desvincular o Discord.</span>
+      ) : link.linked ? (
+        <div className="row" style={{ alignItems: "center" }}>
+          <span className="badge ok" role="status">✓ Vinculado como {link.username}</span>
+          <button type="button" className="danger" onClick={() => void unlink()}>Desvincular</button>
+        </div>
+      ) : (
+        <div><a className="button primary" href={api.discordLinkUrl}>Vincular Discord</a></div>
+      )}
+    </section>
+  );
+}
+
 /**
  * Integrar ao Claude: gera a chave pessoal do MCP e mostra o que colar em cada ferramenta, já com a chave.
  * A chave aparece uma vez só. Quando a primeira chamada chega ao hub, a página mostra "Conectado".
  */
-export function Integrar() {
+function ClaudeIntegration() {
   const { me } = useSession();
   const [tokens, setTokens] = useState<ApiToken[] | null>(null);
   const [name, setName] = useState("claude-code");
@@ -88,9 +155,9 @@ export function Integrar() {
 
   const token = created?.token ?? PLACEHOLDER;
   return (
-    <div className="integrar stack" style={{ gap: 16 }}>
-      <div className="page-head">
-        <h1>Integrar ao Claude</h1>
+    <>
+      <div className="stack" style={{ gap: 4 }}>
+        <h2 style={{ margin: 0 }}>Integrar ao Claude</h2>
         <span className="muted">
           Peça migrations em linguagem natural no Claude Code (ou no Cursor e no VS Code). A IA consulta o schema, monta a
           requisição, mostra a prévia e cria no seu nome. Ela não aprova, não faz merge nem deploy: a requisição segue o
@@ -191,6 +258,6 @@ export function Integrar() {
           </table>
         )}
       </section>
-    </div>
+    </>
   );
 }

@@ -415,6 +415,23 @@ Os deploys (`kind` `apply` ou `rollback`), do mais novo para o mais antigo, com 
 - `DELETE /me/tokens/{id}`: revoga uma chave sua.
 - `GET /tokens` e `DELETE /tokens/{id}` (gestor): as chaves ativas de todos, com o login do dono, e a revogação.
 
+## Discord (avisos por DM, página Integrações)
+
+- `GET /me/discord`: `{configured, linked, username, linked_at}`. `configured` falso quando o hub não tem
+  `HUB_DISCORD_CLIENT_ID`, `HUB_DISCORD_CLIENT_SECRET` e `HUB_DISCORD_REDIRECT_URI`.
+- `GET /me/discord/link`: 302 para a autorização do Discord (OAuth2, escopo `identify`). "Como outra pessoa" dá 409.
+- `GET /me/discord/callback`: a volta do Discord. Quem está vinculando vem no `state` assinado (cookie
+  `hub_discord_state`, Lax), porque o cookie de sessão (Strict) não volta numa navegação vinda de outro site. Sempre
+  302 para `/integrar?discord=<ok|cancelado|state|erro|em_uso>`; `em_uso`: a conta já está com outra pessoa.
+- `DELETE /me/discord`: desvincula.
+
+As mudanças de status gravam o aviso em `hub.notifications` na mesma transação, para quem pediu e vinculou o Discord:
+entrou na Fila do DBA, reprovada no teste automático, aprovada, reprovada pelo DBA, falha na geração e merge (este só
+para quem não tem `can_merge`). Quem manda é o serviço `hub-notifier` (`python -m app.notifier`): a DM e, se a pessoa
+fechou as DMs, só um aviso no canal, sem o conteúdo, no máximo um por dia. Ele também lembra o cargo do time de banco
+no canal das requisições paradas na Fila do DBA há mais de `HUB_DBA_STALE_BUSINESS_HOURS` horas úteis (padrão 6,
+seg a sex, 9h às 18h, `America/Sao_Paulo`); cada uma só volta ao lembrete depois de mais esse tanto de horas úteis.
+
 ## MCP (`/api/v1/mcp`)
 
 Servidor MCP em HTTP streamable, sem sessão (cada chamada é independente), resposta JSON. Autentica por

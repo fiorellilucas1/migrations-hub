@@ -346,6 +346,73 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /me/discord:
+    get:
+      tags: [users]
+      operationId: getMyDiscord
+      summary: Minha conta do Discord (avisos por DM)
+      responses:
+        "200":
+          description: Se o vínculo está ligado no hub (`configured`) e qual conta está vinculada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiscordLink" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [users]
+      operationId: unlinkMyDiscord
+      summary: Desvincular minha conta do Discord
+      description: As DMs param. Não funciona "como outra pessoa" (409).
+      responses:
+        "204": { description: Desvinculada (ou já não havia vínculo). }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /me/discord/link:
+    get:
+      tags: [users]
+      operationId: startDiscordLink
+      summary: Começar o vínculo com o Discord
+      description: |
+        Redireciona para a autorização do Discord (OAuth2, escopo `identify`) e grava o cookie `hub_discord_state`
+        (Lax), com quem está vinculando assinado. 404 se o hub não tem `HUB_DISCORD_CLIENT_ID`,
+        `HUB_DISCORD_CLIENT_SECRET` e `HUB_DISCORD_REDIRECT_URI`. Não funciona "como outra pessoa" (409).
+      responses:
+        "302":
+          description: Para a autorização do Discord.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /me/discord/callback:
+    get:
+      tags: [users]
+      operationId: finishDiscordLink
+      summary: Retorno do Discord depois do vínculo
+      description: |
+        Confere o `state` contra o cookie `hub_discord_state` (é ele que diz quem está vinculando: o cookie de
+        sessão, Strict, não volta numa navegação vinda do Discord), troca o `code`, lê o ID da conta
+        (`GET /users/@me`) e grava em `hub.users`. O token do Discord é descartado. Sempre redireciona para
+        `/integrar?discord=<ok|cancelado|state|erro|em_uso>` (`em_uso`: a conta já está vinculada a outra pessoa).
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "302":
+          description: Para `/integrar?discord=<resultado>`.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /tokens:
     get:
       tags: [tokens]
@@ -1936,6 +2003,15 @@ components:
         expires_at: { type: [string, "null"], format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
         revoked_at: { type: [string, "null"], format: date-time }
+
+    DiscordLink:
+      type: object
+      required: [configured, linked, username, linked_at]
+      properties:
+        configured: { type: boolean, description: "O hub tem o app do Discord configurado (dá para vincular)." }
+        linked: { type: boolean }
+        username: { type: [string, "null"], description: "Nome no Discord no momento do vínculo.", examples: [ana.souza] }
+        linked_at: { type: [string, "null"], format: date-time }
 
     ApiTokenCreate:
       type: object

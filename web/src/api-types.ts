@@ -257,6 +257,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/discord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Minha conta do Discord (avisos por DM) */
+        get: operations["getMyDiscord"];
+        put?: never;
+        post?: never;
+        /**
+         * Desvincular minha conta do Discord
+         * @description As DMs param. Não funciona "como outra pessoa" (409).
+         */
+        delete: operations["unlinkMyDiscord"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/discord/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Começar o vínculo com o Discord
+         * @description Redireciona para a autorização do Discord (OAuth2, escopo `identify`) e grava o cookie `hub_discord_state`
+         *     (Lax), com quem está vinculando assinado. 404 se o hub não tem `HUB_DISCORD_CLIENT_ID`,
+         *     `HUB_DISCORD_CLIENT_SECRET` e `HUB_DISCORD_REDIRECT_URI`. Não funciona "como outra pessoa" (409).
+         *
+         */
+        get: operations["startDiscordLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/discord/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Retorno do Discord depois do vínculo
+         * @description Confere o `state` contra o cookie `hub_discord_state` (é ele que diz quem está vinculando: o cookie de
+         *     sessão, Strict, não volta numa navegação vinda do Discord), troca o `code`, lê o ID da conta
+         *     (`GET /users/@me`) e grava em `hub.users`. O token do Discord é descartado. Sempre redireciona para
+         *     `/integrar?discord=<ok|cancelado|state|erro|em_uso>` (`em_uso`: a conta já está vinculada a outra pessoa).
+         *
+         */
+        get: operations["finishDiscordLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tokens": {
         parameters: {
             query?: never;
@@ -1370,6 +1438,15 @@ export interface components {
             /** Format: date-time */
             revoked_at: string | null;
         };
+        DiscordLink: {
+            /** @description O hub tem o app do Discord configurado (dá para vincular). */
+            configured: boolean;
+            linked: boolean;
+            /** @description Nome no Discord no momento do vínculo. */
+            username: string | null;
+            /** Format: date-time */
+            linked_at: string | null;
+        };
         ApiTokenCreate: {
             name: string;
             /**
@@ -2219,6 +2296,96 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getMyDiscord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Se o vínculo está ligado no hub (`configured`) e qual conta está vinculada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscordLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    unlinkMyDiscord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Desvinculada (ou já não havia vínculo). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    startDiscordLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Para a autorização do Discord. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    finishDiscordLink: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Para `/integrar?discord=<resultado>`. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     listTokens: {

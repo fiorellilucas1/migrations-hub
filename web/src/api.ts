@@ -1,5 +1,5 @@
 import type {
-  ApiToken, ApiTokenCreated, AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
+  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 
 export const API = "/api/v1";
@@ -84,6 +84,9 @@ export const api = {
   createToken: (name: string, expiresInDays: number | null) =>
     call<ApiTokenCreated>("/me/tokens", { method: "POST", body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),
   revokeToken: (id: number) => call<void>(`/me/tokens/${id}`, { method: "DELETE" }),
+  myDiscord: () => call<DiscordLink>("/me/discord"),
+  discordLinkUrl: `${API}/me/discord/link`,
+  unlinkDiscord: () => call<void>("/me/discord", { method: "DELETE" }),
   listScopes: () => call<{ items: ScopeItem[] }>("/scopes"),
   scopeSchema: (scope: string) => call<ScopeSchema>(`/scopes/${encodeURIComponent(scope)}/schema`),
   listTargets: () => call<{ items: TargetDatabase[] }>("/target-databases"),

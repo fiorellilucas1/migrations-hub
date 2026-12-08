@@ -31,6 +31,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
+from .. import notify
 from ..schema_state import KNOWN_SCOPES
 from ..generation import scope_label, target_labels
 from ..git import GitError, GitProvider
@@ -604,11 +605,15 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
                 """INSERT INTO decisions (migration_id, decision, origin, check_run_id, reason)
                    VALUES (%s, 'rejected', 'automatic', %s, %s)""",
                 (job["migration_id"], job["check_run_id"], _reason(runs)[:4000]))
-            hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() "
-                        "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
+            if hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() "
+                           "WHERE id = %s AND status IN ('awaiting_checks', 'checking') RETURNING id",
+                           (job["request_id"],)).fetchone():
+                notify.enqueue(hub, "rejected_auto", job["request_id"], {"reason": _reason(runs)[:4000]})
         elif latest and newest and done and batch == "succeeded":
-            hub.execute("UPDATE requests SET status = 'awaiting_dba', updated_at = now() "
-                        "WHERE id = %s AND status IN ('awaiting_checks', 'checking')", (job["request_id"],))
+            if hub.execute("UPDATE requests SET status = 'awaiting_dba', awaiting_dba_since = now(), updated_at = now() "
+                           "WHERE id = %s AND status IN ('awaiting_checks', 'checking') RETURNING id",
+                           (job["request_id"],)).fetchone():
+                notify.enqueue(hub, "awaiting_dba", job["request_id"])
         elif latest and newest and done and batch == "error":
             # Problema do hub: sem decisão. Volta a esperar um check (o DBA usa o "testar agora").
             hub.execute("UPDATE requests SET status = 'awaiting_checks', updated_at = now() "

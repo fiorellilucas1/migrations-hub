@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from .. import views
+from .. import notify, views
 from ..auth import current_user, require_writer
 from ..db import get_conn
 from ..generation import GenerationError, generate
@@ -82,6 +82,8 @@ def _apply_generation(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
         "UPDATE requests SET status = %s, generation_error = %s, updated_at = now() WHERE id = %s",
         ("generation_failed" if error else "awaiting_publish", error, row["id"]),
     )
+    if error:
+        notify.enqueue(conn, "generation_failed", row["id"], {"error": error})
     return _load(conn, row["id"])
 
 
@@ -247,4 +249,5 @@ def merge_request(request_id: int, request: Request, user=Depends(current_user),
     conn.execute("""UPDATE migrations SET version_number = %s, merged_at = now(), merge_commit_sha = %s
                     WHERE id = %s""", (number, sha, m["id"]))
     conn.execute("UPDATE requests SET status = 'merged', updated_at = now() WHERE id = %s", (request_id,))
+    notify.enqueue(conn, "merged", request_id, {"by_user_id": user["id"], "version": number})
     return _detail(conn, _load(conn, request_id))

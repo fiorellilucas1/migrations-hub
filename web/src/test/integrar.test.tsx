@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import { ANA, DEV_USERS, fakeApi, request, VIEWER } from "./fakeApi";
 import { renderAt } from "./render";
 
-const base = (me: unknown) => [
+const DISCORD_OFF = { configured: true, linked: false, username: null, linked_at: null };
+const base = (me: unknown, discord: unknown = DISCORD_OFF) => [
   { path: "/me", body: me },
+  { path: "/me/discord", body: discord },
   { path: "/auth/config", body: { mode: "dev", org: null } },
   { path: "/auth/dev-users", body: DEV_USERS },
 ];
@@ -49,16 +51,43 @@ describe("Integrar ao Claude", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/me/tokens/4")).toBe(true));
   });
 
-  it("leitor não vê o menu", async () => {
+  it("leitor vê Integrações só com o Discord, sem o Claude", async () => {
     fakeApi([...base(VIEWER), { path: /^\/requests/, body: { items: [], next_cursor: null } }]);
     renderAt("/");
-    await screen.findByRole("link", { name: "Requisições" });
-    expect(screen.queryByRole("link", { name: "Integrar ao Claude" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("link", { name: "Integrações" }));
+    expect(await screen.findByRole("link", { name: "Vincular Discord" })).toHaveAttribute("href", "/api/v1/me/discord/link");
+    expect(screen.queryByRole("heading", { name: "Integrar ao Claude" })).not.toBeInTheDocument();
   });
 
   it("requisição criada pela IA tem o selo na lista", async () => {
     fakeApi([...base(ANA), { path: /^\/requests/, body: { items: [request({ created_via: "mcp" })], next_cursor: null } }]);
     renderAt("/");
     expect(await screen.findByText("via IA")).toBeInTheDocument();
+  });
+});
+
+describe("Integrações: Discord", () => {
+  it("mostra a conta vinculada e desvincula", async () => {
+    const calls = fakeApi([...base(ANA, { configured: true, linked: true, username: "ana.souza", linked_at: "2026-12-08T12:00:00Z" }),
+      { path: "/me/tokens", body: { items: [] } }, { method: "DELETE", path: "/me/discord", status: 204 }]);
+    window.confirm = () => true;
+    renderAt("/integrar");
+    const discord = await screen.findByRole("region", { name: "Discord" });
+    expect(await within(discord).findByText("✓ Vinculado como ana.souza")).toBeInTheDocument();
+    await userEvent.click(within(discord).getByRole("button", { name: "Desvincular" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/me/discord")).toBe(true));
+  });
+
+  it("mostra o resultado da volta do Discord", async () => {
+    fakeApi([...base(ANA), { path: "/me/tokens", body: { items: [] } }]);
+    renderAt("/integrar?discord=em_uso");
+    expect(await screen.findByText("Essa conta do Discord já está vinculada a outra pessoa do hub.")).toBeInTheDocument();
+  });
+
+  it("avisa quando o hub não tem o Discord configurado", async () => {
+    fakeApi([...base(ANA, { ...DISCORD_OFF, configured: false }), { path: "/me/tokens", body: { items: [] } }]);
+    renderAt("/integrar");
+    expect(await screen.findByText(/ainda não está configurado neste hub/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Vincular Discord" })).not.toBeInTheDocument();
   });
 });

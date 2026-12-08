@@ -78,6 +78,10 @@ services:
       HUB_GITHUB_APP_ID: ${HUB_GITHUB_APP_ID:-}
       HUB_GITHUB_APP_PRIVATE_KEY_FILE: ${HUB_GITHUB_APP_PRIVATE_KEY_FILE:-}
       HUB_GITHUB_ORG_RECHECK_MINUTES: ${HUB_GITHUB_ORG_RECHECK_MINUTES:-5}
+      # Vincular a conta do Discord (página Integrações): app do Discord, OAuth2 com escopo identify. Ver .env.example.
+      HUB_DISCORD_CLIENT_ID: ${HUB_DISCORD_CLIENT_ID:-}
+      HUB_DISCORD_CLIENT_SECRET: ${HUB_DISCORD_CLIENT_SECRET:-}
+      HUB_DISCORD_REDIRECT_URI: ${HUB_DISCORD_REDIRECT_URI:-}
       # O merge (POST /requests/{id}/merge) escreve na main do repositório de changelogs.
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
@@ -108,6 +112,25 @@ services:
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
     volumes:
       - hub-git:/var/lib/hub-git
+
+  # Avisos no Discord: DM para quem pediu e lembrete da Fila do DBA no canal. Sem o token do bot, fica parado.
+  hub-notifier:
+    build: backend
+    command: ["python", "-m", "app.notifier"]
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    environment:
+      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-}
+      HUB_DISCORD_BOT_TOKEN: ${HUB_DISCORD_BOT_TOKEN:-}
+      HUB_DISCORD_ALERT_CHANNEL_ID: ${HUB_DISCORD_ALERT_CHANNEL_ID:-}
+      HUB_DISCORD_DBA_ROLE_ID: ${HUB_DISCORD_DBA_ROLE_ID:-}
+      HUB_BUSINESS_HOURS: ${HUB_BUSINESS_HOURS:-09:00-18:00}
+      HUB_BUSINESS_DAYS: ${HUB_BUSINESS_DAYS:-1-5}
+      HUB_BUSINESS_TZ: ${HUB_BUSINESS_TZ:-America/Sao_Paulo}
+      HUB_DBA_STALE_BUSINESS_HOURS: ${HUB_DBA_STALE_BUSINESS_HOURS:-6}
+      HUB_DBA_REMINDER_CHECK_MINUTES: ${HUB_DBA_REMINDER_CHECK_MINUTES:-30}
 
   # Postgres só dos checks: cada check cria um banco run_<id> aqui e apaga no fim.
   # Fica numa rede própria, que o banco do hub não enxerga.
