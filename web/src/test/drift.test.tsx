@@ -26,19 +26,30 @@ describe("drift do banco", () => {
     fakeApi([...base(ANA)]);
     renderAt("/databases");
     const dev = (await screen.findByRole("link", { name: "clientea/dev" })).closest("tr")!;
-    expect(within(dev).getByText("drift: volta testada")).toBeInTheDocument();
-    expect(within(dev).getByRole("link", { name: "drift: volta testada" })).toHaveAttribute("href", "/databases/1#drift");
+    expect(within(dev).getByText("drift: desfazer testado")).toBeInTheDocument();
+    expect(within(dev).getByRole("link", { name: "drift: desfazer testado" })).toHaveAttribute("href", "/databases/1#drift");
     const prod = screen.getByRole("link", { name: "clientea/prod" }).closest("tr")!;
     expect(within(prod).getByText("não comparado")).toBeInTheDocument();
   });
 
-  it("amarelo: diferenças com banco × esperado e o SQL de volta; dev não pede comparação", async () => {
-    fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [] } }]);
+  it("amarelo: cada diferença diz o que desfazer faz, com as linhas que mudam marcadas", async () => {
+    fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck({ items: [
+      { object_key: "iam.member", object_type: "TABLE", kind: "changed",
+        photo_ddl: "CREATE TABLE iam.member (\n    id bigint,\n    phone text\n);",
+        expected_ddl: "CREATE TABLE iam.member (\n    id bigint\n);",
+        revert_sql: "ALTER TABLE iam.member DROP COLUMN phone;", renamed: [], cascade: [] },
+      { object_key: "iam.ix_member_phone", object_type: "INDEX", kind: "extra",
+        photo_ddl: "CREATE INDEX ix_member_phone ON iam.member (phone);", expected_ddl: null,
+        revert_sql: "DROP INDEX iam.ix_member_phone;", renamed: [], cascade: [] }] }), history: [] } }]);
     const panel = await openDrift();
-    expect(await within(panel).findByText(/testado numa cópia do banco/)).toBeInTheDocument();
-    expect(within(panel).getByText("iam.member")).toBeInTheDocument();
-    expect(within(panel).getByText("diferente")).toBeInTheDocument();
-    expect(within(panel).getByText("SQL de volta ao esperado")).toBeInTheDocument();
+    const list = await within(panel).findByRole("generic", { name: "Diferenças" });
+    expect(within(list).getByText("apagar a coluna iam.member.phone")).toBeInTheDocument();
+    expect(within(list).getByText("apagar o índice iam.ix_member_phone")).toBeInTheDocument();
+    expect(within(list).getByText("iam.ix_member_phone")).toBeInTheDocument();
+    // só a linha que existe só no banco sai marcada
+    expect(within(list).getByText("phone text")).toHaveAttribute("data-diff", "del");
+    expect(within(list).getAllByText("id bigint,")[0]).not.toHaveAttribute("data-diff");
+    expect(within(panel).getByText("SQL que desfaz o drift")).toBeInTheDocument();
     expect(within(panel).getByText(/esperado: v0 \+ v1, v2/)).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Verificar agora" })).not.toBeInTheDocument();
   });
@@ -82,7 +93,11 @@ describe("drift do banco", () => {
     const panel = await openDrift();
     const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
     expect(within(card).getByText("aguardando DBA")).toBeInTheDocument();
-    await hold(within(card).getByRole("button", { name: "Segure para aprovar e rodar no banco" }));
+    const steps = within(card).getByRole("list", { name: "Andamento" });
+    expect(within(steps).getByText("Aguardando DBA").closest("li")).toHaveAttribute("aria-current", "step");
+    const undo = within(card).getByRole("generic", { name: "Desfazer no banco" });
+    expect(within(undo).getByText("apagar a coluna iam.member.phone")).toBeInTheDocument();
+    await hold(within(undo).getByRole("button", { name: "Segure para desfazer no banco" }));
     expect(calls.find((c) => c.method === "POST" && c.path === "/drift-fixes/4/decision")!.body)
       .toEqual({ decision: "approved", reason: null });
   });
@@ -93,7 +108,7 @@ describe("drift do banco", () => {
       { method: "POST", path: "/drift-fixes/4/decision", body: driftFix({ status: "rejected", reason: "hotfix" }) }]);
     const panel = await openDrift();
     const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
-    await userEvent.click(within(card).getByRole("button", { name: "Recusar…" }));
+    await userEvent.click(within(within(card).getByRole("generic", { name: "Não desfazer" })).getByRole("button", { name: "Recusar…" }));
     const send = within(card).getByRole("button", { name: "Recusar" });
     expect(send).toBeDisabled();
     await userEvent.type(within(card).getByRole("textbox", { name: "Motivo da recusa" }), "hotfix");
@@ -106,7 +121,44 @@ describe("drift do banco", () => {
     fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix() } }]);
     const panel = await openDrift();
     const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
-    expect(within(card).queryByRole("button", { name: /aprovar/ })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Recusar…" })).not.toBeInTheDocument();
+    expect(within(card).getByText(/Quem decide é um DBA/)).toBeInTheDocument();
+  });
+
+  it("correção aplicada: os passos chegam ao banco no esperado e não há escolha", async () => {
+    fakeApi([...base(BIA), { path: "/target-databases/1/drift", body: { latest: driftCheck({ color: "ok", items: [], script_sql: null }),
+      history: [], fix: driftFix({ status: "applied", decided_by: { id: 2, github_login: "bia" } as never }) } }]);
+    const panel = await openDrift();
+    const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
+    expect(within(card).getByText("desfeita · banco no esperado")).toBeInTheDocument();
+    expect(within(card).getByText("Banco no esperado")).toHaveClass("done");
+    expect(within(card).queryByRole("generic", { name: "Desfazer no banco" })).not.toBeInTheDocument();
+  });
+
+  it("DDL longo: só as linhas que mudam, com contexto; dá para ver inteiro", async () => {
+    const cols = Array.from({ length: 30 }, (_, i) => `    c${i} integer,`);
+    const photo = ["CREATE TABLE iam.member (", ...cols, "    phone text", ");"].join("\n");
+    const expected = ["CREATE TABLE iam.member (", ...cols.slice(0, -1), "    c29 integer", ");"].join("\n");
+    fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck({ items: [
+      { object_key: "iam.member", object_type: "TABLE", kind: "changed", photo_ddl: photo, expected_ddl: expected,
+        revert_sql: "ALTER TABLE iam.member DROP COLUMN phone;", renamed: [], cascade: [] }] }), history: [] } }]);
+    const panel = await openDrift();
+    const list = await within(panel).findByRole("generic", { name: "Diferenças" });
+    expect(within(list).getByText("phone text")).toHaveAttribute("data-diff", "del");
+    expect(within(list).queryByText("c5 integer,")).not.toBeInTheDocument();
+    expect(within(list).getAllByText(/linha\(s\) iguais/).length).toBeGreaterThan(0);
+    await userEvent.click(within(list).getByRole("button", { name: "Ver o DDL inteiro" }));
+    expect(within(list).getAllByText("c5 integer,").length).toBe(2);
+  });
+
+  it("o SQL vira frases do que roda", async () => {
+    const { sqlActions } = await import("../components/DriftPanel");
+    expect(sqlActions("-- changed: table cms.e\nDROP INDEX cms.ix_a;\n\nALTER TABLE cms.e DROP COLUMN a;\n"
+      + "CREATE UNIQUE INDEX CONCURRENTLY ix_b ON cms.e (b);\nALTER TABLE ONLY cms.e ALTER COLUMN b SET NOT NULL;\n"
+      + "ALTER TABLE cms.e RENAME COLUMN x TO y;\nDROP VIEW IF EXISTS cms.v;"))
+      .toEqual(["apagar o índice cms.ix_a", "apagar a coluna cms.e.a", "criar o índice ix_b",
+        "tornar obrigatória a coluna cms.e.b", "renomear a coluna cms.e.x para y", "apagar view cms.v"]);
   });
 
   it("a Fila do DBA lista as correções de drift com link para o banco", async () => {
