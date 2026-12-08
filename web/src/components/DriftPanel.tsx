@@ -18,14 +18,6 @@ export function DriftBadge({ color, status }: { color: DriftColor | null | undef
   return <span className={`badge ${DRIFT_TONE[color]}`}>{DRIFT_LABEL[color]}</span>;
 }
 
-/** O que desfazer faz com cada objeto, pelo tipo da diferença. */
-const VERB: Record<DriftItem["kind"], { verb: string; tone: string; what: string }> = {
-  extra: { verb: "apagar", tone: "bad", what: "existe só no banco" },
-  missing: { verb: "recriar", tone: "ok", what: "falta no banco" },
-  changed: { verb: "alterar", tone: "warn", what: "diferente do esperado" },
-  renamed: { verb: "renomear de volta", tone: "warn", what: "renomeada no banco" },
-};
-
 const NOUN: Record<string, [string, string]> = {
   TABLE: ["tabela", "tabelas"], INDEX: ["índice", "índices"], CONSTRAINT: ["restrição", "restrições"],
   "FK CONSTRAINT": ["chave estrangeira", "chaves estrangeiras"], VIEW: ["view", "views"],
@@ -66,38 +58,33 @@ export function sqlActions(sql: string | null | undefined): string[] {
 }
 const actionTone = (a: string) => (a.startsWith("apagar") ? "bad" : a.startsWith("criar") ? "ok" : "warn");
 
-type StepState = "done" | "current" | "run" | "bad" | "todo";
+type Change = { tag: string; tone: "bad" | "ok" | "warn"; text: string; item: DriftItem };
 
-/** Andamento: do drift detectado ao banco de volta no esperado. */
-function Steps({ steps }: { steps: { label: string; state: StepState }[] }) {
-  return (
-    <ol className="drift-steps" aria-label="Andamento">
-      {steps.map((s) => (
-        <li key={s.label} aria-current={s.state === "current" || s.state === "run" ? "step" : undefined}>
-          <span className={`drift-step ${s.state}`}>{s.label}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
+const firstLine = (ddl: string | null) => (ddl ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
+const norm = (l: string) => l.trim().replace(/,$/, "");
 
-function fixSteps(status: DriftFix["status"]) {
-  const s = (label: string, state: StepState) => ({ label, state });
-  const head = [s("Drift detectado", "done"), s("Desfazer testado na cópia", "done")];
-  switch (status) {
-    case "awaiting_dba": return [...head, s("Aguardando DBA", "current"), s("Desfazendo no banco", "todo"), s("Banco no esperado", "todo")];
-    case "approved": return [...head, s("Aprovado pelo DBA", "done"), s("Na fila para desfazer", "run"), s("Banco no esperado", "todo")];
-    case "running": return [...head, s("Aprovado pelo DBA", "done"), s("Desfazendo no banco", "run"), s("Banco no esperado", "todo")];
-    case "applied": return [...head, s("Aprovado pelo DBA", "done"), s("Desfeito no banco", "done"), s("Banco no esperado", "done")];
-    case "failed": return [...head, s("Aprovado pelo DBA", "done"), s("Falhou ao desfazer", "bad"), s("Banco no esperado", "todo")];
-    case "rejected": return [...head, s("Recusado: o banco não mudou", "bad")];
-    case "superseded": return [...head, s("Substituído: o drift mudou", "todo")];
-  }
+/**
+ * As mudanças de um objeto, uma por linha: o que existe só no banco (sai ao desfazer, vermelho) e o que falta nele
+ * (volta ao desfazer, verde), pelas linhas do DDL que não existem do outro lado.
+ */
+export function itemChanges(it: DriftItem): Change[] {
+  const extra = (text: string): Change => ({ tag: "a mais no banco", tone: "bad", text, item: it });
+  const missing = (text: string): Change => ({ tag: "falta no banco", tone: "ok", text, item: it });
+  if (it.kind === "renamed") return it.renamed.map((r) => ({ tag: "renomeada no banco", tone: "warn", text: r, item: it }));
+  if (!it.expected_ddl) return [extra(firstLine(it.photo_ddl))];
+  if (!it.photo_ddl) return [missing(firstLine(it.expected_ddl))];
+  const photo = it.photo_ddl.split("\n"), expected = it.expected_ddl.split("\n");
+  const inPhoto = new Set(photo.map(norm)), inExpected = new Set(expected.map(norm));
+  const out = [
+    ...photo.filter((l) => l.trim() && !inExpected.has(norm(l))).map((l) => extra(norm(l))),
+    ...expected.filter((l) => l.trim() && !inPhoto.has(norm(l))).map((l) => missing(norm(l))),
+  ];
+  return out.length ? out : [{ tag: "diferente", tone: "warn", text: it.object_key, item: it }];
 }
 
 /**
- * Aba Drift do banco: a última comparação do schema com o esperado (v0 + versões aplicadas), o que mudou objeto a
- * objeto e o que desfazer faz com cada um. No amarelo, a correção aberta sozinha: o DBA desfaz no banco ou recusa.
+ * Aba Drift do banco, em duas colunas: à esquerda o que está diferente do esperado (v0 + versões aplicadas), uma
+ * mudança por linha; à direita a decisão (desfazer no banco ou não) ou, no vermelho, por que um DBA precisa olhar.
  */
 export function DriftPanel({ targetId, canRequest, onLatest }:
   { targetId: number; canRequest: boolean; onLatest?: (d: DriftCheck | null) => void }) {
@@ -127,87 +114,98 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
     catch (e) { setError((e as Error).message); }
   }
 
+  const red = latest?.color === "red";
+  const aside = fix ? <DecisionPanel fix={fix} onDecided={load} />
+    : red && latest ? <RedPanel reasons={latest.reasons ?? []} /> : null;
   return (
-    <section className="panel stack" aria-label="Drift">
-      <div className="row">
-        <h2 style={{ margin: 0 }}>Drift</h2>
-        {latest && <DriftBadge color={latest.color} status={latest.status} />}
-        {canRequest && (
-          <button type="button" className="outline" onClick={request} disabled={busy} style={{ marginLeft: "auto" }}>
-            Verificar agora
-          </button>
+    <section className={`drift-layout ${aside ? "with-aside" : ""}`} aria-label="Drift">
+      <div className="panel stack">
+        <div className="row">
+          <h2 style={{ margin: 0 }}>{latest?.items?.length ? "O que está diferente" : "Drift"}</h2>
+          {canRequest && (
+            <button type="button" className="outline" onClick={request} disabled={busy} style={{ marginLeft: "auto" }}>
+              Verificar agora
+            </button>
+          )}
+        </div>
+        {latest && <span className="muted small" style={{ marginTop: -6 }}>{meta(latest)}</span>}
+        {error && <div className="alert bad">{error}</div>}
+        {!loaded && !error && <p className="muted">Carregando…</p>}
+        {loaded && !latest && <p className="muted">Este banco ainda não foi comparado.</p>}
+        {latest && <DriftResult d={latest} withFix={!!fix} />}
+        {history.length > 1 && (
+          <details>
+            <summary>Histórico <span className="muted">({history.length})</span></summary>
+            <table style={{ marginTop: 8 }}>
+              <thead><tr><th>#</th><th>Quando</th><th>Resultado</th><th>Diferenças</th></tr></thead>
+              <tbody>
+                {history.map((h) => (
+                  <tr key={h.id}>
+                    <td className="mono">{h.id}</td>
+                    <td className="small">{fmtTime(h.finished_at ?? h.created_at)}</td>
+                    <td><DriftBadge color={h.color} status={h.status} /></td>
+                    <td className="num">{h.item_count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
         )}
       </div>
-      <span className="muted small">
-        Drift é o schema do banco diferente do esperado (a v0 do escopo + as versões aplicadas nele), por mudança feita
-        fora do hub. O hub compara uma vez por dia e quando alguém pede.
-      </span>
-      {error && <div className="alert bad">{error}</div>}
-      {!loaded && !error && <p className="muted">Carregando…</p>}
-      {loaded && !latest && <p className="muted">Este banco ainda não foi comparado.</p>}
-      {fix && <FixCard fix={fix} versions={latest?.expected_versions ?? []} onDecided={load} />}
-      {latest && <DriftResult d={latest} />}
-      {history.length > 1 && (
-        <details>
-          <summary><strong>Histórico</strong> <span className="muted">({history.length})</span></summary>
-          <table style={{ marginTop: 8 }}>
-            <thead><tr><th>#</th><th>Quando</th><th>Resultado</th><th>Diferenças</th></tr></thead>
-            <tbody>
-              {history.map((h) => (
-                <tr key={h.id}>
-                  <td className="mono">{h.id}</td>
-                  <td className="small">{fmtTime(h.finished_at ?? h.created_at)}</td>
-                  <td><DriftBadge color={h.color} status={h.status} /></td>
-                  <td className="num">{h.item_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      )}
+      {aside}
     </section>
   );
 }
 
-const expectedLabel = (versions: number[]) =>
-  `v0 + ${versions.length ? versions.map((v) => `v${v}`).join(", ") : "nenhuma versão"}`;
+function meta(d: DriftCheck) {
+  const when = fmtTime(d.finished_at ?? d.started_at ?? d.created_at);
+  const who = d.requested_by ? `pedida por ${d.requested_by.github_login}` : "comparação diária";
+  const versions = d.expected_versions ?? [];
+  const expected = d.status === "done"
+    ? ` · esperado v0 + ${versions.length ? versions.map((v) => `v${v}`).join(", ") : "nenhuma versão"}` : "";
+  return `#${d.id} · ${who} · ${when}${expected}`;
+}
 
-function DriftResult({ d }: { d: DriftCheck }) {
+function DriftResult({ d, withFix }: { d: DriftCheck; withFix: boolean }) {
   const items = d.items ?? [];
-  const reasons = d.reasons ?? [];
+  const changes = items.flatMap(itemChanges);
   return (
-    <div className="stack">
-      <span className="small muted">
-        Comparação #{d.id} · {d.requested_by ? `pedida por ${d.requested_by.github_login}` : "comparação diária"} ·{" "}
-        {fmtTime(d.finished_at ?? d.started_at ?? d.created_at)}
-        {d.status === "done" && <> · esperado: {expectedLabel(d.expected_versions ?? [])}</>}
-      </span>
+    <>
       {d.status === "queued" && <p className="muted">Na fila: o deployer compara quando não há deploy neste banco.</p>}
       {d.status === "running" && <p className="muted">Comparando…</p>}
       {d.status === "error" && <div className="alert bad">A comparação não terminou (erro do hub). Veja o log.</div>}
-      {d.status === "skipped" && <div className="alert warn">Não comparado: {reasons.join(" ")}</div>}
+      {d.status === "skipped" && <div className="alert warn">Não comparado: {(d.reasons ?? []).join(" ")}</div>}
       {d.color === "ok" && <div className="alert ok">O schema do banco é o esperado.</div>}
-      {d.color === "red" && (
-        <>
-          <Steps steps={[{ label: "Drift detectado", state: "done" }, { label: "Desfazer não passou no teste", state: "bad" },
-            { label: "DBA analisa", state: "current" }]} />
-          <div className="alert bad" aria-label="Motivos do vermelho">
-            <strong>Desfazer sozinho não é seguro. Um DBA precisa analisar:</strong>
-            <ul style={{ margin: "6px 0 0" }}>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
-          </div>
-        </>
+      {changes.length > 0 && (
+        <ul className="drift-changes" aria-label="Diferenças">
+          {changes.map((c, i) => (
+            <li key={i} className="drift-change">
+              <span className={`badge ${c.tone}`}>{c.tag}</span>
+              <code className="drift-change-text" title={c.text}>{c.text}</code>
+              <span className="small muted">{noun(c.item.object_type, 1)} {c.item.object_key}</span>
+            </li>
+          ))}
+        </ul>
       )}
       {items.length > 0 && (
-        <div className="drift-items" aria-label="Diferenças">
-          <div className="drift-items-head small muted">
-            <span>{items.length} diferença(s) · o que desfazer faz com cada uma</span>
-          </div>
-          {items.map((it, i) => <DriftItemView key={`${it.object_key}-${i}`} it={it} open={items.length <= 3} />)}
-        </div>
-      )}
-      {d.script_sql && (
         <details>
-          <summary><strong>SQL que desfaz o drift</strong> <span className="muted small">(volta ao esperado)</span></summary>
+          <summary>DDL completo</summary>
+          <div className="stack" style={{ marginTop: 8 }}>
+            {items.map((it, i) => (
+              <div key={i} className="stack" style={{ gap: 4 }}>
+                <span className="small"><strong className="mono">{it.object_key}</strong></span>
+                <div className="drift-cols">
+                  <div><p className="eyebrow">No banco agora</p><DdlLines ddl={it.photo_ddl} other={it.expected_ddl} mark="del" /></div>
+                  <div><p className="eyebrow">Esperado</p><DdlLines ddl={it.expected_ddl} other={it.photo_ddl} mark="add" /></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      {d.script_sql && !withFix && (
+        <details>
+          <summary>SQL que desfaz o drift</summary>
           <SqlBlock sql={d.script_sql} />
         </details>
       )}
@@ -217,83 +215,50 @@ function DriftResult({ d }: { d: DriftCheck }) {
           <pre style={{ whiteSpace: "pre-wrap" }}>{d.log}</pre>
         </details>
       )}
-    </div>
+    </>
   );
 }
 
-const CONTEXT = 2;
-
-/**
- * DDL com as linhas que não existem do outro lado marcadas (sai em vermelho, entra em verde). Com `fold`, as linhas
- * iguais longe de uma marcada viram "… N linhas iguais".
- */
-function DdlLines({ ddl, other, mark, fold }: { ddl: string | null; other: string | null; mark: "del" | "add"; fold: boolean }) {
+/** DDL com as linhas que não existem do outro lado marcadas (sai em vermelho, entra em verde). */
+function DdlLines({ ddl, other, mark }: { ddl: string | null; other: string | null; mark: "del" | "add" }) {
   if (!ddl) return <pre className="drift-ddl muted">(não existe)</pre>;
-  const norm = (l: string) => l.trim().replace(/,$/, "");
   const seen = new Set((other ?? "").split("\n").map(norm));
-  const lines = ddl.split("\n").map((l) => ({ l, diff: !!l.trim() && !seen.has(norm(l)) }));
-  const keep = lines.map((_, i) => !fold || i === 0 || i === lines.length - 1
-    || lines.slice(Math.max(0, i - CONTEXT), i + CONTEXT + 1).some((y) => y.diff));
-  const out: JSX.Element[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (keep[i]) {
-      const { l, diff } = lines[i];
-      out.push(<span key={i} className={diff ? mark : undefined} data-diff={diff ? mark : undefined}>{l || "​"}</span>);
-      continue;
-    }
-    let j = i;
-    while (j < lines.length && !keep[j]) j++;
-    out.push(<span key={i} className="fold">… {j - i} linha(s) iguais</span>);
-    i = j - 1;
-  }
-  return <pre className="drift-ddl">{out}</pre>;
+  return (
+    <pre className="drift-ddl">
+      {ddl.split("\n").map((l, i) => {
+        const diff = !!l.trim() && !seen.has(norm(l));
+        return <span key={i} className={diff ? mark : undefined} data-diff={diff ? mark : undefined}>{l || "​"}</span>;
+      })}
+    </pre>
+  );
 }
 
-function DriftItemView({ it, open }: { it: DriftItem; open: boolean }) {
-  const v = VERB[it.kind] ?? { verb: it.kind, tone: "", what: it.kind };
-  const [full, setFull] = useState(false);
-  const actions = sqlActions(it.revert_sql);
-  const long = Math.max((it.photo_ddl ?? "").split("\n").length, (it.expected_ddl ?? "").split("\n").length) > 12;
+function RedPanel({ reasons }: { reasons: string[] }) {
   return (
-    <details className="drift-item" open={open}>
-      <summary className="row">
-        <span className="small muted">{noun(it.object_type, 1)}</span>
-        <strong className="mono">{it.object_key}</strong>
-        <span className="small muted">{v.what}</span>
-        {it.renamed.length > 0 && <span className="small muted">· {it.renamed.join(", ")}</span>}
-        {it.cascade.length > 0 && <span className="small muted">· junto: {it.cascade.join(", ")}</span>}
-      </summary>
-      <div className="row" style={{ gap: 6, marginTop: 6 }} aria-label="O que desfazer faz">
-        <span className="small muted">Desfazer vai:</span>
-        {actions.length
-          ? actions.map((a, i) => <span key={i} className={`badge ${actionTone(a)}`}>{a}</span>)
-          : <span className={`badge ${v.tone}`}>{v.verb}</span>}
-      </div>
-      <div className="drift-cols" style={{ marginTop: 8 }}>
-        <div><p className="eyebrow">No banco agora</p><DdlLines ddl={it.photo_ddl} other={it.expected_ddl} mark="del" fold={long && !full} /></div>
-        <div><p className="eyebrow">Esperado (depois de desfazer)</p><DdlLines ddl={it.expected_ddl} other={it.photo_ddl} mark="add" fold={long && !full} /></div>
-      </div>
-      <div className="row" style={{ gap: 10, marginTop: 6 }}>
-        {long && <button type="button" className="drift-link small" onClick={() => setFull(!full)}>{full ? "Só o que muda" : "Ver o DDL inteiro"}</button>}
-      </div>
-      {it.revert_sql
-        ? <details style={{ marginTop: 6 }}><summary className="small">SQL deste objeto</summary><SqlBlock sql={it.revert_sql} /></details>
-        : <div className="alert warn small">Sem SQL para desfazer este objeto.</div>}
-    </details>
+    <aside className="panel stack drift-aside" aria-label="Motivos do vermelho">
+      <span className="badge bad" style={{ alignSelf: "flex-start" }}>DBA analisa</span>
+      <h3 style={{ margin: 0 }}>Desfazer sozinho não é seguro</h3>
+      <ul className="drift-reasons">{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+      <span className="small muted">O hub não abre correção: um DBA decide o que fazer com este banco.</span>
+    </aside>
   );
 }
 
 const FIX_LABEL: Record<DriftFix["status"], string> = {
-  awaiting_dba: "aguardando DBA", approved: "aprovada · na fila para desfazer", running: "desfazendo no banco",
-  applied: "desfeita · banco no esperado", failed: "falhou ao desfazer", rejected: "recusada · banco não mudou",
-  superseded: "substituída",
+  awaiting_dba: "aguardando DBA", approved: "na fila para desfazer", running: "desfazendo no banco",
+  applied: "desfeito", failed: "falhou ao desfazer", rejected: "não desfeito", superseded: "substituída",
 };
 const FIX_TONE: Partial<Record<DriftFix["status"], string>> = {
   awaiting_dba: "warn", approved: "run", running: "run", applied: "ok", failed: "bad",
 };
+const FIX_TITLE: Record<DriftFix["status"], string> = {
+  awaiting_dba: "Desfazer no banco?", approved: "Desfazendo no banco…", running: "Desfazendo no banco…",
+  applied: "Banco de volta ao esperado", failed: "Não deu para desfazer", rejected: "Ficou como está",
+  superseded: "O drift mudou",
+};
 
-/** A correção do drift: aberta sozinha no amarelo; o DBA desfaz no banco (o deployer roda) ou recusa. */
-function FixCard({ fix, versions, onDecided }: { fix: DriftFix; versions: number[]; onDecided: () => void }) {
+/** A correção aberta sozinha no amarelo: o DBA desfaz no banco (o deployer roda o SQL) ou não desfaz. */
+function DecisionPanel({ fix, onDecided }: { fix: DriftFix; onDecided: () => void }) {
   const { me } = useSession();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
@@ -301,6 +266,7 @@ function FixCard({ fix, versions, onDecided }: { fix: DriftFix; versions: number
   const waiting = fix.status === "awaiting_dba";
   const canDecide = !!me?.can_approve && waiting;
   const actions = sqlActions(fix.script_sql);
+  const lint = fix.lint ?? [];
 
   async function decide(decision: "approved" | "rejected") {
     setError(null);
@@ -309,75 +275,60 @@ function FixCard({ fix, versions, onDecided }: { fix: DriftFix; versions: number
   }
 
   return (
-    <div className={`panel stack ${waiting ? "drift-fix" : ""}`} aria-label="Correção de drift">
-      <div className="row">
-        <strong>Correção #{fix.id}: desfazer o drift no banco</strong>
-        <span className={`badge ${FIX_TONE[fix.status] ?? ""}`}>{FIX_LABEL[fix.status]}</span>
-        <span className="muted small">
-          aberta pela comparação #{fix.drift_check_id} · {fmtTime(fix.created_at)}
-          {fix.decided_by && <> · {fix.status === "rejected" ? "recusada" : "aprovada"} por {fix.decided_by.github_login}</>}
-        </span>
-      </div>
-      <Steps steps={fixSteps(fix.status)} />
-      {fix.reason && <span className="small">Motivo: {fix.reason}</span>}
-      {!!fix.lint?.length && (
-        <div className="alert warn small" aria-label="Avisos do lint">
-          <strong>Lint ({fix.lint.length}): a cópia não tem dados, veja o custo no banco real antes de desfazer.</strong>
-          <ul style={{ margin: "6px 0 0" }}>
-            {fix.lint.map((f, i) => <li key={i}><code>{f.rule}</code> {f.message}{f.statement && <> · <code>{f.statement}</code></>}</li>)}
-          </ul>
-        </div>
-      )}
+    <aside className="panel stack drift-aside" aria-label="Correção de drift">
+      <span className={`badge ${FIX_TONE[fix.status] ?? ""}`} style={{ alignSelf: "flex-start" }}>{FIX_LABEL[fix.status]}</span>
+      <h3 style={{ margin: 0 }}>{FIX_TITLE[fix.status]}</h3>
+      <ul className="drift-actions" aria-label="O que roda no banco">
+        {actions.map((a, i) => <li key={i} className={`tone-${actionTone(a)}`}>{a}</li>)}
+      </ul>
       {waiting && (
-        <div className="drift-choices">
-          <div className="drift-choice undo" aria-label="Desfazer no banco">
-            <h3>Desfazer no banco</h3>
-            <span className="small">
-              O banco volta ao esperado ({expectedLabel(versions)}) e as mudanças feitas fora do hub somem. Testado
-              numa cópia, sem perda de dados. Vai rodar:
-            </span>
-            <ul className="drift-actions" aria-label="O que vai rodar no banco">
-              {actions.map((a, i) => <li key={i}><span className={`badge ${actionTone(a)}`}>{a}</span></li>)}
-            </ul>
-            <span className="small muted">
-              Antes de rodar, o deployer compara de novo; se o SQL mudou, não roda. Vale só para este banco: não vira versão.
-            </span>
-            {canDecide && !rejecting && (
-              <HoldButton tone="danger" label="Segure para desfazer no banco" onConfirm={() => decide("approved")} />
-            )}
-          </div>
-          <div className="drift-choice" aria-label="Não desfazer">
-            <h3>Não desfazer</h3>
-            <span className="small">
-              Nada muda no banco e o drift continua aparecendo nas comparações. Para manter a mudança de vez, abra uma
-              requisição com ela.
-            </span>
-            {canDecide && !rejecting && <button type="button" onClick={() => setRejecting(true)}>Recusar…</button>}
-            {canDecide && rejecting && (
-              <div className="stack" style={{ gap: 6 }}>
-                <label className="small">Motivo da recusa
-                  <textarea aria-label="Motivo da recusa" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-                <div className="row" style={{ gap: 8 }}>
-                  <button type="button" className="outline" disabled={!reason.trim()} onClick={() => decide("rejected")}>Recusar</button>
-                  <button type="button" onClick={() => setRejecting(false)}>Cancelar</button>
-                </div>
-              </div>
-            )}
+        <ul className="drift-checks small" aria-label="Conferências">
+          <li>✓ testado numa cópia: volta ao esperado</li>
+          <li>✓ sem perda de dados</li>
+          {lint.length === 0 ? <li>✓ lint sem avisos</li> : (
+            <li className="warn-text">
+              <details aria-label="Avisos do lint">
+                <summary>! {lint.length} aviso(s) do lint</summary>
+                <ul>{lint.map((f, i) => <li key={i}><code>{f.rule}</code> {f.message}</li>)}</ul>
+              </details>
+            </li>
+          )}
+        </ul>
+      )}
+      {fix.reason && <span className="small">Motivo: {fix.reason}</span>}
+      {canDecide && !rejecting && (
+        <>
+          <HoldButton tone="danger" label="Segure para desfazer no banco" onConfirm={() => decide("approved")} />
+          <button type="button" onClick={() => setRejecting(true)}>Não desfazer…</button>
+        </>
+      )}
+      {canDecide && rejecting && (
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="small">Por que não desfazer
+            <textarea aria-label="Motivo da recusa" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+          <span className="small muted">Nada muda no banco e o drift continua aparecendo.</span>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="outline" disabled={!reason.trim()} onClick={() => decide("rejected")}>Confirmar</button>
+            <button type="button" onClick={() => setRejecting(false)}>Cancelar</button>
           </div>
         </div>
       )}
-      {waiting && !me?.can_approve && <span className="small muted">Quem decide é um DBA (quem pode aprovar).</span>}
+      {waiting && !me?.can_approve && <span className="small muted">Quem decide é um DBA.</span>}
+      {error && <div className="alert bad">{error}</div>}
+      <span className="small muted">
+        Correção #{fix.id} · {fmtTime(fix.created_at)}
+        {fix.decided_by && <> · {fix.status === "rejected" ? "recusada" : "aprovada"} por {fix.decided_by.github_login}</>}
+      </span>
       <details>
-        <summary>SQL da correção</summary>
+        <summary className="small">SQL que {waiting ? "vai rodar" : "rodou"}</summary>
         <SqlBlock sql={fix.script_sql} />
       </details>
       {fix.log && (
         <details>
-          <summary>Log da correção</summary>
+          <summary className="small">Log da correção</summary>
           <pre style={{ whiteSpace: "pre-wrap" }}>{fix.log}</pre>
         </details>
       )}
-      {error && <div className="alert bad">{error}</div>}
-    </div>
+    </aside>
   );
 }

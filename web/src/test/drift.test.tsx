@@ -32,34 +32,35 @@ describe("drift do banco", () => {
     expect(within(prod).getByText("não comparado")).toBeInTheDocument();
   });
 
-  it("amarelo: cada diferença diz o que desfazer faz, com as linhas que mudam marcadas", async () => {
+  it("amarelo: uma mudança por linha, a mais ou faltando no banco; sem correção, o SQL fica embaixo", async () => {
     fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck({ items: [
       { object_key: "iam.member", object_type: "TABLE", kind: "changed",
         photo_ddl: "CREATE TABLE iam.member (\n    id bigint,\n    phone text\n);",
-        expected_ddl: "CREATE TABLE iam.member (\n    id bigint\n);",
+        expected_ddl: "CREATE TABLE iam.member (\n    id bigint,\n    email text\n);",
         revert_sql: "ALTER TABLE iam.member DROP COLUMN phone;", renamed: [], cascade: [] },
       { object_key: "iam.ix_member_phone", object_type: "INDEX", kind: "extra",
         photo_ddl: "CREATE INDEX ix_member_phone ON iam.member (phone);", expected_ddl: null,
         revert_sql: "DROP INDEX iam.ix_member_phone;", renamed: [], cascade: [] }] }), history: [] } }]);
     const panel = await openDrift();
-    const list = await within(panel).findByRole("generic", { name: "Diferenças" });
-    expect(within(list).getByText("apagar a coluna iam.member.phone")).toBeInTheDocument();
-    expect(within(list).getByText("apagar o índice iam.ix_member_phone")).toBeInTheDocument();
-    expect(within(list).getByText("iam.ix_member_phone")).toBeInTheDocument();
-    // só a linha que existe só no banco sai marcada
-    expect(within(list).getByText("phone text")).toHaveAttribute("data-diff", "del");
-    expect(within(list).getAllByText("id bigint,")[0]).not.toHaveAttribute("data-diff");
+    const list = await within(panel).findByRole("list", { name: "Diferenças" });
+    const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows).toEqual([
+      expect.stringMatching(/^a mais no banco\s*phone text/),
+      expect.stringMatching(/^falta no banco\s*email text/),
+      expect.stringMatching(/^a mais no banco\s*CREATE INDEX ix_member_phone/),
+    ]);
+    expect(within(panel).getByText(/esperado v0 \+ v1, v2/)).toBeInTheDocument();
     expect(within(panel).getByText("SQL que desfaz o drift")).toBeInTheDocument();
-    expect(within(panel).getByText(/esperado: v0 \+ v1, v2/)).toBeInTheDocument();
+    expect(within(panel).queryByRole("complementary")).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Verificar agora" })).not.toBeInTheDocument();
   });
 
-  it("vermelho: mostra por que o DBA precisa analisar", async () => {
+  it("vermelho: o painel ao lado diz por que o DBA precisa analisar", async () => {
     fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: {
       latest: driftCheck({ color: "red", reasons: ["a volta apaga a coluna iam.member.phone, que tem dados no banco"] }),
       history: [] } }]);
     const panel = await openDrift();
-    const why = await within(panel).findByRole("generic", { name: "Motivos do vermelho" });
+    const why = await within(panel).findByRole("complementary", { name: "Motivos do vermelho" });
     expect(within(why).getByText(/tem dados no banco/)).toBeInTheDocument();
     // o selo da aba acompanha a última comparação (a lista dizia amarelo)
     expect(within(screen.getByRole("tab", { name: /Drift/ })).getByText("drift: DBA analisa")).toBeInTheDocument();
@@ -86,30 +87,32 @@ describe("drift do banco", () => {
     expect(within(screen.getByRole("tab", { name: /Drift/ })).getByText("sem v0")).toBeInTheDocument();
   });
 
-  it("correção aguardando DBA: quem aprova aprova segurando; dev só vê", async () => {
+  it("correção aguardando DBA: o painel diz o que roda e o DBA desfaz segurando", async () => {
     const calls = fakeApi([...base(BIA),
       { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix() } },
       { method: "POST", path: "/drift-fixes/4/decision", body: driftFix({ status: "approved" }) }]);
     const panel = await openDrift();
-    const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
+    const card = await within(panel).findByRole("complementary", { name: "Correção de drift" });
     expect(within(card).getByText("aguardando DBA")).toBeInTheDocument();
-    const steps = within(card).getByRole("list", { name: "Andamento" });
-    expect(within(steps).getByText("Aguardando DBA").closest("li")).toHaveAttribute("aria-current", "step");
-    const undo = within(card).getByRole("generic", { name: "Desfazer no banco" });
-    expect(within(undo).getByText("apagar a coluna iam.member.phone")).toBeInTheDocument();
-    await hold(within(undo).getByRole("button", { name: "Segure para desfazer no banco" }));
+    expect(within(card).getByRole("heading", { name: "Desfazer no banco?" })).toBeInTheDocument();
+    const runs = within(card).getByRole("list", { name: "O que roda no banco" });
+    expect(within(runs).getByText("apagar a coluna iam.member.phone")).toHaveClass("tone-bad");
+    expect(within(card).getByText("✓ lint sem avisos")).toBeInTheDocument();
+    // com correção, o SQL fica só no painel
+    expect(within(panel).queryByText("SQL que desfaz o drift")).not.toBeInTheDocument();
+    await hold(within(card).getByRole("button", { name: "Segure para desfazer no banco" }));
     expect(calls.find((c) => c.method === "POST" && c.path === "/drift-fixes/4/decision")!.body)
       .toEqual({ decision: "approved", reason: null });
   });
 
-  it("recusar pede motivo", async () => {
+  it("não desfazer pede motivo", async () => {
     const calls = fakeApi([...base(BIA),
       { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix() } },
       { method: "POST", path: "/drift-fixes/4/decision", body: driftFix({ status: "rejected", reason: "hotfix" }) }]);
     const panel = await openDrift();
-    const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
-    await userEvent.click(within(within(card).getByRole("generic", { name: "Não desfazer" })).getByRole("button", { name: "Recusar…" }));
-    const send = within(card).getByRole("button", { name: "Recusar" });
+    const card = await within(panel).findByRole("complementary", { name: "Correção de drift" });
+    await userEvent.click(within(card).getByRole("button", { name: "Não desfazer…" }));
+    const send = within(card).getByRole("button", { name: "Confirmar" });
     expect(send).toBeDisabled();
     await userEvent.type(within(card).getByRole("textbox", { name: "Motivo da recusa" }), "hotfix");
     await userEvent.click(send);
@@ -120,36 +123,32 @@ describe("drift do banco", () => {
   it("dev vê a correção sem os botões", async () => {
     fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix() } }]);
     const panel = await openDrift();
-    const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
+    const card = await within(panel).findByRole("complementary", { name: "Correção de drift" });
     expect(within(card).queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument();
-    expect(within(card).queryByRole("button", { name: "Recusar…" })).not.toBeInTheDocument();
-    expect(within(card).getByText(/Quem decide é um DBA/)).toBeInTheDocument();
+    expect(within(card).getByText("Quem decide é um DBA.")).toBeInTheDocument();
   });
 
-  it("correção aplicada: os passos chegam ao banco no esperado e não há escolha", async () => {
+  it("correção aplicada: o painel diz que o banco voltou e não há escolha", async () => {
     fakeApi([...base(BIA), { path: "/target-databases/1/drift", body: { latest: driftCheck({ color: "ok", items: [], script_sql: null }),
       history: [], fix: driftFix({ status: "applied", decided_by: { id: 2, github_login: "bia" } as never }) } }]);
     const panel = await openDrift();
-    const card = await within(panel).findByRole("generic", { name: "Correção de drift" });
-    expect(within(card).getByText("desfeita · banco no esperado")).toBeInTheDocument();
-    expect(within(card).getByText("Banco no esperado")).toHaveClass("done");
-    expect(within(card).queryByRole("generic", { name: "Desfazer no banco" })).not.toBeInTheDocument();
+    const card = await within(panel).findByRole("complementary", { name: "Correção de drift" });
+    expect(within(card).getByText("desfeito")).toBeInTheDocument();
+    expect(within(card).getByRole("heading", { name: "Banco de volta ao esperado" })).toBeInTheDocument();
+    expect(within(card).getByText("SQL que rodou")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /desfazer/i })).not.toBeInTheDocument();
   });
 
-  it("DDL longo: só as linhas que mudam, com contexto; dá para ver inteiro", async () => {
-    const cols = Array.from({ length: 30 }, (_, i) => `    c${i} integer,`);
-    const photo = ["CREATE TABLE iam.member (", ...cols, "    phone text", ");"].join("\n");
-    const expected = ["CREATE TABLE iam.member (", ...cols.slice(0, -1), "    c29 integer", ");"].join("\n");
+  it("o DDL completo marca as linhas que saem e entram", async () => {
     fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck({ items: [
-      { object_key: "iam.member", object_type: "TABLE", kind: "changed", photo_ddl: photo, expected_ddl: expected,
+      { object_key: "iam.member", object_type: "TABLE", kind: "changed",
+        photo_ddl: "CREATE TABLE iam.member (\n    id bigint,\n    phone text\n);",
+        expected_ddl: "CREATE TABLE iam.member (\n    id bigint\n);",
         revert_sql: "ALTER TABLE iam.member DROP COLUMN phone;", renamed: [], cascade: [] }] }), history: [] } }]);
     const panel = await openDrift();
-    const list = await within(panel).findByRole("generic", { name: "Diferenças" });
-    expect(within(list).getByText("phone text")).toHaveAttribute("data-diff", "del");
-    expect(within(list).queryByText("c5 integer,")).not.toBeInTheDocument();
-    expect(within(list).getAllByText(/linha\(s\) iguais/).length).toBeGreaterThan(0);
-    await userEvent.click(within(list).getByRole("button", { name: "Ver o DDL inteiro" }));
-    expect(within(list).getAllByText("c5 integer,").length).toBe(2);
+    await userEvent.click(await within(panel).findByText("DDL completo"));
+    const marked = within(panel).getAllByText("phone text").find((el) => el.tagName === "SPAN");
+    expect(marked).toHaveAttribute("data-diff", "del");
   });
 
   it("o SQL vira frases do que roda", async () => {
@@ -169,13 +168,14 @@ describe("drift do banco", () => {
     expect(within(sec).getByRole("link", { name: /Correção #4 · clientea\/dev/ })).toHaveAttribute("href", "/databases/1#drift");
   });
 
-  it("avisos do lint aparecem no cartão da correção", async () => {
+  it("avisos do lint aparecem no painel da correção", async () => {
     fakeApi([...base(BIA), { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix({
       script_sql: "CREATE INDEX ix_member_name ON iam.member (name);",
       lint: [{ rule: "require-concurrent-index-creation", level: "warning", message: "Criar índice sem CONCURRENTLY trava as escritas.",
         statement: "CREATE INDEX ix_member_name ON iam.member (name);" }] }) } }]);
     const panel = await openDrift();
-    const warn = await within(panel).findByRole("generic", { name: "Avisos do lint" });
-    expect(within(warn).getByText("require-concurrent-index-creation")).toBeInTheDocument();
+    const card = await within(panel).findByRole("complementary", { name: "Correção de drift" });
+    expect(within(card).getByText("! 1 aviso(s) do lint")).toBeInTheDocument();
+    expect(within(card).getByText("require-concurrent-index-creation")).toBeInTheDocument();
   });
 });
