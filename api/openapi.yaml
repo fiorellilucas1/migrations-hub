@@ -1063,7 +1063,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [latest, history]
+                required: [latest, history, fix]
                 properties:
                   latest:
                     oneOf:
@@ -1072,6 +1072,11 @@ paths:
                   history:
                     type: array
                     items: { $ref: "#/components/schemas/DriftCheckSummary" }
+                  fix:
+                    description: A correção mais recente do banco (qualquer status). Nula se nunca abriu.
+                    oneOf:
+                      - $ref: "#/components/schemas/DriftFix"
+                      - type: "null"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1088,6 +1093,65 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DriftCheck" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /drift-fixes:
+    get:
+      tags: [drift]
+      operationId: listDriftFixes
+      summary: Correções de drift
+      description: |
+        Correções de drift por status (padrão `awaiting_dba`, a Fila do DBA). O deployer abre uma correção quando a
+        comparação de um banco dá amarelo; ela vale só para aquele banco e não vira versão.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/DriftFixStatus" }
+      responses:
+        "200":
+          description: Correções, da mais antiga para a mais nova.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DriftFix" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /drift-fixes/{fix_id}/decision:
+    parameters:
+      - name: fix_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    post:
+      tags: [drift]
+      operationId: decideDriftFix
+      summary: Aprovar ou recusar uma correção de drift
+      description: |
+        Só DBA com `can_approve`. Aprovada, o deployer compara o banco de novo e, se o SQL de volta ainda for o mesmo,
+        roda no banco (numa transação) e compara depois: `applied` se o banco voltou ao esperado, senão `failed`. Se o
+        drift mudou, a correção fica `superseded`. Recusar pede `reason`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DriftFixDecision" }
+      responses:
+        "200":
+          description: A correção com a decisão.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DriftFix" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2162,6 +2226,50 @@ components:
         revert_sql: { type: [string, "null"], description: SQL que volta este item ao esperado. Nulo sem suporte. }
         renamed: { type: array, items: { type: string }, description: 'Renomeações ("antigo → novo").' }
         cascade: { type: array, items: { type: string }, description: "O que mudou junto, por causa deste item." }
+
+    DriftFixStatus:
+      type: string
+      description: |
+        `awaiting_dba` → `approved` (DBA) → `running` → `applied` ou `failed`; `rejected` (DBA recusou);
+        `superseded` (o drift mudou ou sumiu antes de rodar).
+      enum: [awaiting_dba, approved, running, applied, failed, rejected, superseded]
+
+    DriftFixDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approved, rejected] }
+        reason: { type: [string, "null"], description: Obrigatório para recusar. }
+
+    DriftFix:
+      type: object
+      required: [id, target_database_id, client, environment, drift_check_id, script_sql, lint, status, reason, log,
+                 created_at, decided_at, started_at, finished_at, decided_by]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        target_database_id: { $ref: "#/components/schemas/Id" }
+        client: { type: string }
+        environment: { $ref: "#/components/schemas/Environment" }
+        drift_check_id: { $ref: "#/components/schemas/Id", description: "A comparação (amarela) que abriu a correção." }
+        script_sql: { type: string, description: "SQL de volta ao esperado, testado na cópia." }
+        lint:
+          type: [array, "null"]
+          items: { $ref: "#/components/schemas/LintFinding" }
+          description: |
+            Avisos do lint do runner (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
+            é o lint que avisa de lock e reescrita no banco real. Nulo nas correções de antes do lint.
+        status: { $ref: "#/components/schemas/DriftFixStatus" }
+        reason: { type: [string, "null"], description: "Motivo da recusa, ou por que foi substituída ou falhou." }
+        log: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: [string, "null"], format: date-time }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        decided_by:
+          oneOf:
+            - $ref: "#/components/schemas/UserSummary"
+            - type: "null"
 
     DriftCheckSummary:
       type: object

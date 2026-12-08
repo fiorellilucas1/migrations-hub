@@ -5,7 +5,7 @@ import { api } from "../api";
 import { SqlBlock } from "../components/Code";
 import { batchesOf, resultOf } from "../components/CheckRunView";
 import { useSession } from "../session";
-import type { CheckRun, Page, RequestDetail, ReviewQueueItem } from "../types";
+import type { CheckRun, DriftFix, Page, RequestDetail, ReviewQueueItem } from "../types";
 
 /** Quantas requisições aparecem por página na lista da esquerda. */
 export const PER_PAGE = 7;
@@ -97,6 +97,7 @@ export function ReviewQueue() {
         <h1>Fila do DBA</h1>
         <p className="muted small" style={{ margin: 0 }}>Escolha uma requisição para ver o resumo; a decisão é tomada no detalhe.</p>
       </div>
+      <DriftFixQueue />
       {!items.length ? <section className="panel"><p className="muted">Nada para revisar.</p></section> : (
         <div className="queue-layout">
           <nav className="queue-list" aria-label="Requisições aguardando decisão">
@@ -199,6 +200,25 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
           {baseline && <span className="muted small queue-baseline">Baseline {baseline}</span>}
         </div>
       </div>
+    </section>
+  );
+}
+
+/** Correções de drift esperando o DBA: abertas sozinhas quando a comparação de um banco dá amarelo. */
+function DriftFixQueue() {
+  const [fixes, setFixes] = useState<DriftFix[]>([]);
+  useEffect(() => { api.listDriftFixes().then((r) => setFixes(r.items)).catch(() => setFixes([])); }, []);
+  if (!fixes.length) return null;
+  return (
+    <section className="panel stack" aria-label="Correções de drift">
+      <span className="eyebrow">Correções de drift · {fixes.length}</span>
+      {fixes.map((f) => (
+        <div key={f.id} className="row">
+          <Link to={`/databases/${f.target_database_id}#drift`}>Correção #{f.id} · {f.client}/{f.environment}</Link>
+          <span className={`badge ${f.environment === "prod" ? "env-prod" : ""}`}>{f.environment}</span>
+          <span className="muted small">{waiting(f.created_at)}</span>
+        </div>
+      ))}
     </section>
   );
 }

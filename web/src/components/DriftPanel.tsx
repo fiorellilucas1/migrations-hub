@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { SqlBlock } from "./Code";
 import { fmtTime } from "./CheckRunView";
-import type { DriftCheck, DriftCheckSummary, DriftColor, DriftItem } from "../types";
+import { HoldButton } from "./HoldButton";
+import { useSession } from "../session";
+import type { DriftCheck, DriftCheckSummary, DriftColor, DriftFix, DriftItem } from "../types";
 
 const POLL_MS = 3000;
 
@@ -28,21 +30,23 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
   { targetId: number; canRequest: boolean; onLatest?: (d: DriftCheck | null) => void }) {
   const [latest, setLatest] = useState<DriftCheck | null>(null);
   const [history, setHistory] = useState<DriftCheckSummary[]>([]);
+  const [fix, setFix] = useState<DriftFix | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => api.getDrift(targetId)
-    .then((r) => { setLatest(r.latest); setHistory(r.history); setLoaded(true); })
+    .then((r) => { setLatest(r.latest); setHistory(r.history); setFix(r.fix); setLoaded(true); })
     .catch((e) => setError(e.message)), [targetId]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (loaded) onLatest?.(latest); }, [latest, loaded, onLatest]);
   const busy = latest?.status === "queued" || latest?.status === "running";
+  const fixBusy = fix?.status === "approved" || fix?.status === "running";
   useEffect(() => {
-    if (!busy) return;
+    if (!busy && !fixBusy) return;
     const t = setTimeout(load, POLL_MS);
     return () => clearTimeout(t);
-  }, [busy, latest, load]);
+  }, [busy, fixBusy, latest, fix, load]);
 
   async function request() {
     setError(null);
@@ -69,6 +73,7 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
       {error && <div className="alert bad">{error}</div>}
       {!loaded && !error && <p className="muted">Carregando…</p>}
       {loaded && !shown && <p className="muted">Este banco ainda não foi comparado.</p>}
+      {fix && <FixCard fix={fix} onDecided={load} />}
       {shown && <DriftResult d={shown} />}
       {history.length > 1 && (
         <details>
@@ -157,5 +162,83 @@ function DriftItemView({ it }: { it: DriftItem }) {
       </div>
       {it.revert_sql ? <SqlBlock sql={it.revert_sql} /> : <div className="alert warn small">Sem SQL de volta para este objeto.</div>}
     </details>
+  );
+}
+
+const FIX_LABEL: Record<DriftFix["status"], string> = {
+  awaiting_dba: "aguardando DBA", approved: "aprovada · na fila do deployer", running: "rodando no banco",
+  applied: "aplicada", failed: "falhou", rejected: "recusada", superseded: "substituída",
+};
+const FIX_TONE: Partial<Record<DriftFix["status"], string>> = {
+  awaiting_dba: "warn", approved: "run", running: "run", applied: "ok", failed: "bad",
+};
+
+/** A correção do banco: aberta sozinha no amarelo, um DBA aprova e o deployer roda o SQL de volta. */
+function FixCard({ fix, onDecided }: { fix: DriftFix; onDecided: () => void }) {
+  const { me } = useSession();
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const canDecide = !!me?.can_approve && fix.status === "awaiting_dba";
+
+  async function decide(decision: "approved" | "rejected") {
+    setError(null);
+    try { await api.decideDriftFix(fix.id, decision, decision === "rejected" ? reason.trim() : undefined); setRejecting(false); onDecided(); }
+    catch (e) { setError((e as Error).message); }
+  }
+
+  return (
+    <div className={`panel stack ${fix.status === "awaiting_dba" ? "drift-fix" : ""}`} aria-label="Correção de drift">
+      <div className="row">
+        <strong>Correção #{fix.id}</strong>
+        <span className={`badge ${FIX_TONE[fix.status] ?? ""}`}>{FIX_LABEL[fix.status]}</span>
+        <span className="muted small">
+          aberta pela comparação #{fix.drift_check_id} · {fmtTime(fix.created_at)}
+          {fix.decided_by && <> · {fix.status === "rejected" ? "recusada" : "aprovada"} por {fix.decided_by.github_login}</>}
+        </span>
+      </div>
+      {fix.status === "awaiting_dba" && (
+        <span className="small">
+          A volta foi testada numa cópia e não perde dados. Aprovada, o deployer compara o banco de novo e, se o SQL
+          ainda for o mesmo, roda no banco numa transação e compara depois. Vale só para este banco: não vira versão.
+        </span>
+      )}
+      {fix.reason && <span className="small">Motivo: {fix.reason}</span>}
+      {!!fix.lint?.length && (
+        <div className="alert warn small" aria-label="Avisos do lint">
+          <strong>Lint ({fix.lint.length}): a cópia não tem dados, veja o custo no banco real antes de aprovar.</strong>
+          <ul style={{ margin: "6px 0 0" }}>
+            {fix.lint.map((f, i) => <li key={i}><code>{f.rule}</code> {f.message}{f.statement && <> · <code>{f.statement}</code></>}</li>)}
+          </ul>
+        </div>
+      )}
+      <details open={fix.status === "awaiting_dba"}>
+        <summary>SQL da correção</summary>
+        <SqlBlock sql={fix.script_sql} />
+      </details>
+      {fix.log && (
+        <details>
+          <summary>Log da correção</summary>
+          <pre style={{ whiteSpace: "pre-wrap" }}>{fix.log}</pre>
+        </details>
+      )}
+      {error && <div className="alert bad">{error}</div>}
+      {canDecide && !rejecting && (
+        <div className="row" style={{ gap: 8 }}>
+          <HoldButton label="Segure para aprovar e rodar no banco" onConfirm={() => decide("approved")} />
+          <button type="button" onClick={() => setRejecting(true)}>Recusar…</button>
+        </div>
+      )}
+      {canDecide && rejecting && (
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="small">Motivo da recusa
+            <textarea aria-label="Motivo da recusa" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="outline" disabled={!reason.trim()} onClick={() => decide("rejected")}>Recusar</button>
+            <button type="button" onClick={() => setRejecting(false)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

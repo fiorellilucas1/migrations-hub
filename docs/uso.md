@@ -576,7 +576,21 @@ curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift" | json        # 20
 curl -s -b dba.txt "$API/target-databases/$DEV/drift" | json                # latest (cor, itens, SQL de volta, motivos) e history
 ```
 
-Por enquanto o hub só detecta e mostra: a requisição de correção (amarelo) e o alerta ficam para depois.
+**Correção (amarelo).** Quando a comparação dá amarelo, o deployer abre sozinho uma correção só para aquele banco (não vira versão nem entra no changelog). Ela aparece na **Fila do DBA** (Correções de drift) e na aba Drift do banco. Um DBA com `can_approve` aprova (segurando o botão) ou recusa com motivo. Aprovada, o deployer, com a fila de deploys do banco vazia:
+
+1. compara de novo; se o SQL de volta mudou ou o banco já voltou ao esperado, a correção fica `superseded` e não roda;
+2. roda o SQL no banco numa transação (`lock_timeout` do deploy, `application_name=hub-deployer`);
+3. compara depois: `applied` se o banco ficou no esperado, senão `failed`. Essa comparação aparece no histórico da aba.
+
+Uma correção aberta por banco. Se o drift muda antes da aprovação, a correção que esperava o DBA é trocada por uma nova; se o banco volta ao esperado ou passa a dar vermelho, ela deixa de valer. Pelo `curl`:
+
+```bash
+curl -s -b dba.txt "$API/drift-fixes" | json                                             # aguardando o DBA
+curl -s -b dba.txt -X POST "$API/drift-fixes/$ID/decision" -H 'Content-Type: application/json' \
+  -d '{"decision": "approved"}' | json
+```
+
+O alerta para o time (amarelo e vermelho) fica para depois.
 
 ## 5. Onde olhar
 

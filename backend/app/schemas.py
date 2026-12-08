@@ -175,6 +175,12 @@ class DecisionCreate(Strict):
     acknowledge_irreversible: bool = False
 
 
+class DriftFixDecision(Strict):
+    """Decisão do DBA sobre uma correção de drift. Recusar pede motivo."""
+    decision: Literal["approved", "rejected"]
+    reason: str | None = None
+
+
 class DeploymentCreate(Strict):
     """Aplicar num banco tudo o que vale para ele até a versão `to_version`, em ordem."""
     target_database_id: int

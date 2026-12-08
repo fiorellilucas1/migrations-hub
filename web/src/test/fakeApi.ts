@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  AppliedMigration, CheckRun, Deployment, DriftCheck, PendingVersion, Request, RequestDetail, TargetDatabase, User,
+  AppliedMigration, CheckRun, Deployment, DriftCheck, DriftFix, PendingVersion, Request, RequestDetail, TargetDatabase, User,
 } from "../types";
 
 /** Simula a API trocando o `fetch`: cada rota responde o que o teste mandar. Guarda as chamadas. */
@@ -111,4 +111,10 @@ export const driftCheck = (over: Partial<DriftCheck> = {}): DriftCheck => ({
   }],
   script_sql: "-- changed: table iam.member\nALTER TABLE iam.member DROP COLUMN phone;", reasons: [], log: "1 diferença(s)",
   created_at: NOW, started_at: NOW, finished_at: NOW, requested_by: null, ...over,
+});
+
+export const driftFix = (over: Partial<DriftFix> = {}): DriftFix => ({
+  id: 4, target_database_id: 1, client: "clientea", environment: "dev", drift_check_id: 9,
+  script_sql: "ALTER TABLE iam.member DROP COLUMN phone;", lint: [], status: "awaiting_dba", reason: null, log: null,
+  created_at: NOW, decided_at: null, started_at: null, finished_at: null, decided_by: null, ...over,
 });

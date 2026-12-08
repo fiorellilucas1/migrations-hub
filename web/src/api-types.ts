@@ -809,6 +809,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/drift-fixes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Correções de drift
+         * @description Correções de drift por status (padrão `awaiting_dba`, a Fila do DBA). O deployer abre uma correção quando a
+         *     comparação de um banco dá amarelo; ela vale só para aquele banco e não vira versão.
+         *
+         */
+        get: operations["listDriftFixes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drift-fixes/{fix_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fix_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Aprovar ou recusar uma correção de drift
+         * @description Só DBA com `can_approve`. Aprovada, o deployer compara o banco de novo e, se o SQL de volta ainda for o mesmo,
+         *     roda no banco (numa transação) e compara depois: `applied` se o banco voltou ao esperado, senão `failed`. Se o
+         *     drift mudou, a correção fica `superseded`. Recusar pede `reason`.
+         *
+         */
+        post: operations["decideDriftFix"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/target-databases/{target_database_id}/pending": {
         parameters: {
             query?: never;
@@ -1525,6 +1572,46 @@ export interface components {
             renamed: string[];
             /** @description O que mudou junto, por causa deste item. */
             cascade: string[];
+        };
+        /**
+         * @description `awaiting_dba` → `approved` (DBA) → `running` → `applied` ou `failed`; `rejected` (DBA recusou);
+         *     `superseded` (o drift mudou ou sumiu antes de rodar).
+         *
+         * @enum {string}
+         */
+        DriftFixStatus: "awaiting_dba" | "approved" | "running" | "applied" | "failed" | "rejected" | "superseded";
+        DriftFixDecision: {
+            /** @enum {string} */
+            decision: "approved" | "rejected";
+            /** @description Obrigatório para recusar. */
+            reason?: string | null;
+        };
+        DriftFix: {
+            id: components["schemas"]["Id"];
+            target_database_id: components["schemas"]["Id"];
+            client: string;
+            environment: components["schemas"]["Environment"];
+            /** @description A comparação (amarela) que abriu a correção. */
+            drift_check_id: components["schemas"]["Id"];
+            /** @description SQL de volta ao esperado, testado na cópia. */
+            script_sql: string;
+            /** @description Avisos do lint do runner (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
+             *     é o lint que avisa de lock e reescrita no banco real. Nulo nas correções de antes do lint.
+             *      */
+            lint: components["schemas"]["LintFinding"][] | null;
+            status: components["schemas"]["DriftFixStatus"];
+            /** @description Motivo da recusa, ou por que foi substituída ou falhou. */
+            reason: string | null;
+            log: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            decided_by: components["schemas"]["UserSummary"] | null;
         };
         DriftCheckSummary: {
             id: components["schemas"]["Id"];
@@ -2970,6 +3057,8 @@ export interface operations {
                     "application/json": {
                         latest: components["schemas"]["DriftCheck"] | null;
                         history: components["schemas"]["DriftCheckSummary"][];
+                        /** @description A correção mais recente do banco (qualquer status). Nula se nunca abriu. */
+                        fix: components["schemas"]["DriftFix"] | null;
                     };
                 };
             };
@@ -2998,6 +3087,64 @@ export interface operations {
                     "application/json": components["schemas"]["DriftCheck"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listDriftFixes: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["DriftFixStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Correções, da mais antiga para a mais nova. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DriftFix"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    decideDriftFix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fix_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriftFixDecision"];
+            };
+        };
+        responses: {
+            /** @description A correção com a decisão. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftFix"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

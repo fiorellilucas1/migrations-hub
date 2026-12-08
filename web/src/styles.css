@@ -756,3 +756,4 @@ select.role.changed { border-color: var(--warn-mark); }
 .drift-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .drift-cols pre { white-space: pre-wrap; margin: 0; }
 @media (max-width: 900px) { .drift-cols { grid-template-columns: 1fr; } }
+.drift-fix { border-left: 3px solid var(--warn); }
