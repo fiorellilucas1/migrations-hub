@@ -56,17 +56,36 @@ const DISCORD_RESULT: Record<string, { ok: boolean; text: string }> = {
   erro: { ok: false, text: "O Discord não respondeu. Tente de novo." },
 };
 
-/** Integrações: o Discord (todo mundo) e o Claude (quem pode criar requisições). */
+type Tab = "discord" | "ia";
+
+/**
+ * Integrações em abas, como a Gestão: Discord (todo mundo) e Integrar a IA (quem pode criar requisições).
+ * A aba aberta fica na URL (?aba=ia) para dar para mandar o link direto; a volta do Discord cai na aba Discord.
+ */
 export function Integrar() {
   const { me } = useSession();
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = params.get("aba") === "ia" && me?.can_create ? "ia" : "discord";
+  const pick = (t: Tab) => setParams(t === "ia" ? { aba: "ia" } : {}, { replace: true });
   return (
-    <div className="integrar stack" style={{ gap: 16 }}>
-      <div className="page-head">
-        <h1>Integrações</h1>
-        <span className="muted">Conecte o hub às ferramentas que você já usa.</span>
+    <div className="integrar">
+      <div className="page-tabs" role="tablist" aria-label="Integrações">
+        <button type="button" role="tab" aria-selected={tab === "discord"} onClick={() => pick("discord")}>
+          <img className="tab-icon" src="/discord.png" alt="" />Discord
+        </button>
+        {me?.can_create && (
+          <button type="button" role="tab" aria-selected={tab === "ia"} onClick={() => pick("ia")}>
+            Integrar a IA<span className="tab-icon ai" aria-hidden="true" />
+          </button>
+        )}
       </div>
-      <DiscordIntegration />
-      {me?.can_create && <ClaudeIntegration />}
+      <div className="stack" style={{ gap: 16 }}>
+        <div className="page-head">
+          <h1>Integrações</h1>
+          <span className="muted">Conecte o hub às ferramentas que você já usa.</span>
+        </div>
+        {tab === "ia" ? <ClaudeIntegration /> : <DiscordIntegration />}
+      </div>
     </div>
   );
 }
@@ -90,26 +109,40 @@ function DiscordIntegration() {
   }
 
   return (
-    <section className="panel" aria-label="Discord">
-      <h2 style={{ margin: 0 }}>Discord</h2>
-      <span className="muted">
-        Receba por DM quando suas requisições mudam de status: entraram na Fila do DBA, foram aprovadas ou reprovadas,
-        deram erro na geração ou receberam merge.
-      </span>
-      {result && <div className={`alert ${result.ok ? "ok" : "bad"}`} role="status">{result.text}</div>}
-      {error && <div className="alert bad" role="alert">{error}</div>}
-      {link === null ? <span className="muted">Carregando…</span> : !link.configured ? (
-        <span className="muted small">O vínculo com o Discord ainda não está configurado neste hub. Fale com quem administra o hub.</span>
-      ) : me?.impersonated_by ? (
-        <span className="muted small">Volte a ser você mesmo para vincular ou desvincular o Discord.</span>
-      ) : link.linked ? (
-        <div className="row" style={{ alignItems: "center" }}>
-          <span className="badge ok" role="status">✓ Vinculado como {link.username}</span>
-          <button type="button" className="danger" onClick={() => void unlink()}>Desvincular</button>
+    <section className="panel integration-card" aria-label="Discord">
+      <img src="/discord.png" alt="" />
+      <div className="stack" style={{ minWidth: 0 }}>
+        <div className="stack" style={{ gap: 4 }}>
+          <h2 style={{ margin: 0 }}>Avisos no Discord</h2>
+          <span className="muted">
+            Receba por DM quando suas requisições mudam de status: entraram na Fila do DBA, foram aprovadas ou reprovadas,
+            deram erro na geração ou receberam merge.
+          </span>
         </div>
-      ) : (
-        <div><a className="button primary" href={api.discordLinkUrl}>Vincular Discord</a></div>
-      )}
+        {result && <div className={`alert ${result.ok ? "ok" : "bad"}`} role="status">{result.text}</div>}
+        {error && <div className="alert bad" role="alert">{error}</div>}
+        {link === null ? <span className="muted">Carregando…</span> : !link.configured ? (
+          <span className="muted small">O vínculo com o Discord ainda não está configurado neste hub. Fale com quem administra o hub.</span>
+        ) : me?.impersonated_by ? (
+          <span className="muted small">Volte a ser você mesmo para vincular ou desvincular o Discord.</span>
+        ) : link.linked ? (
+          <>
+            <div className="row" style={{ alignItems: "center" }}>
+              <span className="badge ok" role="status">✓ Vinculado como {link.username}</span>
+              <button type="button" className="danger" onClick={() => void unlink()}>Desvincular</button>
+            </div>
+            <span className="muted small">
+              Vinculado em {fmt(link.linked_at)}. Se o Discord bloquear as DMs do servidor, o bot avisa no canal só que tentou
+              falar com você.
+            </span>
+          </>
+        ) : (
+          <>
+            <div><a className="button primary" href={api.discordLinkUrl}>Vincular Discord</a></div>
+            <span className="muted small">Você autoriza no Discord e volta para cá. O hub só lê o seu nome de usuário.</span>
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -157,10 +190,10 @@ function ClaudeIntegration() {
   return (
     <>
       <div className="stack" style={{ gap: 4 }}>
-        <h2 style={{ margin: 0 }}>Integrar ao Claude</h2>
+        <h2 style={{ margin: 0 }}>Peça migrations em linguagem natural</h2>
         <span className="muted">
-          Peça migrations em linguagem natural no Claude Code (ou no Cursor e no VS Code). A IA consulta o schema, monta a
-          requisição, mostra a prévia e cria no seu nome. Ela não aprova, não faz merge nem deploy: a requisição segue o
+          No Claude Code (ou no Cursor e no VS Code), a IA consulta o schema, monta a requisição, mostra a prévia e cria
+          no seu nome. Ela não aprova, não faz merge nem deploy: a requisição segue o
           fluxo normal, com o selo <span className="badge ai">via IA</span>.
         </span>
       </div>

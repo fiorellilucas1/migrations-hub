@@ -705,6 +705,11 @@ select.role.changed { border-color: var(--warn-mark); }
 .page-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-soft); margin: 0 0 12px; }
 .page-tabs button { font: inherit; background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; display: inline-flex; gap: 6px; align-items: center; }
 .page-tabs button[aria-selected="true"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--brand-2); }
+.tab-icon { width: 16px; height: 16px; flex: none; }
+/* O ícone da IA é uma máscara: pega a cor do texto da aba (cinza inativa, clara/escura ativa, conforme o tema). */
+.tab-icon.ai { width: 20px; height: 20px; background: currentColor; -webkit-mask: url(/ai.png) center / contain no-repeat; mask: url(/ai.png) center / contain no-repeat; }
+.integration-card { display: flex; gap: 16px; align-items: flex-start; }
+.integration-card > img { width: 40px; height: 40px; flex: none; }
 
 /* Gestão > Bancos */
 .bancos-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }

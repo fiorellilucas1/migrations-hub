@@ -20,7 +20,9 @@ describe("Integrar ao Claude", () => {
       { path: "/me/tokens", body: { items: [{ ...TOKEN, last_used_at: "2026-12-03T12:01:00Z" }] } },
       { method: "POST", path: "/me/tokens", status: 201, body: { ...TOKEN, token: "hub_Ab12cD34segredo" } }]);
     renderAt("/integrar");
-    expect(await screen.findByRole("heading", { name: "Integrar ao Claude" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Discord" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByRole("tab", { name: "Integrar a IA" }));
+    expect(await screen.findByRole("heading", { name: "Peça migrations em linguagem natural" })).toBeInTheDocument();
     expect(screen.getAllByText(/<sua-chave>/).length).toBeGreaterThan(0);
 
     await userEvent.clear(screen.getByLabelText("Nome da chave"));
@@ -43,7 +45,7 @@ describe("Integrar ao Claude", () => {
     const calls = fakeApi([...base(ANA), { path: "/me/tokens", body: { items: [TOKEN] } },
       { method: "DELETE", path: "/me/tokens/4", status: 204 }]);
     window.confirm = () => true;
-    renderAt("/integrar");
+    renderAt("/integrar?aba=ia");
     const list = await screen.findByRole("region", { name: "Conexões ativas" });
     expect(await within(list).findByText("notebook")).toBeInTheDocument();
     expect(within(list).getByText("nunca")).toBeInTheDocument();
@@ -56,7 +58,15 @@ describe("Integrar ao Claude", () => {
     renderAt("/");
     await userEvent.click(await screen.findByRole("link", { name: "Integrações" }));
     expect(await screen.findByRole("link", { name: "Vincular Discord" })).toHaveAttribute("href", "/api/v1/me/discord/link");
-    expect(screen.queryByRole("heading", { name: "Integrar ao Claude" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Integrar a IA" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Peça migrations em linguagem natural" })).not.toBeInTheDocument();
+  });
+
+  it("leitor que abre o link da aba da IA cai na aba Discord", async () => {
+    fakeApi(base(VIEWER));
+    renderAt("/integrar?aba=ia");
+    expect(await screen.findByRole("link", { name: "Vincular Discord" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Conexões ativas" })).not.toBeInTheDocument();
   });
 
   it("requisição criada pela IA tem o selo na lista", async () => {
@@ -74,6 +84,7 @@ describe("Integrações: Discord", () => {
     renderAt("/integrar");
     const discord = await screen.findByRole("region", { name: "Discord" });
     expect(await within(discord).findByText("✓ Vinculado como ana.souza")).toBeInTheDocument();
+    expect(within(discord).getByText(/Vinculado em 08\/12\/2026/)).toBeInTheDocument();
     await userEvent.click(within(discord).getByRole("button", { name: "Desvincular" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/me/discord")).toBe(true));
   });

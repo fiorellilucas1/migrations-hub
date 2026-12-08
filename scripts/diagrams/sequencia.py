@@ -8,7 +8,7 @@ import re
 import sys
 from html import escape
 
-LANES = ["Pessoa / front", "Claude (MCP)", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "banco de destino"]
+LANES = ["Pessoa / front", "Claude (MCP)", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "banco de destino", "hub-notifier", "Discord"]
 X = {name: 120 + i * 205 for i, name in enumerate(LANES)}
 W = 120 + (len(LANES) - 1) * 205 + 120
 
@@ -31,7 +31,7 @@ STEPS = [
         ("hub-api", "hub-db", "INSERT requests (created_via = web; awaiting_publish | generation_failed)"),
     ]),
     ("2b. Criar pelo MCP (Claude Code, Cursor, VS Code)", "#1971c2", [
-        ("Pessoa / front", "hub-api", "Integrar ao Claude: POST /me/tokens → chave hub_... (aparece uma vez)"),
+        ("Pessoa / front", "hub-api", "Integrações → Integrar a IA: POST /me/tokens → chave hub_... (aparece uma vez)"),
         ("hub-api", "hub-db", "INSERT api_tokens (só o SHA-256)"),
         ("Claude (MCP)", "hub-api", "POST /api/v1/mcp (Bearer hub_...): listar_escopos, descrever_schema"),
         ("hub-api", "hub-db", "a cada ferramenta: chave válida, dono ativo (e na org); last_used_at"),
@@ -104,6 +104,17 @@ STEPS = [
         ("Pessoa / front", "hub-api", "POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}"),
         ("hub-api", "hub-db", "INSERT target_databases (escopo precisa existir; senha cifrada com HUB_SECRETS_KEY)"),
     ]),
+    ("12. Avisos no Discord (hub-notifier)", "#5865f2", [
+        ("Pessoa / front", "hub-api", "Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)"),
+        ("Pessoa / front", "hub-api", "GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)"),
+        ("hub-api", "hub-db", "UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)"),
+        ("hub-api", "hub-db", "a cada mudança de status (checks, decisão, merge, geração): INSERT notifications na mesma transação"),
+        ("hub-notifier", "hub-db", "pega notifications pending (SKIP LOCKED)"),
+        ("hub-notifier", "Discord", "DM de quem pediu (bloco com a cor e o emoji, botão) | DM fechada: só um aviso no canal, 1x/dia"),
+        ("hub-notifier", "hub-db", "sent | nova tentativa com espera (429, 5xx) | failed depois de 8"),
+        ("hub-notifier", "hub-db", "no horário útil: Fila do DBA parada há mais de 6 h úteis? (lock consultivo)"),
+        ("hub-notifier", "Discord", "lembrete no canal marcando o cargo do time de banco; UPSERT dba_queue_reminders"),
+    ]),
 ]
 
 def svg() -> str:
@@ -165,7 +176,8 @@ def svg() -> str:
 
 # Mermaid: um apelido curto por participante; cada etapa é um bloco colorido com o título numa nota.
 ALIAS = {"Pessoa / front": "P", "Claude (MCP)": "AI", "hub-api": "API", "hub-db": "DB", "hub-worker": "W", "hub-git": "GIT",
-         "hub-runner": "R", "check-db": "CDB", "hub-deployer": "D", "banco de destino": "TDB"}
+         "hub-runner": "R", "check-db": "CDB", "hub-deployer": "D", "banco de destino": "TDB", "hub-notifier": "N",
+         "Discord": "DC"}
 
 
 def _mm_text(t: str) -> str:
@@ -183,7 +195,7 @@ def mermaid() -> str:
     out = ["sequenceDiagram", "    autonumber"]
     for name, alias in ALIAS.items():
         out.append(f"    participant {alias} as {name}")
-    first, last = ALIAS["Pessoa / front"], ALIAS["banco de destino"]
+    first, last = ALIAS["Pessoa / front"], ALIAS[LANES[-1]]
     for title, color, msgs in STEPS:
         out.append(f"    rect {_rgba(color, 0.12)}")
         out.append(f"        Note over {first},{last}: {_mm_text(title)}")

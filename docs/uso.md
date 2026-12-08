@@ -192,7 +192,8 @@ modo guiado), mostra a prévia e, com a confirmação da pessoa, cria a requisi�
 faz merge, não faz deploy e não roda nada em banco: a requisição segue o fluxo normal, com o selo **via IA** na
 lista e no detalhe.
 
-**Conectar (uma vez por pessoa)**: no menu, **Integrar ao Claude** (precisa da permissão de criar requisições):
+**Conectar (uma vez por pessoa)**: no menu, **Integrações**, aba **Integrar a IA** (a aba só aparece para quem tem a
+permissão de criar requisições; o link direto é `/integrar?aba=ia`):
 
 1. **Gerar a sua chave**: nome (onde vai usar) e validade (30 dias, 90 dias, 1 ano ou sem validade). A chave
    (`hub_...`) aparece uma vez só; o hub guarda só o hash dela.
@@ -227,6 +228,35 @@ O Claude pergunta o escopo, confere a tabela, mostra as operações da prévia e
 - só quem pediu corrige a própria requisição.
 
 `HUB_PUBLIC_URL` (no `.env`) é o endereço do hub nos links que o MCP devolve (ex.: `https://hub-migrations.ngrok.dev`).
+
+### Avisos no Discord
+
+Com o Discord vinculado, a pessoa recebe por DM os avisos das próprias requisições: entrou na Fila do DBA, reprovada
+no teste automático, aprovada ou reprovada pelo DBA, falha na geração e merge (este só para quem não pode fazer
+merge). No canal do time, o bot manda um lembrete das requisições paradas na Fila do DBA há mais de 6 horas úteis,
+marcando o cargo do time de banco. As cores seguem uma regra só: azul (ℹ️) é informativo, vermelho (❌) é erro ou
+reprovação, verde (✅) é deu certo.
+
+**Vincular (uma vez por pessoa, qualquer papel)**: no menu, **Integrações**, aba **Discord** → **Vincular Discord**.
+O Discord pede a autorização (só o nome de usuário) e volta para a aba com o resultado. **Desvincular** para os
+avisos. Quem está usando "entrar como" precisa voltar a ser si mesmo para vincular.
+
+- A pessoa precisa estar no servidor do bot e aceitar DMs dele. Se as DMs estiverem fechadas, o bot só avisa no
+  canal que tentou falar com ela (uma vez por dia), sem o conteúdo.
+- Os botões das mensagens abrem o hub em `HUB_PUBLIC_URL`. Sem ele, as mensagens vão sem botão.
+
+**Configurar o bot (uma vez por instalação)**: o passo a passo está no [`.env.example`](../.env.example), na parte do
+Discord: criar o app e o bot, convidar o bot para o servidor, cadastrar o Redirect do OAuth2 e preencher
+`HUB_DISCORD_*`. O Redirect tem que usar o mesmo endereço do `HUB_GITHUB_REDIRECT_URI` (`127.0.0.1` nos dois ou
+`localhost` nos dois): para o navegador são sites diferentes, e a volta do Discord chegaria sem a sessão do hub
+(sintoma: `/integrar?discord=state` e a tela de login). Depois de mudar o `.env`:
+`docker compose up -d hub-api hub-notifier`.
+
+**Testar**: vincular a conta e criar uma requisição; quando os checks passarem, chega a DM "entrou na Fila do DBA".
+Para ver o lembrete sem esperar 6 horas úteis, deixe uma requisição na fila e, só no ambiente local, adiante a entrada
+dela: `UPDATE hub.requests SET awaiting_dba_since = now() - interval '3 days' WHERE id = <id>;`. O notifier confere a
+fila a cada `HUB_DBA_REMINDER_CHECK_MINUTES` (30) dentro do horário útil. Os avisos ficam em
+`SELECT id, event, request_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;`.
 
 ### Pelo terminal (`curl`)
 
@@ -596,7 +626,8 @@ O alerta para o time (amarelo e vermelho) fica para depois.
 
 | O quê | Como |
 | --- | --- |
-| Logs | `docker compose logs -f hub-api hub-worker hub-runner hub-deployer` |
+| Logs | `docker compose logs -f hub-api hub-worker hub-runner hub-deployer hub-notifier` |
+| Avisos no Discord | `SELECT id, event, request_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;` |
 | Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
 | Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
 | Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |

@@ -72,34 +72,68 @@ REQ = {"id": 128, "title": "Adicionar coluna status em pedidos", "scope": "white
 NOW = datetime(2026, 12, 8, 15, tzinfo=timezone.utc)
 
 
+def texts(m: dict) -> tuple[dict, list[str]]:
+    """O bloco (container) da mensagem no layout novo e os textos dele, na ordem."""
+    box = m["components"][0]
+    assert m["flags"] == messages.COMPONENTS_V2 and box["type"] == messages.CONTAINER
+    return box, [c["content"] for c in box["components"] if c["type"] == messages.TEXT]
+
+
 def test_mensagem_de_reprovacao_do_dba():
     m = messages.dm("rejected_dba", REQ, {"reason": "Use NOT VALID"}, {"github_login": "dba-bia", "discord_user_id": "9"},
                     "https://hub.exemplo", NOW)
-    [e] = m["embeds"]
-    assert e["title"] == "#128 · Adicionar coluna status em pedidos" and e["color"] == messages.RED
-    assert e["description"] == "<@9> reprovou sua requisição." and e["fields"][0]["value"] == "> Use NOT VALID"
-    [button] = m["components"][0]["components"]
+    box, (head, detail, foot) = texts(m)
+    assert box["accent_color"] == messages.RED
+    assert head == ("### ❌ [#128 · Adicionar coluna status em pedidos](https://hub.exemplo/requests/128)\n"
+                    "<@9> reprovou sua requisição.")
+    assert detail == "**Motivo**\n> Use NOT VALID"
+    stamp = int(NOW.timestamp())  # data e hora reais do alerta, no fuso de quem lê
+    assert foot == f"-# Hub de Migrations · <t:{stamp}:d> às <t:{stamp}:t>"
+    [button] = m["components"][1]["components"]
     assert (button["label"], button["url"]) == ("Corrigir requisição", "https://hub.exemplo/requests/128/edit")
     assert m["allowed_mentions"] == {"parse": []}  # a DM não notifica ninguém além de quem recebe
 
 
 def test_mensagens_de_cada_evento():
+    colors = {"awaiting_dba": messages.BLUE, "merged": messages.BLUE, "approved": messages.GREEN,
+              "rejected_auto": messages.RED, "rejected_dba": messages.RED, "generation_failed": messages.RED}
     for event in notify.EVENTS:
         m = messages.dm(event, REQ, {"reason": "x", "error": "y", "version": 3}, None, "https://hub.exemplo", NOW)
-        assert m["embeds"][0]["title"].startswith("#128")
+        box, found = texts(m)
+        assert box["accent_color"] == colors[event]
+        assert found[0].startswith(f"### {messages.EMOJI[colors[event]]} [#128 · ")
     approved = messages.dm("approved", REQ, {}, {"github_login": "dba-bia", "discord_user_id": None}, "", NOW)
-    assert approved["embeds"][0]["fields"][0]["value"] == "**dba-bia**"
-    assert approved["components"] == [] and "url" not in approved["embeds"][0]  # sem HUB_PUBLIC_URL, sem link
+    _, (head, detail, _) = texts(approved)
+    assert detail == "**Aprovada por** **dba-bia** · **Escopo** `whitelabel`"
+    assert len(approved["components"]) == 1 and "](" not in head  # sem HUB_PUBLIC_URL, sem link nem botão
     failed = messages.dm("generation_failed", REQ, {"error": "a coluna ```x``` já existe"}, None, "", NOW)
-    assert failed["embeds"][0]["fields"][0]["value"].count("```") == 2
+    assert texts(failed)[1][1].count("```") == 2
+    # Colchete no título não quebra o link do markdown.
+    bracket = messages.dm("awaiting_dba", {**REQ, "title": "[TESTE] índice"}, {}, None, "https://h", NOW)
+    assert texts(bracket)[1][0].startswith("### ℹ️ [#128 · \\[TESTE\\] índice](https://h/requests/128)")
 
 
 def test_lembrete_e_aviso_de_dm_fechada():
     items = [{"id": 121, "title": "Criar tabela faturas", "hours": 14.2}]
     m = messages.reminder(items, "777", 6, "https://hub.exemplo", NOW)
-    assert m["content"] == "<@&777> 1 requisição na Fila do DBA há mais de 6 h úteis"
-    assert m["embeds"][0]["description"] == "`#121` Criar tabela faturas · 14 h úteis"
+    assert m["flags"] == messages.COMPONENTS_V2 and "content" not in m and "embeds" not in m
+    box, row = m["components"]
+    head, _, item, _, foot = box["components"]
+    assert box["accent_color"] == messages.BLUE
+    assert head["content"] == "### ℹ️ Fila do DBA\n<@&777> 1 requisição na Fila do DBA há mais de 6 h úteis"
+    assert item["components"][0]["content"] == "`#121` Criar tabela faturas\n-# parada há 14 h úteis"
+    assert item["accessory"]["url"] == "https://hub.exemplo/requests/121"
+    stamp = int(NOW.timestamp())  # data e hora reais do alerta, no fuso de quem lê
+    assert foot["content"] == f"-# Hub de Migrations · <t:{stamp}:d> às <t:{stamp}:t>"
+    assert row["components"][0]["url"] == "https://hub.exemplo/review"
     assert m["allowed_mentions"] == {"parse": [], "roles": ["777"]}
+    # Muitas paradas: lista 10 e resume o resto, dentro do limite de 40 componentes do Discord.
+    many = messages.reminder([{"id": i, "title": "t" * 200, "hours": 7} for i in range(14)], "777", 6, "https://h", NOW)
+    count = lambda cs: sum(1 + count(c.get("components", [])) + ("accessory" in c) for c in cs)
+    assert count(many["components"]) <= 40 and many["components"][0]["components"][-3]["content"] == "-# e mais 4 na fila"
+    # Sem HUB_PUBLIC_URL não há botão: a requisição vira só texto.
+    bare = messages.reminder(items, "", 6, "", NOW)
+    assert bare["components"][0]["components"][2]["type"] == messages.TEXT and len(bare["components"]) == 1
     blocked = messages.dm_blocked("111", "https://hub.exemplo")
     assert blocked["content"].startswith("<@111> tentei te mandar uma mensagem") and "embeds" not in blocked
     assert blocked["allowed_mentions"] == {"parse": [], "users": ["111"]}
@@ -192,7 +226,7 @@ def test_dm_enviada(linked):
     fake = FakeDiscord()
     assert run_one(linked, fake) is True
     [(channel, body)] = fake.sent
-    assert channel == "dm-111" and body["embeds"][0]["fields"][0]["value"] == "<@222>"
+    assert channel == "dm-111" and texts(body)[1][1].startswith("**Aprovada por** <@222> · ")
     assert pending(linked, req)[0]["status"] == "sent"
     assert run_one(linked, fake) is False  # nada mais pendente
 
@@ -237,8 +271,9 @@ def test_lembrete_da_fila_parada(linked):
         assert remind(conn, fake.client, cfg(), tuesday + timedelta(hours=1)) is False   # já lembrada
         assert remind(conn, fake.client, cfg(), tuesday.replace(hour=20)) is False       # fora do expediente
     [(channel, body)] = fake.sent
-    assert channel == "canal" and body["content"].startswith("<@&777> ")
-    assert f"`#{old}`" in body["embeds"][0]["description"]
+    box = body["components"][0]["components"]
+    assert channel == "canal" and "<@&777> " in box[0]["content"]
+    assert any(f"`#{old}`" in c["components"][0]["content"] for c in box if c["type"] == messages.SECTION)
 
 
 # --- vínculo da conta ------------------------------------------------------
