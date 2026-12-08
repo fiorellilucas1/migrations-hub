@@ -11,23 +11,42 @@ _VOLATILE = re.compile(r"^(\\restrict|\\unrestrict|-- Dumped (from|by)|SET |SELE
 _ATTVER = re.compile(r",?\s*pg_attver=\d+")  # opção de coluna do PG 16 do pgdg, muda por banco
 
 
-def snapshot(*, host: str, port: int, user: str, password: str, database: str, timeout: int = 120) -> str:
-    args = ["pg_dump", "--schema-only", "--no-owner", "--no-privileges", "--no-comments",
+def snapshot(*, host: str, port: int, user: str, password: str, database: str, timeout: int = 120,
+             comments: bool = False, raw: bool = False) -> str:
+    """`pg_dump --schema-only` do banco. `comments`: com os COMMENT ON (o drift compara); `raw`: sem normalizar (o
+    drift normaliza do jeito dele, sem mexer no corpo das funções)."""
+    args = ["pg_dump", "--schema-only", "--no-owner", "--no-privileges", *([] if comments else ["--no-comments"]),
             "--exclude-table=public.databasechangelog", "--exclude-table=public.databasechangeloglock",
             "-h", host, "-p", str(port), "-U", user, "-d", database]
     r = subprocess.run(args, env={**os.environ, "PGPASSWORD": password}, capture_output=True, text=True,
                        timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError(f"pg_dump falhou: {r.stderr.strip()}")
-    return normalize(r.stdout)
+    return r.stdout if raw else normalize(r.stdout)
 
 
 _EMPTY_OPTIONS = re.compile(r"SET \(\s*\);$")
 
 
-def normalize(dump: str) -> str:
+_DOLLAR = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
+
+
+def normalize(dump: str, keep_bodies: bool = False) -> str:
+    """Tira do dump o que muda a cada execução. `keep_bodies`: o que está dentro de um corpo entre `$$` (função,
+    procedure, DO) fica como está, com os espaços no fim da linha e as linhas em branco (o drift compara o corpo)."""
     out = []
+    tag: str | None = None        # dentro de um corpo entre $tag$
     for line in dump.splitlines():
+        inside = tag is not None
+        if keep_bodies:
+            for m in _DOLLAR.finditer(line):
+                if tag is None:
+                    tag = m.group()
+                elif m.group() == tag:
+                    tag = None
+        if inside or tag is not None:          # a linha começa ou termina dentro do corpo: fica como está
+            out.append(line)
+            continue
         if _VOLATILE.match(line):
             continue
         line = _ATTVER.sub("", line)

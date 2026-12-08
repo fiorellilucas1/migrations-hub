@@ -1,0 +1,12 @@
+CREATE TABLE iam.tmp_x (a int);
+CREATE TABLE iam.extra (id int PRIMARY KEY, member_id bigint REFERENCES iam.member(id));
+CREATE INDEX ix_extra ON iam.extra(member_id);
+ALTER TABLE iam.member ADD COLUMN phone varchar(20);
+ALTER TABLE iam.member ALTER COLUMN email TYPE varchar(300);
+ALTER TABLE iam.member ALTER COLUMN name DROP DEFAULT;
+CREATE INDEX ix_member_email ON iam.member(email);
+DROP INDEX iam.ix_login_member;
+CREATE OR REPLACE VIEW iam.v_members AS SELECT id, name, email FROM iam.member;
+DROP TRIGGER trg_up ON iam.member;
+CREATE SEQUENCE iam.loose_seq;
+CREATE FUNCTION iam.soma(a int, b int) RETURNS int LANGUAGE sql AS 'SELECT a + b';

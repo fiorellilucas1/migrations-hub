@@ -22,6 +22,8 @@ backend/
                             baseline (v0 dos bancos cadastrados)
     secrets.py              cifra das senhas dos bancos (Fernet, HUB_SECRETS_KEY)
     baselines.py            baseline (versão 0) de cada escopo no repositório de changelogs
+    drift.py                drift (função pura): dois pg_dump -> diferenças por objeto e o SQL de volta e de aceite
+    schema_catalog.py       foto do schema pelo catálogo: o juiz do "voltou igual?" na volta de um drift
   tests/                    pytest
   Dockerfile                imagem da API e do worker
   runner.Dockerfile         imagem do runner e do deployer (Liquibase + Python + cliente do Postgres)
@@ -90,7 +92,7 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 | Etapa | O que testa |
 | --- | --- |
 | pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, merge, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker, o lint e a comparação de schema do runner, e mostra a cobertura. |
-| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado |
+| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado. Também a volta de drift ([`tests/test_drift_integration.py`](../backend/tests/test_drift_integration.py)): para cada cenário de [`tests/drift_cases.py`](../backend/tests/drift_cases.py) (DDL rodado fora do hub), o `drift.py` gera o SQL de volta, ele roda numa cópia e o catálogo confere que ficou idêntico ao esperado; os cenários sem volta (tabela apagada com dados, valor novo de enum) têm que falhar |
 | deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado |
 | ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
