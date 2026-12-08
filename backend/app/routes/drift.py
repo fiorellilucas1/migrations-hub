@@ -27,7 +27,7 @@ COLS = """c.id, c.target_database_id, c.status, c.color, c.expected_versions, c.
           c.log, c.created_at, c.started_at, c.finished_at,
           u.id AS user_id, u.github_login AS user_login, u.name AS user_name"""
 HISTORY = 20
-FIX_COLS = """f.id, f.target_database_id, t.client, t.environment, f.drift_check_id, f.script_sql, f.status, f.reason,
+FIX_COLS = """f.id, f.target_database_id, t.client, t.environment, f.drift_check_id, f.script_sql, f.lint, f.status, f.reason,
               f.log, f.created_at, f.decided_at, f.started_at, f.finished_at,
               u.id AS user_id, u.github_login AS user_login, u.name AS user_name
               FROM drift_fixes f JOIN target_databases t ON t.id = f.target_database_id

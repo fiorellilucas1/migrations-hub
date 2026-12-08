@@ -38,3 +38,11 @@ COMMENT ON TABLE hub.drift_fixes IS
 COMMENT ON COLUMN hub.drift_fixes.script_sql IS 'SQL de volta ao esperado, o mesmo testado na cópia pela comparação.';
 COMMENT ON COLUMN hub.drift_fixes.reason IS 'Motivo do DBA ao recusar, ou por que a correção foi substituída.';
 GRANT SELECT, INSERT, UPDATE ON hub.drift_fixes TO hub_app;
+
+--changeset hub:0027-drift-fixes-lint
+--comment: drift_fixes.lint (avisos do lint do runner no SQL da correção)
+--rollback ALTER TABLE hub.drift_fixes DROP COLUMN lint;
+ALTER TABLE hub.drift_fixes ADD COLUMN lint jsonb;
+COMMENT ON COLUMN hub.drift_fixes.lint IS
+    'Achados do lint do runner (Squawk, sem a regra irreversible) no SQL da correção: [{rule, level, message, '
+    'statement}]. A cópia não tem dados, então é o lint que avisa de lock e reescrita no banco real.';

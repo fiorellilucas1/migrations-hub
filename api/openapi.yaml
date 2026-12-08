@@ -2244,7 +2244,7 @@ components:
 
     DriftFix:
       type: object
-      required: [id, target_database_id, client, environment, drift_check_id, script_sql, status, reason, log,
+      required: [id, target_database_id, client, environment, drift_check_id, script_sql, lint, status, reason, log,
                  created_at, decided_at, started_at, finished_at, decided_by]
       properties:
         id: { $ref: "#/components/schemas/Id" }
@@ -2253,6 +2253,12 @@ components:
         environment: { $ref: "#/components/schemas/Environment" }
         drift_check_id: { $ref: "#/components/schemas/Id", description: "A comparação (amarela) que abriu a correção." }
         script_sql: { type: string, description: "SQL de volta ao esperado, testado na cópia." }
+        lint:
+          type: [array, "null"]
+          items: { $ref: "#/components/schemas/LintFinding" }
+          description: |
+            Avisos do lint do runner (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
+            é o lint que avisa de lock e reescrita no banco real. Nulo nas correções de antes do lint.
         status: { $ref: "#/components/schemas/DriftFixStatus" }
         reason: { type: [string, "null"], description: "Motivo da recusa, ou por que foi substituída ou falhou." }
         log: { type: [string, "null"] }

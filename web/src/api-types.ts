@@ -1595,6 +1595,10 @@ export interface components {
             drift_check_id: components["schemas"]["Id"];
             /** @description SQL de volta ao esperado, testado na cópia. */
             script_sql: string;
+            /** @description Avisos do lint do runner (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
+             *     é o lint que avisa de lock e reescrita no banco real. Nulo nas correções de antes do lint.
+             *      */
+            lint: components["schemas"]["LintFinding"][] | null;
             status: components["schemas"]["DriftFixStatus"];
             /** @description Motivo da recusa, ou por que foi substituída ou falhou. */
             reason: string | null;

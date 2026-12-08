@@ -115,6 +115,6 @@ export const driftCheck = (over: Partial<DriftCheck> = {}): DriftCheck => ({
 
 export const driftFix = (over: Partial<DriftFix> = {}): DriftFix => ({
   id: 4, target_database_id: 1, client: "clientea", environment: "dev", drift_check_id: 9,
-  script_sql: "ALTER TABLE iam.member DROP COLUMN phone;", status: "awaiting_dba", reason: null, log: null,
+  script_sql: "ALTER TABLE iam.member DROP COLUMN phone;", lint: [], status: "awaiting_dba", reason: null, log: null,
   created_at: NOW, decided_at: null, started_at: null, finished_at: null, decided_by: null, ...over,
 });

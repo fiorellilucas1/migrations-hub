@@ -187,6 +187,7 @@ def test_amarelo_abre_uma_correcao_so(hub, provider, rcfg, tdb):  # noqa: F811
     row = compare(hub, provider, rcfg, tdb)
     [f] = fixes(hub, tdb)
     assert (f["status"], f["drift_check_id"], f["script_sql"]) == ("awaiting_dba", row["id"], row["script_sql"])
+    assert f["lint"] == []                                  # DROP COLUMN sem dados: sem aviso (irreversible fica de fora)
     compare(hub, provider, rcfg, tdb)                       # mesmo drift: não abre outra
     assert len(fixes(hub, tdb)) == 1
 
@@ -239,3 +240,12 @@ def test_correcao_aprovada_nao_roda_se_o_drift_mudou(hub, provider, cfg, rcfg, t
     with psycopg.connect(host=tdb["target"].host, port=tdb["target"].port, dbname=tdb["target"].database,
                          user=tdb["target"].user, password=tdb["target"].password) as c:
         assert c.execute("SELECT count(*) FROM iam.feng_person WHERE phone IS NOT NULL").fetchone()[0] > 0
+
+
+
+def test_lint_avisa_indice_sem_concurrently(hub, provider, rcfg, tdb):  # noqa: F811
+    """Apagaram um índice no banco: a volta recria sem CONCURRENTLY, e o lint avisa que isso trava as escritas."""
+    run(tdb["target"], "DROP INDEX iam.ix_person_lower_name;")
+    assert compare(hub, provider, rcfg, tdb)["color"] == "yellow"
+    [f] = fixes(hub, tdb)
+    assert "require-concurrent-index-creation" in {x["rule"] for x in f["lint"]}, f["lint"]

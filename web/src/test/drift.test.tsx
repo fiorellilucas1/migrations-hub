@@ -116,4 +116,14 @@ describe("drift do banco", () => {
     const sec = await screen.findByRole("region", { name: "Correções de drift" });
     expect(within(sec).getByRole("link", { name: /Correção #4 · clientea\/dev/ })).toHaveAttribute("href", "/databases/1#drift");
   });
+
+  it("avisos do lint aparecem no cartão da correção", async () => {
+    fakeApi([...base(BIA), { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix({
+      script_sql: "CREATE INDEX ix_member_name ON iam.member (name);",
+      lint: [{ rule: "require-concurrent-index-creation", level: "warning", message: "Criar índice sem CONCURRENTLY trava as escritas.",
+        statement: "CREATE INDEX ix_member_name ON iam.member (name);" }] }) } }]);
+    const panel = await openDrift();
+    const warn = await within(panel).findByRole("generic", { name: "Avisos do lint" });
+    expect(within(warn).getByText("require-concurrent-index-creation")).toBeInTheDocument();
+  });
 });

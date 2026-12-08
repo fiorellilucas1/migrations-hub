@@ -204,6 +204,14 @@ function FixCard({ fix, onDecided }: { fix: DriftFix; onDecided: () => void }) {
         </span>
       )}
       {fix.reason && <span className="small">Motivo: {fix.reason}</span>}
+      {!!fix.lint?.length && (
+        <div className="alert warn small" aria-label="Avisos do lint">
+          <strong>Lint ({fix.lint.length}): a cópia não tem dados, veja o custo no banco real antes de aprovar.</strong>
+          <ul style={{ margin: "6px 0 0" }}>
+            {fix.lint.map((f, i) => <li key={i}><code>{f.rule}</code> {f.message}{f.statement && <> · <code>{f.statement}</code></>}</li>)}
+          </ul>
+        </div>
+      )}
       <details open={fix.status === "awaiting_dba"}>
         <summary>SQL da correção</summary>
         <SqlBlock sql={fix.script_sql} />

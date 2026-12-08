@@ -91,6 +91,7 @@ def test_correcao_na_fila_do_dba_e_na_aba(hub):
     assert cli.get(f"{API}/drift-fixes", params={"status": "applied"}).json()["items"] == []
     assert cli.get(f"{API}/drift-fixes", params={"status": "x"}).status_code == 400
     assert cli.get(f"{API}/target-databases/{dev}/drift").json()["fix"]["id"] == fid
+    assert cli.get(f"{API}/target-databases/{dev}/drift").json()["fix"]["lint"] is None   # aberta sem lint
 
 
 def test_so_dba_que_aprova_decide_e_recusar_pede_motivo(hub):

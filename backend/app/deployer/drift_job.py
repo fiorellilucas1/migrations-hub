@@ -33,6 +33,7 @@ from psycopg.types.json import Jsonb
 
 from .. import drift, schema_catalog
 from ..git import GitProvider
+from ..runner import lint as lint_mod
 from ..runner import schema
 from ..runner.run import DEFAULT_BASELINE, BaselineSource, RunnerConfig, build_template, choose_baseline
 from . import targets
@@ -162,6 +163,17 @@ def _status(out: Outcome) -> str:
     return "skipped" if out.skipped else "done" if out.color else "error"
 
 
+def fix_lint(sql_text: str) -> list[dict[str, Any]]:
+    """O lint do runner no SQL da correção. A cópia que testou a volta não tem dados: é o lint que avisa do custo no
+    banco real (lock, reescrita da tabela, índice sem CONCURRENTLY). Sem a regra `irreversible`: os DROP da
+    correção são do que sobrou no banco, e a regra de perda de dados já conferiu que ali não há dados."""
+    try:
+        found = lint_mod.lint(sql_text)
+    except lint_mod.SquawkError as e:
+        return [{"rule": "lint", "level": lint_mod.WARNING, "message": f"o lint não rodou: {e}", "statement": ""}]
+    return [f.to_dict() for f in found if f.rule != "irreversible"]
+
+
 def sync_fix(hub: Connection, target_database_id: int, check_id: int, out: Outcome) -> None:
     """Depois de uma comparação: no amarelo abre a correção do banco (ou troca a que espera o DBA, se o SQL mudou);
     sem drift, vermelho ou sem v0, a correção que esperava o DBA deixa de valer. Aprovada ou rodando não muda."""
@@ -179,8 +191,9 @@ def sync_fix(hub: Connection, target_database_id: int, check_id: int, out: Outco
         hub.execute("""UPDATE drift_fixes SET status = 'superseded', reason = %s, finished_at = now()
                        WHERE id = %s""", (why, waiting["id"]))
     if out.color == "yellow":
-        hub.execute("""INSERT INTO drift_fixes (target_database_id, drift_check_id, script_sql) VALUES (%s, %s, %s)
-                       ON CONFLICT DO NOTHING""", (target_database_id, check_id, out.script_sql))
+        hub.execute("""INSERT INTO drift_fixes (target_database_id, drift_check_id, script_sql, lint)
+                       VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING""",
+                    (target_database_id, check_id, out.script_sql, Jsonb(fix_lint(out.script_sql))))
 
 
 PICK_FIX = """
