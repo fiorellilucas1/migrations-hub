@@ -9,6 +9,8 @@ Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quand
 4. `drift.script` → SQL de volta; a foto é restaurada numa cópia descartável no check-db, o SQL roda nela e o
    catálogo da cópia é comparado com o do esperado (`schema_catalog`);
 5. cor: `yellow` se a cópia ficou igual e a volta não perde dados; senão `red`, com os motivos.
+6. no amarelo, abre a correção do banco (`hub.drift_fixes`); um DBA aprova e `fix_one` compara de novo, roda o SQL
+   no banco (se ainda for o mesmo) e compara depois.
 
 Perde dados (vermelho): a tabela ou coluna sumiu do banco (a volta recria vazia) ou a volta apaga uma tabela ou
 coluna que tem dados no banco (conferido com SELECT só leitura). Nada roda no banco de destino além disso.
@@ -98,15 +100,23 @@ def enqueue_due(hub: Connection, hours: float) -> int:
 
 
 def recover_interrupted(hub: Connection) -> int:
-    """Na subida: comparação `running` sem ninguém no lock do banco morreu no meio e vira `error`."""
+    """Na subida: comparação (ou correção) `running` sem ninguém no lock do banco morreu no meio: vira `error`
+    (a correção, `failed`)."""
     count = 0
-    for r in hub.execute("SELECT id, target_database_id FROM drift_checks WHERE status = 'running'").fetchall():
+    for r in hub.execute("""SELECT id, target_database_id, 'check' AS what FROM drift_checks WHERE status = 'running'
+                            UNION ALL
+                            SELECT id, target_database_id, 'fix' FROM drift_fixes WHERE status = 'running'""").fetchall():
         if not hub.execute(LOCK, (r["target_database_id"],)).fetchone()["ok"]:
             continue
         try:
-            hub.execute("""UPDATE drift_checks SET status = 'error', finished_at = now(),
-                                  log = coalesce(log || E'\n\n', '') || 'O deployer parou no meio desta comparação.'
-                           WHERE id = %s AND status = 'running'""", (r["id"],))
+            if r["what"] == "fix":
+                hub.execute("""UPDATE drift_fixes SET status = 'failed', finished_at = now(),
+                                      reason = 'o deployer parou no meio da correção: confira o banco'
+                               WHERE id = %s AND status = 'running'""", (r["id"],))
+            else:
+                hub.execute("""UPDATE drift_checks SET status = 'error', finished_at = now(),
+                                      log = coalesce(log || E'\n\n', '') || 'O deployer parou no meio desta comparação.'
+                               WHERE id = %s AND status = 'running'""", (r["id"],))
             count += 1
         finally:
             hub.execute(UNLOCK, (r["target_database_id"],))
@@ -139,9 +149,131 @@ def check_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig) -> boo
                               script_sql = %s, reasons = %s, log = %s, finished_at = now() WHERE id = %s""",
                     ("skipped" if out.skipped else "done" if out.color else "error", out.color, out.versions, Jsonb(out.items),
                      out.script_sql or None, Jsonb(out.reasons), text, job["id"]))
+        sync_fix(hub, job["target_database_id"], job["id"], out)
     finally:
         hub.execute(UNLOCK, (job["target_database_id"],))
     log.info("drift %s terminou: %s", job["id"], "skipped" if out.skipped else out.color or "error")
+    return True
+
+
+# --- correção (amarelo) ----------------------------------------------------
+
+def _status(out: Outcome) -> str:
+    return "skipped" if out.skipped else "done" if out.color else "error"
+
+
+def sync_fix(hub: Connection, target_database_id: int, check_id: int, out: Outcome) -> None:
+    """Depois de uma comparação: no amarelo abre a correção do banco (ou troca a que espera o DBA, se o SQL mudou);
+    sem drift, vermelho ou sem v0, a correção que esperava o DBA deixa de valer. Aprovada ou rodando não muda."""
+    if _status(out) == "error":
+        return
+    waiting = hub.execute("""SELECT id, script_sql FROM drift_fixes WHERE target_database_id = %s
+                             AND status = 'awaiting_dba'""", (target_database_id,)).fetchone()
+    if out.color == "yellow" and waiting and waiting["script_sql"] == out.script_sql:
+        return
+    if waiting:
+        why = {"yellow": "o drift mudou: a comparação #{c} abriu outra correção",
+               "ok": "o banco voltou ao esperado (comparação #{c})",
+               "red": "a comparação #{c} deu vermelho: a volta não é mais automática"}.get(
+                   out.color or "", "a comparação #{c} não comparou (escopo sem v0)").format(c=check_id)
+        hub.execute("""UPDATE drift_fixes SET status = 'superseded', reason = %s, finished_at = now()
+                       WHERE id = %s""", (why, waiting["id"]))
+    if out.color == "yellow":
+        hub.execute("""INSERT INTO drift_fixes (target_database_id, drift_check_id, script_sql) VALUES (%s, %s, %s)
+                       ON CONFLICT DO NOTHING""", (target_database_id, check_id, out.script_sql))
+
+
+PICK_FIX = """
+    SELECT f.id AS fix_id, f.script_sql AS fix_sql, f.decided_by, f.target_database_id, t.client, t.environment,
+           t.connection_ref, t.host, t.port, t.dbname, t.username, t.password_enc
+    FROM drift_fixes f JOIN target_databases t ON t.id = f.target_database_id
+    WHERE f.status = 'approved'
+      AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.target_database_id = f.target_database_id
+                      AND d.status IN ('queued', 'running'))
+    ORDER BY f.id
+    LIMIT 1
+    FOR UPDATE OF f SKIP LOCKED
+"""
+
+
+def apply_sql(target: targets.Target, text: str, timeout: int, lock_timeout: str) -> tuple[bool, str]:
+    """Roda o SQL no banco de destino com psql: numa transação só (sem CONCURRENTLY), parando no primeiro erro."""
+    single = [] if "CONCURRENTLY" in text.upper() else ["-1"]
+    r = subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", *single, "-h", target.host, "-p",
+                        str(target.port), "-U", target.user, "-d", target.database],
+                       input=text, text=True, capture_output=True, timeout=timeout,
+                       env={**os.environ, "PGPASSWORD": target.password, "PGAPPNAME": "hub-deployer",
+                            "PGOPTIONS": f"-c lock_timeout={lock_timeout}"})
+    return r.returncode == 0, (r.stdout + r.stderr).strip()
+
+
+def _record_check(hub: Connection, target_database_id: int, requested_by: int | None, out: Outcome,
+                  text: str) -> int:
+    """Grava uma comparação feita fora da fila (a de depois da correção), para a tela mostrar o resultado."""
+    return hub.execute(
+        """INSERT INTO drift_checks (target_database_id, requested_by, status, color, expected_versions, items,
+                                     script_sql, reasons, log, started_at, finished_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now(), now()) RETURNING id""",
+        (target_database_id, requested_by, _status(out), out.color, out.versions, Jsonb(out.items),
+         out.script_sql or None, Jsonb(out.reasons), text)).fetchone()["id"]
+
+
+def fix_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, timeout: int = 300,
+            lock_timeout: str = "10s") -> bool:
+    """Roda a próxima correção aprovada: compara de novo, roda o SQL se ele ainda for o mesmo e compara depois.
+    Devolve False se não havia nada. `hub` em autocommit."""
+    with hub.transaction():
+        job = hub.execute(PICK_FIX).fetchone()
+        if job is None:
+            return False
+        if not hub.execute(LOCK, (job["target_database_id"],)).fetchone()["ok"]:
+            return False
+        hub.execute("UPDATE drift_fixes SET status = 'running', started_at = now() WHERE id = %s", (job["fix_id"],))
+    log.info("correção de drift %s: banco %s", job["fix_id"], job["target_database_id"])
+    job = {**job, "id": f"c{job['fix_id']}"}
+    lines: list[str] = []
+    secrets: list[str] = []
+    status, reason = "failed", None
+    try:
+        target = targets.for_row(job)
+        secrets.append(target.password)
+        before = Outcome()
+        run(hub, provider, rcfg, job, target, before)
+        lines += ["### antes: comparação de novo", *before.log]
+        if before.color != "yellow" or before.script_sql != job["fix_sql"]:
+            status = "superseded"
+            reason = ("o banco já está no esperado" if before.color == "ok" else
+                      f"o drift mudou desde a aprovação (agora: {before.color or _status(before)}); a próxima "
+                      "comparação abre outra correção se ainda der amarelo")
+            lines.append(f"Não rodou: {reason}.")
+        else:
+            ok, output = apply_sql(target, job["fix_sql"], timeout, lock_timeout)
+            lines += ["### SQL de volta no banco", job["fix_sql"], output or "(sem saída)"]
+            if not ok:
+                lines.append("O SQL falhou: nada ficou aplicado (transação desfeita)."
+                             if "CONCURRENTLY" not in job["fix_sql"].upper() else
+                             "O SQL falhou: confira o banco, parte pode ter ficado aplicada (CONCURRENTLY).")
+            after = Outcome()
+            run(hub, provider, rcfg, job, target, after)
+            lines += ["### depois: comparação", *after.log]
+            text = redact("\n".join(after.log), secrets)[-LOG_LIMIT:]
+            check_id = _record_check(hub, job["target_database_id"], job["decided_by"], after, text)
+            if ok and after.color == "ok":
+                status = "applied"
+                lines.append(f"O banco voltou ao esperado (comparação #{check_id}).")
+            else:
+                reason = f"depois da correção o banco não ficou no esperado (comparação #{check_id})"
+                lines.append(reason)
+    except Exception as e:
+        lines.append(f"Erro do hub: {type(e).__name__}: {e}")
+        log.warning("correção de drift %s: %s", job["fix_id"], type(e).__name__)
+    try:
+        hub.execute("""UPDATE drift_fixes SET status = %s, reason = coalesce(%s, reason), log = %s, finished_at = now()
+                       WHERE id = %s""",
+                    (status, reason, redact("\n\n".join(lines), secrets)[-LOG_LIMIT:], job["fix_id"]))
+    finally:
+        hub.execute(UNLOCK, (job["target_database_id"],))
+    log.info("correção de drift %s terminou: %s", job["fix_id"], status)
     return True
 
 

@@ -39,7 +39,8 @@ def main() -> None:
                     if time.monotonic() >= next_enqueue:
                         drift_job.enqueue_due(hub, hours)
                         next_enqueue = time.monotonic() + 60
-                    worked = drift_job.check_one(hub, provider, rcfg)
+                    worked = (drift_job.fix_one(hub, provider, rcfg, cfg.timeout, cfg.lock_timeout)
+                              or drift_job.check_one(hub, provider, rcfg))
             except Exception:
                 log.exception("erro inesperado no deployer")
                 worked = False

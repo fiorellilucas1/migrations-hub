@@ -169,3 +169,73 @@ def test_escopo_sem_v0_nao_e_comparado(hub, provider, rcfg, tdb, monkeypatch):  
                       (tdb["id"],)).fetchone()
     assert (row["status"], row["color"], row["items"]) == ("skipped", None, [])
     assert "não tem v0" in row["reasons"][0]
+
+
+
+def fixes(hub, tdb):  # noqa: F811
+    return hub.execute("SELECT * FROM drift_fixes WHERE target_database_id = %s ORDER BY id", (tdb["id"],)).fetchall()
+
+
+def approve(hub, fid):  # noqa: F811
+    dba = hub.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
+    hub.execute("UPDATE drift_fixes SET status = 'approved', decided_by = %s, decided_at = now() WHERE id = %s",
+                (dba, fid))
+
+
+def test_amarelo_abre_uma_correcao_so(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE iam.feng_person ADD COLUMN phone varchar(20);")
+    row = compare(hub, provider, rcfg, tdb)
+    [f] = fixes(hub, tdb)
+    assert (f["status"], f["drift_check_id"], f["script_sql"]) == ("awaiting_dba", row["id"], row["script_sql"])
+    compare(hub, provider, rcfg, tdb)                       # mesmo drift: não abre outra
+    assert len(fixes(hub, tdb)) == 1
+
+    run(tdb["target"], "CREATE INDEX ix_person_phone ON iam.feng_person (phone);")
+    row = compare(hub, provider, rcfg, tdb)                 # drift mudou: troca a correção
+    old, new = fixes(hub, tdb)
+    assert (old["status"], new["status"], new["drift_check_id"]) == ("superseded", "awaiting_dba", row["id"])
+    assert "o drift mudou" in old["reason"]
+
+    run(tdb["target"], "DROP INDEX iam.ix_person_phone; ALTER TABLE iam.feng_person DROP COLUMN phone;")
+    compare(hub, provider, rcfg, tdb)                       # voltou sozinho: a correção deixa de valer
+    assert fixes(hub, tdb)[-1]["status"] == "superseded"
+
+
+def test_vermelho_nao_abre_correcao(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "DROP TABLE loy.feng_plan CASCADE;")
+    assert compare(hub, provider, rcfg, tdb)["color"] == "red"
+    assert fixes(hub, tdb) == []
+
+
+def test_correcao_aprovada_roda_e_o_banco_volta_ao_esperado(hub, provider, cfg, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE iam.feng_person ADD COLUMN phone varchar(20);"
+                       "CREATE INDEX ix_person_birth ON iam.feng_person (birth_date);")
+    compare(hub, provider, rcfg, tdb)
+    [f] = fixes(hub, tdb)
+    assert not drift_job.fix_one(hub, provider, rcfg)       # ainda sem aprovação
+    approve(hub, f["id"])
+    assert drift_job.fix_one(hub, provider, rcfg, cfg.timeout, cfg.lock_timeout)
+    [f] = fixes(hub, tdb)
+    assert f["status"] == "applied", f["log"]
+    last = hub.execute("SELECT * FROM drift_checks WHERE target_database_id = %s ORDER BY id DESC LIMIT 1",
+                       (tdb["id"],)).fetchone()
+    assert (last["color"], last["requested_by"]) == ("ok", f["decided_by"])
+    with psycopg.connect(host=tdb["target"].host, port=tdb["target"].port, dbname=tdb["target"].database,
+                         user=tdb["target"].user, password=tdb["target"].password) as c:
+        cols = c.execute("SELECT column_name FROM information_schema.columns WHERE table_schema = 'iam' "
+                         "AND table_name = 'feng_person' AND column_name = 'phone'").fetchall()
+    assert cols == []
+
+
+def test_correcao_aprovada_nao_roda_se_o_drift_mudou(hub, provider, cfg, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE iam.feng_person ADD COLUMN phone varchar(20);")
+    compare(hub, provider, rcfg, tdb)
+    [f] = fixes(hub, tdb)
+    approve(hub, f["id"])
+    run(tdb["target"], "UPDATE iam.feng_person SET phone = '21999999999';")   # agora a volta perderia dados
+    assert drift_job.fix_one(hub, provider, rcfg, cfg.timeout, cfg.lock_timeout)
+    [f] = fixes(hub, tdb)
+    assert f["status"] == "superseded" and "o drift mudou" in f["reason"]
+    with psycopg.connect(host=tdb["target"].host, port=tdb["target"].port, dbname=tdb["target"].database,
+                         user=tdb["target"].user, password=tdb["target"].password) as c:
+        assert c.execute("SELECT count(*) FROM iam.feng_person WHERE phone IS NOT NULL").fetchone()[0] > 0
