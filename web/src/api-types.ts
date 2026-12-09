@@ -386,6 +386,158 @@ export interface paths {
         patch: operations["patchUsers"];
         trace?: never;
     };
+    "/alerts/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Eventos que uma regra de alerta pode escutar
+         * @description Só gestor. Para cada evento: as variáveis (`{{chave}}`) com um valor de exemplo, os links que viram botões,
+         *     os filtros que ele aceita e se tem "quem pediu" e "quem fez".
+         *
+         */
+        get: operations["getAlertCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Regras de alerta
+         * @description Só gestor. Todas as regras, ordenadas pelo nome.
+         */
+        get: operations["listAlertRules"];
+        put?: never;
+        /**
+         * Criar uma regra de alerta
+         * @description Só gestor. Recusa (400, com `errors` campo a campo): sem destino, cargo ou pessoa marcada sem canal, variável
+         *     ou filtro que o evento não tem, "quem pediu" ou "quem fez" em evento que não tem, e pessoa que não existe ou
+         *     está desativada.
+         *
+         */
+        post: operations["createAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Uma regra de alerta
+         * @description Só gestor.
+         */
+        get: operations["getAlertRule"];
+        /**
+         * Trocar uma regra de alerta
+         * @description Só gestor. Troca a regra inteira, com as mesmas recusas da criação.
+         */
+        put: operations["updateAlertRule"];
+        post?: never;
+        /**
+         * Apagar uma regra de alerta
+         * @description Só gestor. As regras que vieram prontas também podem ser apagadas.
+         */
+        delete: operations["deleteAlertRule"];
+        options?: never;
+        head?: never;
+        /**
+         * Ligar ou desligar uma regra
+         * @description Só gestor.
+         */
+        patch: operations["setAlertRuleEnabled"];
+        trace?: never;
+    };
+    "/alerts/discord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Canais, cargos e emojis do servidor do Discord
+         * @description Só gestor. Lê o servidor do bot (`HUB_DISCORD_GUILD_ID`), com cache de 60 s. Sem token ou sem servidor
+         *     configurado: `configured` falso e listas vazias. Se o Discord recusa, `configured` é verdadeiro, `error`
+         *     diz o motivo e as listas vêm vazias (a resposta continua 200). Canais: só os de texto e de anúncios,
+         *     na ordem da barra do Discord (sem categoria primeiro). Cargos: sem o @everyone e sem os de integração.
+         *
+         */
+        get: operations["getAlertDiscord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pessoas para receber DM ou ser marcadas
+         * @description Só gestor. Usuários ativos, ordenados pelo login; `q` busca no login ou no nome. Com `ids` (até 100, separados por vírgula), devolve essas pessoas, ativas ou não (os nomes das já gravadas numa regra); `q` e `limit` não valem.
+         */
+        get: operations["listAlertPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mandar a mensagem de uma regra com valores de exemplo
+         * @description Só gestor. Manda direto pelo bot, sem passar pela fila, a mensagem da regra (salva ou não) com os valores
+         *     de exemplo. `channel`: só a entrega do canal da regra, com as menções dela. `me`: DM para quem chamou, sem
+         *     marcar ninguém. As outras DMs da regra não recebem o teste. 409: a regra não tem canal, ou quem chamou não
+         *     vinculou o Discord (ou está usando o hub como outra pessoa). 503: o bot não está configurado.
+         *     502: o Discord recusou (o `detail` diz o motivo).
+         *
+         */
+        post: operations["sendAlertTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/preview": {
         parameters: {
             query?: never;
@@ -1167,6 +1319,150 @@ export interface components {
             can_deploy_prod?: boolean;
             can_manage_users?: boolean;
             is_active?: boolean;
+        };
+        AlertVar: {
+            /** @description Usada na mensagem como `{{key}}`. */
+            key: string;
+            label: string;
+            /** @description Valor de exemplo (prévia e "Enviar teste"). */
+            sample: string;
+        };
+        AlertCatalog: {
+            events: {
+                /** @example request.approved */
+                key: string;
+                group: string;
+                label: string;
+                vars: components["schemas"]["AlertVar"][];
+                /** @description Nos eventos em lista, as variáveis de cada item. */
+                item_vars: components["schemas"]["AlertVar"][];
+                /** @description Chaves de `links` que viram botões. */
+                links: string[];
+                /** @description Campos de `conditions` que o evento aceita. */
+                filters: string[];
+                has_requester: boolean;
+                has_actor: boolean;
+                /** @description Disparado pelo relógio (lembrete), não por uma mudança. */
+                periodic: boolean;
+            }[];
+            links: {
+                key: string;
+                label: string;
+            }[];
+            /** @description Nome de exemplo de cada menção de exemplo (id do Discord -> nome). */
+            sample_names: {
+                [key: string]: string;
+            };
+        };
+        /** @description Emoji unicode (`unicode`) ou do servidor (`id` e `name`). */
+        AlertEmoji: {
+            unicode?: string | null;
+            id?: string | null;
+            name?: string | null;
+            animated?: boolean;
+        };
+        AlertDetail: {
+            /** @enum {string} */
+            kind?: "field" | "text" | "quote" | "code";
+            name?: string;
+            value?: string;
+            inline?: boolean;
+        };
+        /** @description Um link do evento (`link`) ou uma URL https fixa (`url`). */
+        AlertButton: {
+            label: string;
+            emoji?: components["schemas"]["AlertEmoji"] | null;
+            link?: string;
+            url?: string;
+        };
+        /** @description A mensagem. Os textos aceitam `{{variável}}` do evento. */
+        AlertTemplate: {
+            /**
+             * @description `v2` é o layout novo (Components V2); `embed`, o antigo.
+             * @enum {string}
+             */
+            layout?: "v2" | "embed";
+            color?: number | null;
+            emoji?: components["schemas"]["AlertEmoji"] | null;
+            content?: string;
+            title?: string;
+            title_link?: string;
+            author?: string;
+            description?: string;
+            details?: components["schemas"]["AlertDetail"][];
+            thumbnail?: string;
+            image?: string;
+            footer?: {
+                text?: string;
+                timestamp?: boolean;
+            };
+            /** @description A linha de cada item, nos eventos em lista. */
+            item?: string;
+            buttons?: components["schemas"]["AlertButton"][];
+        };
+        /** @description Filtros; vazio não filtra. Cada evento aceita só os que o catálogo lista em `filters`. */
+        AlertConditions: {
+            scopes?: string[];
+            environments?: ("dev" | "stg" | "prod")[];
+            kinds?: ("apply" | "rollback")[];
+            colors?: ("yellow" | "red")[];
+            /** @description Não alerta quem fez a ação. */
+            skip_self?: boolean;
+            /** @description Só se quem pediu não tem permissão de merge. */
+            requester_without_merge?: boolean;
+        };
+        AlertRuleIn: {
+            name: string;
+            event: string;
+            /** @default true */
+            enabled: boolean;
+            conditions?: components["schemas"]["AlertConditions"];
+            /** @description Canal do Discord (id). */
+            channel_id?: string | null;
+            /** @description Cargos marcados no canal. */
+            role_ids?: string[];
+            /** @description Pessoas do hub que recebem DM. */
+            user_ids?: number[];
+            /** @description Pessoas do hub marcadas no canal. */
+            mention_user_ids?: number[];
+            dm_requester?: boolean;
+            dm_actor?: boolean;
+            template: components["schemas"]["AlertTemplate"];
+            /** @description Números da regra (por exemplo `hours` na parada da Fila do DBA). */
+            params?: {
+                [key: string]: number;
+            };
+        };
+        AlertRule: components["schemas"]["AlertRuleIn"] & {
+            id: components["schemas"]["Id"];
+            /** @description Preenchido nas regras que vieram prontas. */
+            seed_key: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            updated_by_login: string | null;
+        };
+        AlertDiscord: {
+            configured: boolean;
+            /** @description O motivo, quando o Discord recusou. */
+            error: string | null;
+            channels: {
+                id: string;
+                name: string;
+                /** @description Nome da categoria. */
+                parent: string | null;
+            }[];
+            roles: {
+                id: string;
+                name: string;
+                color: number;
+            }[];
+            emojis: {
+                id: string;
+                name: string;
+                animated: boolean;
+            }[];
         };
         /** @description Modo guiado: cada operação vira um tipo pronto do Liquibase que já tem rollback automático
          *     (`createTable`, `addColumn`, `createIndex`, `addForeignKeyConstraint`, `addUniqueConstraint`,
@@ -1950,6 +2246,7 @@ export interface components {
         RequestId: number;
         MigrationId: number;
         TargetDatabaseId: number;
+        AlertRuleId: number;
         Limit: number;
         /** @description Valor de `next_cursor` da página anterior. */
         Cursor: string;
@@ -2500,6 +2797,304 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getAlertCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O catálogo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCatalog"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAlertRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description As regras. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AlertRule"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleIn"];
+            };
+        };
+        responses: {
+            /** @description A regra criada. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A regra. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleIn"];
+            };
+        };
+        responses: {
+            /** @description A regra como ficou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Apagada. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setAlertRuleEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: components["parameters"]["AlertRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description A regra como ficou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAlertDiscord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O que o servidor tem. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDiscord"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAlertPeople: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+                /** @example 3,7 */
+                ids?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description As pessoas. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: components["schemas"]["Id"];
+                            github_login: string;
+                            name: string | null;
+                            /** @description Nulo se a pessoa não vinculou o Discord. */
+                            discord_user_id: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    sendAlertTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    rule: components["schemas"]["AlertRuleIn"];
+                    /** @enum {string} */
+                    target: "channel" | "me";
+                };
+            };
+        };
+        responses: {
+            /** @description O que foi enviado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sent: {
+                            /** @enum {string} */
+                            kind: "channel" | "dm";
+                            /** @description O id do canal ou do usuário do Discord. */
+                            to: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description O Discord recusou a mensagem. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description O bot do Discord não está configurado neste hub. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     previewRequest: {

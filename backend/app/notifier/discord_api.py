@@ -1,4 +1,5 @@
-"""As chamadas do bot ao Discord (API REST, sem gateway): abrir a DM e mandar mensagem."""
+"""As chamadas do bot ao Discord (API REST, sem gateway): abrir a DM, mandar mensagem e listar o que o servidor tem
+(canais, cargos e emojis, para a tela Gestão > Alertas)."""
 from __future__ import annotations
 
 import httpx
@@ -30,7 +31,13 @@ class Discord:
         self.headers = {"Authorization": f"Bot {token}", "User-Agent": "DiscordBot (hub-migrations, 1.0)"}
 
     def _post(self, path: str, body: dict) -> dict:
-        r = self.http.post(f"{API}{path}", json=body, headers=self.headers)
+        return self._call("POST", path, body)
+
+    def _get(self, path: str) -> list | dict:
+        return self._call("GET", path)
+
+    def _call(self, method: str, path: str, body: dict | None = None):
+        r = self.http.request(method, f"{API}{path}", json=body, headers=self.headers)
         if r.status_code == 429:
             try:
                 retry = float(r.json().get("retry_after", 5))
@@ -54,3 +61,13 @@ class Discord:
 
     def send(self, channel_id: str, message: dict) -> None:
         self._post(f"/channels/{channel_id}/messages", message)
+
+    def guild_channels(self, guild_id: str) -> list[dict]:
+        """Todos os canais do servidor (texto, voz, categorias...), com `type`, `parent_id` e `position`."""
+        return self._get(f"/guilds/{guild_id}/channels")
+
+    def guild_roles(self, guild_id: str) -> list[dict]:
+        return self._get(f"/guilds/{guild_id}/roles")
+
+    def guild_emojis(self, guild_id: str) -> list[dict]:
+        return self._get(f"/guilds/{guild_id}/emojis")

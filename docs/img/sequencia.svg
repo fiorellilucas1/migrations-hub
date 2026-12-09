@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2495 3506" width="2495" height="3506" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2495 3608" width="2495" height="3608" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Fluxo do hub em sequência</title>
 <desc>Mensagens entre a pessoa (front), um cliente de IA pelo MCP, os serviços do hub e os bancos: login, criar a requisição pela tela (navegando pelo schema, com a prévia) ou pelo MCP (chave pessoal e prévia obrigatória), publicar no Git, o estado do schema por escopo (v0 + versões), checar (com o lint e a captura do SQL de rollback), revisão do DBA, merge, deploy linear até a versão N na ordem dev → stg → prod, reverter uma versão para a frente (uma requisição que vira versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões e cadastra os escopos (com a v0) e os bancos de cada escopo.</desc>
 <style>
@@ -8,7 +8,7 @@
 @media (prefers-color-scheme: dark){.bg{fill:#0d1117}.lane{fill:#16223b;stroke:#6d8cff}.lname,.lbl{fill:#e6edf3}.life{stroke:#484f58}.arrow{stroke:#9198a1}.head{fill:#9198a1}}
 </style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
-<rect class="bg" x="0" y="0" width="2495" height="3506"/>
+<rect class="bg" x="0" y="0" width="2495" height="3608"/>
 <rect x="14" y="96" width="2467" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="117" fill="#3b5bdb">1. Login</text>
 <rect x="14" y="372" width="2467" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
@@ -35,42 +35,42 @@
 <text class="stitle" x="30" y="2699" fill="#e67700">10. Gestão (só gestor: can_manage_users)</text>
 <rect x="14" y="2886" width="2467" height="216" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="2907" fill="#e67700">11. Escopos e bancos (só gestor: Gestão → Escopos)</text>
-<rect x="14" y="3118" width="2467" height="352" rx="10" fill="#5865f2" fill-opacity="0.05" stroke="#5865f2" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="3139" fill="#5865f2">12. Avisos no Discord (hub-notifier)</text>
-<line class="life" x1="120" y1="70" x2="120" y2="3496"/>
+<rect x="14" y="3118" width="2467" height="454" rx="10" fill="#5865f2" fill-opacity="0.05" stroke="#5865f2" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="3139" fill="#5865f2">12. Alertas no Discord (hub-notifier)</text>
+<line class="life" x1="120" y1="70" x2="120" y2="3598"/>
 <rect class="lane" x="28" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="120" y="53" text-anchor="middle">Pessoa / front</text>
-<line class="life" x1="325" y1="70" x2="325" y2="3496"/>
+<line class="life" x1="325" y1="70" x2="325" y2="3598"/>
 <rect class="lane" x="233" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="325" y="53" text-anchor="middle">Claude (MCP)</text>
-<line class="life" x1="530" y1="70" x2="530" y2="3496"/>
+<line class="life" x1="530" y1="70" x2="530" y2="3598"/>
 <rect class="lane" x="438" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="530" y="53" text-anchor="middle">hub-api</text>
-<line class="life" x1="735" y1="70" x2="735" y2="3496"/>
+<line class="life" x1="735" y1="70" x2="735" y2="3598"/>
 <rect class="lane" x="643" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="735" y="53" text-anchor="middle">hub-db</text>
-<line class="life" x1="940" y1="70" x2="940" y2="3496"/>
+<line class="life" x1="940" y1="70" x2="940" y2="3598"/>
 <rect class="lane" x="848" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="940" y="53" text-anchor="middle">hub-worker</text>
-<line class="life" x1="1145" y1="70" x2="1145" y2="3496"/>
+<line class="life" x1="1145" y1="70" x2="1145" y2="3598"/>
 <rect class="lane" x="1053" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1145" y="53" text-anchor="middle">hub-git</text>
-<line class="life" x1="1350" y1="70" x2="1350" y2="3496"/>
+<line class="life" x1="1350" y1="70" x2="1350" y2="3598"/>
 <rect class="lane" x="1258" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1350" y="53" text-anchor="middle">hub-runner</text>
-<line class="life" x1="1555" y1="70" x2="1555" y2="3496"/>
+<line class="life" x1="1555" y1="70" x2="1555" y2="3598"/>
 <rect class="lane" x="1463" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1555" y="53" text-anchor="middle">check-db</text>
-<line class="life" x1="1760" y1="70" x2="1760" y2="3496"/>
+<line class="life" x1="1760" y1="70" x2="1760" y2="3598"/>
 <rect class="lane" x="1668" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1760" y="53" text-anchor="middle">hub-deployer</text>
-<line class="life" x1="1965" y1="70" x2="1965" y2="3496"/>
+<line class="life" x1="1965" y1="70" x2="1965" y2="3598"/>
 <rect class="lane" x="1873" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1965" y="53" text-anchor="middle">banco de destino</text>
-<line class="life" x1="2170" y1="70" x2="2170" y2="3496"/>
+<line class="life" x1="2170" y1="70" x2="2170" y2="3598"/>
 <rect class="lane" x="2078" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="2170" y="53" text-anchor="middle">hub-notifier</text>
-<line class="life" x1="2375" y1="70" x2="2375" y2="3496"/>
+<line class="life" x1="2375" y1="70" x2="2375" y2="3598"/>
 <rect class="lane" x="2283" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="2375" y="53" text-anchor="middle">Discord</text>
 <line class="arrow" x1="120" y1="142" x2="526" y2="142" marker-end="url(#a)"/>
@@ -207,16 +207,22 @@
 <text class="lbl" x="130" y="3192">GET /me/discord/callback?code&amp;state: troca o code, GET /users/@me (token descartado)</text>
 <line class="arrow" x1="530" y1="3232" x2="731" y2="3232" marker-end="url(#a)"/>
 <text class="lbl" x="540" y="3226">UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)</text>
-<line class="arrow" x1="530" y1="3266" x2="731" y2="3266" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="3260">a cada mudança de status (checks, decisão, merge, geração): INSERT notifications na mesma transação</text>
-<line class="arrow" x1="2170" y1="3300" x2="739" y2="3300" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="3294">pega notifications pending (SKIP LOCKED)</text>
-<line class="arrow" x1="2170" y1="3334" x2="2371" y2="3334" marker-end="url(#a)"/>
-<text class="lbl" x="2180" y="3328">DM de quem pediu (bloco com a cor e o emoji, botão) | DM fechada: só um aviso no canal, 1x/dia</text>
+<line class="arrow" x1="120" y1="3266" x2="526" y2="3266" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="3260">Gestão → Alertas: GET /alerts/catalog, /alerts/discord (canais, cargos, emojis), POST /alerts/rules</text>
+<line class="arrow" x1="530" y1="3300" x2="731" y2="3300" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="3294">INSERT alert_rules (evento, filtros, canal, cargos, pessoas, DMs, template da mensagem)</text>
+<line class="arrow" x1="530" y1="3334" x2="731" y2="3334" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="3328">em cada etapa do fluxo (requisição, deploy, drift, permissões): INSERT alert_events na mesma transação, só se há regra ativa</text>
 <line class="arrow" x1="2170" y1="3368" x2="739" y2="3368" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="3362">sent | nova tentativa com espera (429, 5xx) | failed depois de 8</text>
+<text class="lbl" x="745" y="3362">pega alert_events não processados (SKIP LOCKED), cruza com as regras e os filtros</text>
 <line class="arrow" x1="2170" y1="3402" x2="739" y2="3402" marker-end="url(#a)"/>
-<text class="lbl" x="745" y="3396">no horário útil: Fila do DBA parada há mais de 6 h úteis? (lock consultivo)</text>
+<text class="lbl" x="745" y="3396">INSERT notifications: uma entrega de canal e uma por DM, com a mensagem pronta</text>
 <line class="arrow" x1="2170" y1="3436" x2="2371" y2="3436" marker-end="url(#a)"/>
-<text class="lbl" x="2180" y="3430">lembrete no canal marcando o cargo do time de banco; UPSERT dba_queue_reminders</text>
+<text class="lbl" x="2180" y="3430">manda cada entrega (Components V2 ou embed) | DM fechada: só um aviso no canal do sistema, 1x/dia</text>
+<line class="arrow" x1="2170" y1="3470" x2="739" y2="3470" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="3464">sent | nova tentativa com espera (429, rede) | failed (4xx ou depois de 8)</text>
+<line class="arrow" x1="2170" y1="3504" x2="739" y2="3504" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="3498">no horário útil, para cada regra queue.dba_stale: Fila do DBA parada há mais de N h úteis? (lock consultivo)</text>
+<line class="arrow" x1="2170" y1="3538" x2="2371" y2="3538" marker-end="url(#a)"/>
+<text class="lbl" x="2180" y="3532">lembrete no canal da regra; UPSERT dba_queue_reminders (por regra)</text>
 </svg>

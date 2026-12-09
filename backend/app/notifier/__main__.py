@@ -6,7 +6,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .discord_api import Discord
-from .run import NotifierConfig, remind, send_one
+from .run import NotifierConfig, adopt_env, fan_out, remind, send_one
 
 log = logging.getLogger("hub.notifier")
 
@@ -19,16 +19,18 @@ def main() -> None:
         while True:  # parado de propósito: sair faria o compose reiniciar o serviço em loop
             time.sleep(3600)
     discord = Discord(cfg.bot_token)
-    last_reminder_check = 0.0
+    last_reminder_check = float("-inf")  # o 1º lembrete sai já na subida (monotonic() é o uptime da máquina, não zero)
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
                          options="-c search_path=hub") as conn:
-        log.info("notifier iniciado (canal %s, lembrete com %sh úteis)", cfg.channel_id or "-", cfg.stale_hours)
+        adopt_env(conn, cfg)
+        log.info("notifier iniciado (canal do sistema %s)", cfg.channel_id or "-")
         while True:
             try:
-                worked = send_one(conn, discord, cfg)
+                worked = fan_out(conn, cfg)
+                worked = send_one(conn, discord, cfg) or worked
                 if time.monotonic() - last_reminder_check >= cfg.reminder_check_minutes * 60:
                     last_reminder_check = time.monotonic()
-                    remind(conn, discord, cfg)
+                    remind(conn, cfg)
             except Exception:
                 log.exception("erro inesperado no notifier")
                 worked = False

@@ -1,4 +1,5 @@
-"""Avisos no Discord: horas úteis, mensagens, vínculo da conta, outbox e o envio com o Discord simulado."""
+"""Alertas do Discord (regras configuráveis): horas úteis, eventos → entregas, envio com o Discord simulado, lembretes
+da Fila do DBA, adoção do .env e vínculo da conta. Nunca fala com o Discord de verdade (httpx.MockTransport)."""
 import dataclasses
 import json
 import os
@@ -9,14 +10,17 @@ import httpx
 import psycopg
 import pytest
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
-from app import discord_oauth, notify
-from app.notifier import messages
+from app import discord_oauth
+from app.alerts import emit, engine
+from app.alerts.catalog import Context
+from app.alerts.render import COMPONENTS_V2, CONTAINER, ROW, SECTION, TEXT
 from app.notifier.business_hours import BusinessHours
 from app.notifier.discord_api import Discord
-from app.notifier.run import NotifierConfig, remind, send_one, stale_items
+from app.notifier.run import NotifierConfig, adopt_env, fan_out, remind, send_one, stale_items
 from tests.test_api import API, client_as, user_id
-from tests.test_review import client, decide, ready, sql  # noqa: F401 (client é fixture)
+from tests.test_review import client, ready, sql  # noqa: F401 (client é fixture)
 
 SP = ZoneInfo("America/Sao_Paulo")
 HOURS = BusinessHours.parse("09:00-18:00", "1-5", "America/Sao_Paulo")
@@ -66,98 +70,28 @@ def test_quem_deve_lembrete():
     assert stale_items(rows, HOURS, 6, now)[1] is True
 
 
-# --- mensagens -------------------------------------------------------------
-
-REQ = {"id": 128, "title": "Adicionar coluna status em pedidos", "scope": "whitelabel"}
-NOW = datetime(2026, 12, 8, 15, tzinfo=timezone.utc)
 
 
-def texts(m: dict) -> tuple[dict, list[str]]:
-    """O bloco (container) da mensagem no layout novo e os textos dele, na ordem."""
-    box = m["components"][0]
-    assert m["flags"] == messages.COMPONENTS_V2 and box["type"] == messages.CONTAINER
-    return box, [c["content"] for c in box["components"] if c["type"] == messages.TEXT]
-
-
-def test_mensagem_de_reprovacao_do_dba():
-    m = messages.dm("rejected_dba", REQ, {"reason": "Use NOT VALID"}, {"github_login": "dba-bia", "discord_user_id": "9"},
-                    "https://hub.exemplo", NOW)
-    box, (head, detail, foot) = texts(m)
-    assert box["accent_color"] == messages.RED
-    assert head == ("### ❌ [#128 · Adicionar coluna status em pedidos](https://hub.exemplo/requests/128)\n"
-                    "<@9> reprovou sua requisição.")
-    assert detail == "**Motivo**\n> Use NOT VALID"
-    stamp = int(NOW.timestamp())  # data e hora reais do alerta, no fuso de quem lê
-    assert foot == f"-# Hub de Migrations · <t:{stamp}:d> às <t:{stamp}:t>"
-    [button] = m["components"][1]["components"]
-    assert (button["label"], button["url"]) == ("Corrigir requisição", "https://hub.exemplo/requests/128/edit")
-    assert m["allowed_mentions"] == {"parse": []}  # a DM não notifica ninguém além de quem recebe
-
-
-def test_mensagens_de_cada_evento():
-    colors = {"awaiting_dba": messages.BLUE, "merged": messages.BLUE, "approved": messages.GREEN,
-              "rejected_auto": messages.RED, "rejected_dba": messages.RED, "generation_failed": messages.RED}
-    for event in notify.EVENTS:
-        m = messages.dm(event, REQ, {"reason": "x", "error": "y", "version": 3}, None, "https://hub.exemplo", NOW)
-        box, found = texts(m)
-        assert box["accent_color"] == colors[event]
-        assert found[0].startswith(f"### {messages.EMOJI[colors[event]]} [#128 · ")
-    approved = messages.dm("approved", REQ, {}, {"github_login": "dba-bia", "discord_user_id": None}, "", NOW)
-    _, (head, detail, _) = texts(approved)
-    assert detail == "**Aprovada por** **dba-bia** · **Escopo** `whitelabel`"
-    assert len(approved["components"]) == 1 and "](" not in head  # sem HUB_PUBLIC_URL, sem link nem botão
-    failed = messages.dm("generation_failed", REQ, {"error": "a coluna ```x``` já existe"}, None, "", NOW)
-    assert texts(failed)[1][1].count("```") == 2
-    # Colchete no título não quebra o link do markdown.
-    bracket = messages.dm("awaiting_dba", {**REQ, "title": "[TESTE] índice"}, {}, None, "https://h", NOW)
-    assert texts(bracket)[1][0].startswith("### ℹ️ [#128 · \\[TESTE\\] índice](https://h/requests/128)")
-
-
-def test_lembrete_e_aviso_de_dm_fechada():
-    items = [{"id": 121, "title": "Criar tabela faturas", "hours": 14.2}]
-    m = messages.reminder(items, "777", 6, "https://hub.exemplo", NOW)
-    assert m["flags"] == messages.COMPONENTS_V2 and "content" not in m and "embeds" not in m
-    box, row = m["components"]
-    head, _, item, _, foot = box["components"]
-    assert box["accent_color"] == messages.BLUE
-    assert head["content"] == "### ℹ️ Fila do DBA\n<@&777> 1 requisição na Fila do DBA há mais de 6 h úteis"
-    assert item["components"][0]["content"] == "`#121` Criar tabela faturas\n-# parada há 14 h úteis"
-    assert item["accessory"]["url"] == "https://hub.exemplo/requests/121"
-    stamp = int(NOW.timestamp())  # data e hora reais do alerta, no fuso de quem lê
-    assert foot["content"] == f"-# Hub de Migrations · <t:{stamp}:d> às <t:{stamp}:t>"
-    assert row["components"][0]["url"] == "https://hub.exemplo/review"
-    assert m["allowed_mentions"] == {"parse": [], "roles": ["777"]}
-    # Muitas paradas: lista 10 e resume o resto, dentro do limite de 40 componentes do Discord.
-    many = messages.reminder([{"id": i, "title": "t" * 200, "hours": 7} for i in range(14)], "777", 6, "https://h", NOW)
-    count = lambda cs: sum(1 + count(c.get("components", [])) + ("accessory" in c) for c in cs)
-    assert count(many["components"]) <= 40 and many["components"][0]["components"][-3]["content"] == "-# e mais 4 na fila"
-    # Sem HUB_PUBLIC_URL não há botão: a requisição vira só texto.
-    bare = messages.reminder(items, "", 6, "", NOW)
-    assert bare["components"][0]["components"][2]["type"] == messages.TEXT and len(bare["components"]) == 1
-    blocked = messages.dm_blocked("111", "https://hub.exemplo")
-    assert blocked["content"].startswith("<@111> tentei te mandar uma mensagem") and "embeds" not in blocked
-    assert blocked["allowed_mentions"] == {"parse": [], "users": ["111"]}
-
-
-# --- Discord simulado ------------------------------------------------------
+# --- Discord simulado e fixtures -------------------------------------------
 
 class FakeDiscord:
-    """A API do Discord simulada: DM aberta no canal `dm-<id>`; `dm_reply` decide a resposta da DM."""
+    """A API do Discord simulada: DM aberta no canal `dm-<id>`; `dm_reply` e `channel_reply` decidem a resposta do
+    envio; `error` simula a rede caindo."""
 
-    def __init__(self, dm_reply=(200, {"id": "m1"})):
-        self.dm_reply, self.sent = dm_reply, []
+    def __init__(self, dm_reply=(200, {"id": "m1"}), channel_reply=(200, {"id": "m2"}), error=None):
+        self.dm_reply, self.channel_reply, self.error, self.sent = dm_reply, channel_reply, error, []
         self.client = Discord("token-de-teste", httpx.Client(transport=httpx.MockTransport(self.handle)))
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        if self.error:
+            raise self.error
         body = json.loads(request.content)
         if request.url.path.endswith("/users/@me/channels"):
             return httpx.Response(200, json={"id": f"dm-{body['recipient_id']}"})
         channel = request.url.path.split("/")[-2]
         self.sent.append((channel, body))
-        if channel.startswith("dm-"):
-            status, data = self.dm_reply
-            return httpx.Response(status, json=data)
-        return httpx.Response(200, json={"id": "m2"})
+        status, data = self.dm_reply if channel.startswith("dm-") else self.channel_reply
+        return httpx.Response(status, json=data)
 
 
 def cfg(**over):
@@ -166,20 +100,63 @@ def cfg(**over):
     return dataclasses.replace(base, **over)
 
 
+CANAL, CARGO = "900000000000000001", "800000000000000001"
+
+BASE_TEMPLATE = {"layout": "v2", "color": 5793266, "emoji": {"unicode": "ℹ️"}, "content": "",
+                 "title": "#{{requisicao.id}} · {{requisicao.titulo}}", "title_link": "requisicao", "author": "",
+                 "description": "{{quem_pediu}} pediu e {{quem_fez}} fez.", "details": [], "thumbnail": "", "image": "",
+                 "footer": {"text": "Hub de Migrations", "timestamp": True}, "item": "", "buttons": []}
+
+
 @pytest.fixture()
 def linked(client):
-    """Ana (dev, sem can_merge) e Bia (dba, com can_merge) com o Discord vinculado; nada pendente de outros testes."""
+    """Ana (dev, sem can_merge) e Bia (dba, com can_merge) com o Discord vinculado, sem nenhuma regra ativa e nada
+    pendente de outros testes. No fim, devolve as regras (e as semeadas) como estavam."""
     sql(client, "UPDATE notifications SET status = 'skipped' WHERE status = 'pending'")
+    sql(client, "UPDATE alert_events SET processed_at = now() WHERE processed_at IS NULL")
+    enabled = [r["id"] for r in sql(client, "SELECT id FROM alert_rules WHERE enabled")]
+    seeds = sql(client, "SELECT * FROM alert_rules WHERE seed_key IS NOT NULL")
+    last = sql(client, "SELECT coalesce(max(id), 0) AS n FROM alert_rules")[0]["n"]
+    sql(client, "UPDATE alert_rules SET enabled = false")
     sql(client, "UPDATE users SET discord_user_id = '111', discord_username = 'ana' WHERE github_id = 1001")
     sql(client, "UPDATE users SET discord_user_id = '222', discord_username = 'bia' WHERE github_id = 1002")
     yield client
+    sql(client, "DELETE FROM alert_rules WHERE seed_key IS NULL AND id > %s", (last,))
+    for s in seeds:
+        sql(client, """UPDATE alert_rules SET channel_id = %s, role_ids = %s, dm_requester = %s, conditions = %s,
+                              params = %s, template = %s WHERE id = %s""",
+            (s["channel_id"], s["role_ids"], s["dm_requester"], Jsonb(s["conditions"]), Jsonb(s["params"]),
+             Jsonb(s["template"]), s["id"]))
+    sql(client, "UPDATE alert_rules SET enabled = true WHERE id = ANY(%s)", (enabled,))
     sql(client, """UPDATE users SET discord_user_id = NULL, discord_username = NULL, discord_dm_blocked_warned_at = NULL
                    WHERE github_id IN (1001, 1002)""")
     sql(client, "UPDATE notifications SET status = 'skipped' WHERE status = 'pending'")
+    sql(client, "UPDATE alert_events SET processed_at = now() WHERE processed_at IS NULL")
+    sql(client, "UPDATE requests SET status = 'rejected', awaiting_dba_since = NULL WHERE id = ANY(%s)", (STALE,))
+    STALE.clear()
 
 
-def pending(c, request_id):
-    return sql(c, "SELECT * FROM notifications WHERE request_id = %s ORDER BY id", (request_id,))
+def mk_rule(c, event, *, name="Regra de teste", enabled=True, conditions=None, channel_id=None, role_ids=(),
+            user_ids=(), mention_user_ids=(), dm_requester=False, dm_actor=False, template=None, params=None):
+    [r] = sql(c, """INSERT INTO alert_rules (name, event, enabled, conditions, channel_id, role_ids, user_ids,
+                                             mention_user_ids, dm_requester, dm_actor, template, params)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+              (name, event, enabled, Jsonb(conditions or {}), channel_id, list(role_ids), list(user_ids),
+               list(mention_user_ids), dm_requester, dm_actor, Jsonb(template or BASE_TEMPLATE), Jsonb(params or {})))
+    return r["id"]
+
+
+def seed_on(c, *keys):
+    sql(c, "UPDATE alert_rules SET enabled = true WHERE seed_key = ANY(%s)", (list(keys),))
+
+
+def seed_id(c, key):
+    return sql(c, "SELECT id FROM alert_rules WHERE seed_key = %s", (key,))[0]["id"]
+
+
+def do_emit(c, event, **kw):
+    with c.app.state.pool.connection() as conn:
+        emit(conn, event, **kw)
 
 
 def own_conn():
@@ -188,92 +165,481 @@ def own_conn():
                            options="-c search_path=hub")
 
 
-def run_one(c, fake, **over):
+def fan(**over):
+    with own_conn() as conn:
+        while fan_out(conn, cfg(**over)):
+            pass
+
+
+def run_one(fake, **over):
     with own_conn() as conn:
         return send_one(conn, fake.client, cfg(**over))
 
 
-def test_decisao_do_dba_grava_a_dm_de_quem_pediu(linked):
-    req, mig = ready(linked)
-    assert decide(client_as(linked, 1002), mig, "rejected", "Falta índice").status_code == 201
-    [n] = pending(linked, req)
-    assert (n["event"], n["status"], n["payload"]["reason"]) == ("rejected_dba", "pending", "Falta índice")
-    assert n["payload"]["by_user_id"] == user_id(linked, 1002)
+def delivered(c, rule_id, request_id=None):
+    """As entregas da regra (as das regras semeadas ficam entre os testes: filtre pela requisição)."""
+    return sql(c, "SELECT * FROM notifications WHERE rule_id = %s AND (%s::bigint IS NULL OR request_id = %s) ORDER BY id",
+               (rule_id, request_id, request_id))
 
 
-def test_merge_so_avisa_quem_nao_pode_fazer_merge(linked):
+def container(m: dict) -> dict:
+    assert m["flags"] == COMPONENTS_V2
+    return next(c for c in m["components"] if c["type"] == CONTAINER)
+
+
+def texts(m: dict) -> list[str]:
+    """Os textos do bloco (container) do layout novo, na ordem."""
+    return [c["content"] for c in container(m)["components"] if c["type"] == TEXT]
+
+
+def top(m: dict) -> list[str]:
+    """Os textos soltos acima do bloco (o `content` do template: é onde as menções notificam)."""
+    return [c["content"] for c in m["components"] if c["type"] == TEXT]
+
+
+def row_buttons(m: dict) -> list[dict]:
+    return next(c for c in m["components"] if c["type"] == ROW)["components"]
+
+
+SEM_MENSAGEM = object()
+
+
+def notif(c, *, kind="channel", recipient=None, channel=CANAL, message=None):
+    """Uma entrega pendente, direto na fila (sem passar pelas regras). `message=SEM_MENSAGEM`: sem mensagem montada."""
+    if message is None:
+        message = {"content": "oi", "allowed_mentions": {"parse": []}}
+    [r] = sql(c, """INSERT INTO notifications (event, kind, recipient_user_id, channel_id, message)
+                    VALUES ('request.approved', %s, %s, %s, %s) RETURNING id""",
+              (kind, recipient, channel if kind == "channel" else None,
+               None if message is SEM_MENSAGEM else Jsonb(message)))
+    return r["id"]
+
+
+def one(c, nid):
+    return sql(c, "SELECT * FROM notifications WHERE id = %s", (nid,))[0]
+
+
+# --- as 6 regras semeadas: a mesma DM de antes -------------------------------
+
+SEEDED = [
+    ("request.awaiting_dba", {}, 5793266, "ℹ️",
+     "Os testes passaram e sua requisição entrou na **Fila do DBA**. Agora é aguardar a aprovação.",
+     "**Escopo** `whitelabel` · **Testes** passaram", "Abrir requisição", "/requests/{id}"),
+    ("request.rejected_auto", {"reason": "vendas/dev: ERROR x"}, 15548997, "❌",
+     "O teste automático reprovou sua requisição antes de ela chegar ao DBA.",
+     "**Motivo**\n```\nvendas/dev: ERROR x\n```", "Corrigir requisição", "/requests/{id}/edit"),
+    ("request.approved", {"reason": "ok"}, 2336090, "✅", "Sua requisição foi **aprovada**. O próximo passo é o merge.",
+     "**Aprovada por** <@222> · **Escopo** `whitelabel`", "Abrir requisição", "/requests/{id}"),
+    ("request.rejected_dba", {"reason": "Use NOT VALID"}, 15548997, "❌", "<@222> reprovou sua requisição.",
+     "**Motivo**\n> Use NOT VALID", "Corrigir requisição", "/requests/{id}/edit"),
+    ("request.generation_failed", {"error": "a coluna ```x``` já existe"}, 15548997, "❌",
+     "Não deu pra gerar a migration a partir do seu pedido.",
+     "**Erro**\n```\na coluna '''x''' já existe\n```", "Corrigir requisição", "/requests/{id}/edit"),
+    ("request.merged", {"version": 3}, 5793266, "ℹ️",
+     "<@222> fez o merge da sua requisição. Ela já pode ir para o deploy.", "**Versão** 3", "Abrir requisição",
+     "/requests/{id}"),
+]
+
+
+@pytest.mark.parametrize("event, payload, color, emoji, description, detail, button, path", SEEDED,
+                         ids=[s[0] for s in SEEDED])
+def test_regra_semeada_gera_a_mesma_dm_de_antes(linked, event, payload, color, emoji, description, detail, button, path):
+    seed_on(linked, event)
+    req, _ = ready(linked)
+    do_emit(linked, event, request_id=req, actor_id=user_id(linked, 1002), **payload)
+    fan()
+    [n] = delivered(linked, seed_id(linked, event), req)
+    assert (n["kind"], n["status"], n["recipient_user_id"], n["request_id"]) == ("dm", "pending", user_id(linked, 1001), req)
+    m = n["message"]
+    assert container(m)["accent_color"] == color
+    head, body, foot = texts(m)
+    assert head == f"### {emoji} [#{req} · Adicionar email](https://hub.exemplo/requests/{req})\n{description}"
+    assert body == detail
+    assert foot.startswith("-# Hub de Migrations · <t:") and ":d> às <t:" in foot
+    [b] = row_buttons(m)
+    assert (b["label"], b["url"], b["style"]) == (button, f"https://hub.exemplo{path.format(id=req)}", 5)
+    assert m["allowed_mentions"] == {"parse": []}  # a DM não notifica ninguém além de quem recebe
+
+
+def test_merge_so_avisa_quem_pediu_sem_can_merge(linked):
+    seed_on(linked, "request.merged")
     ana, _ = ready(linked)
     bia, _ = ready(linked, requester=1002)
-    with linked.app.state.pool.connection() as conn:
-        notify.enqueue(conn, "merged", ana, {"by_user_id": user_id(linked, 1002)})
-        notify.enqueue(conn, "merged", bia, {"by_user_id": user_id(linked, 1002)})
-    assert [n["event"] for n in pending(linked, ana)] == ["merged"]
-    assert pending(linked, bia) == []
+    for req in (ana, bia):
+        do_emit(linked, "request.merged", request_id=req, actor_id=user_id(linked, 1002), version=3)
+    fan()
+    assert delivered(linked, seed_id(linked, "request.merged"), bia) == []
+    [n] = delivered(linked, seed_id(linked, "request.merged"), ana)
+    assert n["recipient_user_id"] == user_id(linked, 1001)
 
 
-def test_sem_discord_vinculado_nao_grava(client):
-    sql(client, "UPDATE users SET discord_user_id = NULL WHERE github_id = 1001")
-    req, _ = ready(client)
-    with client.app.state.pool.connection() as conn:
-        notify.enqueue(conn, "approved", req)
-    assert pending(client, req) == []
-
-
-def test_dm_enviada(linked):
+def test_sem_url_publica_nao_ha_link_nem_botao(linked):
+    seed_on(linked, "request.approved")
     req, _ = ready(linked)
-    with linked.app.state.pool.connection() as conn:
-        notify.enqueue(conn, "approved", req, {"by_user_id": user_id(linked, 1002)})
+    do_emit(linked, "request.approved", request_id=req, actor_id=user_id(linked, 1002))
+    fan(public_url="")
+    [n] = delivered(linked, seed_id(linked, "request.approved"), req)
+    assert "](" not in texts(n["message"])[0] and len(n["message"]["components"]) == 1
+
+
+# --- emit ------------------------------------------------------------------
+
+def events(c, req):
+    return sql(c, "SELECT * FROM alert_events WHERE request_id = %s ORDER BY id", (req,))
+
+
+def test_emit_so_grava_com_regra_ativa(linked):
+    req, _ = ready(linked)
+    do_emit(linked, "request.approved", request_id=req)
+    assert events(linked, req) == []                              # sem regra ativa, ninguém lê o evento
+    rule = mk_rule(linked, "request.approved", enabled=False, dm_requester=True)
+    do_emit(linked, "request.approved", request_id=req)
+    assert events(linked, req) == []                              # regra desligada não conta
+    sql(linked, "UPDATE alert_rules SET enabled = true WHERE id = %s", (rule,))
+    do_emit(linked, "request.rejected_dba", request_id=req)
+    assert events(linked, req) == []                              # regra de outro evento não conta
+    do_emit(linked, "request.approved", request_id=req, actor_id=user_id(linked, 1002), reason="ok")
+    [ev] = events(linked, req)
+    assert (ev["event"], ev["actor_user_id"], ev["payload"], ev["processed_at"]) == (
+        "request.approved", user_id(linked, 1002), {"reason": "ok"}, None)
+
+
+def test_emit_recusa_evento_fora_do_catalogo(linked):
+    with pytest.raises(ValueError, match="evento desconhecido"):
+        do_emit(linked, "request.inventado")
+
+
+def test_evento_sem_regra_que_combine_vira_processado_sem_entrega(linked):
+    req, _ = ready(linked)
+    rule = mk_rule(linked, "request.approved", dm_requester=True, conditions={"scopes": ["clientea"]})
+    do_emit(linked, "request.approved", request_id=req)
+    fan()
+    assert delivered(linked, rule) == []
+    assert events(linked, req)[0]["processed_at"] is not None
+
+
+# --- fan_out: canal, DMs, menções ------------------------------------------
+
+def test_regra_de_canal_marca_cargos_e_pessoas_e_a_dm_nao_marca_ninguem(linked):
+    ana, bia = user_id(linked, 1001), user_id(linked, 1002)
+    template = {**BASE_TEMPLATE, "content": "{{cargos}} {{pessoas}}"}
+    rule = mk_rule(linked, "request.approved", channel_id=CANAL, role_ids=[CARGO], mention_user_ids=[bia],
+                   dm_requester=True, dm_actor=True, template=template)
+    req, _ = ready(linked)
+    do_emit(linked, "request.approved", request_id=req, actor_id=bia)
+    fan()
+    channel, *dms = delivered(linked, rule)
+    assert (channel["kind"], channel["channel_id"], channel["recipient_user_id"]) == ("channel", CANAL, None)
+    assert top(channel["message"]) == [f"<@&{CARGO}> <@222>"]
+    assert channel["message"]["allowed_mentions"] == {"parse": [], "roles": [CARGO], "users": ["111", "222"]}
+    assert sorted((d["kind"], d["recipient_user_id"]) for d in dms) == sorted([("dm", ana), ("dm", bia)])
+    assert all(d["message"]["allowed_mentions"] == {"parse": []} for d in dms)
+    assert {d["request_id"] for d in [channel, *dms]} == {req}
+
+
+def test_mencao_escrita_no_titulo_nao_notifica_ninguem(linked):
+    rule = mk_rule(linked, "request.approved", channel_id=CANAL, role_ids=[CARGO])
+    req, _ = ready(linked)
+    sql(linked, "UPDATE requests SET title = '@everyone <@999> <@&555>' WHERE id = %s", (req,))
+    do_emit(linked, "request.approved", request_id=req, actor_id=user_id(linked, 1002))
+    fan()
+    [n] = delivered(linked, rule)
+    assert n["message"]["allowed_mentions"] == {"parse": [], "roles": [CARGO], "users": ["111", "222"]}
+    assert "@everyone <@999> <@&555>" in texts(n["message"])[0]   # aparece como texto, mas não notifica ninguém
+
+
+def test_pessoas_da_regra_recebem_dm_e_so_as_ativas_sao_marcadas(linked):
+    bia = user_id(linked, 1002)
+    sql(linked, """INSERT INTO users (github_id, github_login, name, role, is_active)
+                   VALUES (9101, 'dev-sem-discord', 'Sem Discord', 'dev', true),
+                          (9102, 'dev-inativo', 'Inativo', 'dev', false) ON CONFLICT (github_id) DO NOTHING""")
+    sem, inativo = user_id(linked, 9101), user_id(linked, 9102)
+    sql(linked, "UPDATE users SET discord_user_id = '333' WHERE id = %s", (inativo,))
+    try:
+        rule = mk_rule(linked, "request.approved", channel_id=CANAL, user_ids=[bia, bia],
+                       mention_user_ids=[bia, sem, inativo], template={**BASE_TEMPLATE, "content": "{{pessoas}}"})
+        req, _ = ready(linked)
+        do_emit(linked, "request.approved", request_id=req)
+        fan()
+        channel, dm = delivered(linked, rule)
+        assert top(channel["message"]) == ["<@222> **dev-sem-discord**"]   # sem vínculo: o login; inativo: fora
+        assert (dm["kind"], dm["recipient_user_id"]) == ("dm", bia)        # repetido na regra, uma DM só
+    finally:
+        sql(linked, "DELETE FROM users WHERE github_id IN (9101, 9102)")
+
+
+# --- condições (filtros) ---------------------------------------------------
+
+ANA = {"id": 1, "can_merge": False}
+BIA = {"id": 2, "can_merge": True}
+
+
+@pytest.mark.parametrize("conditions, ctx, expected", [
+    ({}, Context({}, {}), True),
+    ({"scopes": ["vendas"]}, Context({}, {}, facts={"scope": "vendas"}), True),
+    ({"scopes": ["vendas"]}, Context({}, {}, facts={"scope": "rh"}), False),
+    ({"environments": ["prod"]}, Context({}, {}, facts={"environment": "prod"}), True),
+    ({"environments": ["prod", "stg"]}, Context({}, {}, facts={"environment": "dev"}), False),
+    ({"kinds": ["rollback"]}, Context({}, {}, facts={"kind": "apply"}), False),
+    ({"kinds": ["rollback"]}, Context({}, {}, facts={"kind": "rollback"}), True),
+    ({"colors": ["red"]}, Context({}, {}, facts={"color": "yellow"}), False),
+    ({"colors": ["red", "yellow"]}, Context({}, {}, facts={"color": "yellow"}), True),
+    ({"skip_self": True}, Context({}, {}, requester=ANA, actor=ANA), False),
+    ({"skip_self": True}, Context({}, {}, requester=ANA, actor=BIA), True),
+    ({"skip_self": True}, Context({}, {}, requester=ANA, actor=None), True),
+    ({"requester_without_merge": True}, Context({}, {}, requester=ANA), True),
+    ({"requester_without_merge": True}, Context({}, {}, requester=BIA), False),
+    ({"scopes": ["vendas"], "skip_self": True}, Context({}, {}, requester=ANA, actor=BIA, facts={"scope": "rh"}), False),
+])
+def test_condicoes_da_regra(conditions, ctx, expected):
+    assert engine.matches({"conditions": conditions}, ctx) is expected
+
+
+def test_filtro_de_escopo_e_skip_self_no_fan_out(linked):
+    ana, bia = user_id(linked, 1001), user_id(linked, 1002)
+    scoped = mk_rule(linked, "request.approved", dm_requester=True, conditions={"scopes": ["whitelabel"]})
+    other = mk_rule(linked, "request.approved", dm_requester=True, conditions={"scopes": ["clientea"]})
+    self_ = mk_rule(linked, "request.approved", user_ids=[bia], conditions={"skip_self": True})
+    req, _ = ready(linked)
+    do_emit(linked, "request.approved", request_id=req, actor_id=bia)
+    do_emit(linked, "request.approved", request_id=req, actor_id=ana)   # Ana aprovando o próprio pedido
+    fan()
+    assert len(delivered(linked, scoped)) == 2 and delivered(linked, other) == []
+    assert len(delivered(linked, self_)) == 1                           # quem fez = quem pediu fica de fora
+
+
+def test_regra_com_template_quebrado_nao_trava_as_outras_nem_o_evento(linked):
+    quebrada = mk_rule(linked, "request.approved", dm_requester=True,
+                       template={**BASE_TEMPLATE, "buttons": [{"link": "requisicao"}]})   # botão sem rótulo
+    boa = mk_rule(linked, "request.approved", dm_requester=True)
+    req, _ = ready(linked)
+    do_emit(linked, "request.approved", request_id=req)
+    fan()
+    assert delivered(linked, quebrada) == [] and len(delivered(linked, boa)) == 1
+    assert events(linked, req)[0]["processed_at"] is not None
+
+
+# --- envio -----------------------------------------------------------------
+
+def test_envio_no_canal_e_na_dm(linked):
+    c1 = notif(linked)
+    d1 = notif(linked, kind="dm", recipient=user_id(linked, 1001), message={"content": "dm"})
     fake = FakeDiscord()
-    assert run_one(linked, fake) is True
-    [(channel, body)] = fake.sent
-    assert channel == "dm-111" and texts(body)[1][1].startswith("**Aprovada por** <@222> · ")
-    assert pending(linked, req)[0]["status"] == "sent"
-    assert run_one(linked, fake) is False  # nada mais pendente
+    assert run_one(fake) and run_one(fake)
+    assert run_one(fake) is False                                  # nada mais pendente
+    assert fake.sent == [(CANAL, {"content": "oi", "allowed_mentions": {"parse": []}}),
+                         ("dm-111", {"content": "dm"})]
+    assert one(linked, c1)["status"] == one(linked, d1)["status"] == "sent"
+    assert one(linked, c1)["sent_at"] is not None
+
+
+def test_dm_sem_discord_vinculado_e_entrega_sem_mensagem_sao_puladas(linked):
+    sql(linked, "UPDATE users SET discord_user_id = NULL WHERE github_id = 1001")
+    sem_vinculo = notif(linked, kind="dm", recipient=user_id(linked, 1001))
+    sem_mensagem = notif(linked, kind="dm", recipient=user_id(linked, 1002), message=SEM_MENSAGEM)
+    fake = FakeDiscord()
+    run_one(fake)
+    run_one(fake)
+    assert fake.sent == []
+    assert [one(linked, n)["status"] for n in (sem_vinculo, sem_mensagem)] == ["skipped", "skipped"]
 
 
 def test_dm_fechada_avisa_no_canal_sem_o_conteudo_uma_vez_por_dia(linked):
-    a, _ = ready(linked)
-    b, _ = ready(linked)
-    with linked.app.state.pool.connection() as conn:
-        notify.enqueue(conn, "approved", a)
-        notify.enqueue(conn, "rejected_dba", b, {"reason": "segredo"})
+    a = notif(linked, kind="dm", recipient=user_id(linked, 1001), message={"content": "segredo do titulo"})
+    b = notif(linked, kind="dm", recipient=user_id(linked, 1001), message={"content": "segredo do motivo"})
     fake = FakeDiscord(dm_reply=(403, {"code": 50007, "message": "Cannot send messages to this user"}))
-    run_one(linked, fake)
-    run_one(linked, fake)
+    run_one(fake)
+    run_one(fake)
     in_channel = [body for channel, body in fake.sent if channel == "canal"]
     assert len(in_channel) == 1                                     # o segundo bloqueio no mesmo dia não avisa de novo
     assert in_channel[0]["content"].startswith("<@111> tentei te mandar uma mensagem")
-    assert "Adicionar email" not in json.dumps(in_channel[0]) and "segredo" not in json.dumps(in_channel[0])
-    assert {n["status"] for n in pending(linked, a) + pending(linked, b)} == {"skipped"}
+    assert "segredo" not in json.dumps(in_channel[0])
+    assert in_channel[0]["allowed_mentions"] == {"parse": [], "users": ["111"]}
+    assert [one(linked, n)["status"] for n in (a, b)] == ["skipped", "skipped"]
+    # No dia seguinte, avisa de novo.
+    sql(linked, "UPDATE users SET discord_dm_blocked_warned_at = now() - interval '25 hours' WHERE github_id = 1001")
+    notif(linked, kind="dm", recipient=user_id(linked, 1001))
+    run_one(fake)
+    assert len([1 for channel, _ in fake.sent if channel == "canal"]) == 2
+
+
+def test_dm_fechada_sem_canal_do_sistema_nao_avisa(linked):
+    nid = notif(linked, kind="dm", recipient=user_id(linked, 1001))
+    fake = FakeDiscord(dm_reply=(403, {"code": 50007, "message": "x"}))
+    run_one(fake, channel_id="")
+    assert [c for c, _ in fake.sent if c == "canal"] == [] and one(linked, nid)["status"] == "skipped"
+
+
+def test_erro_4xx_do_discord_e_falha_sem_tentar_de_novo(linked):
+    nid = notif(linked)
+    fake = FakeDiscord(channel_reply=(404, {"code": 10003, "message": "Unknown Channel"}))
+    assert run_one(fake) is True
+    n = one(linked, nid)
+    assert (n["status"], n["attempts"]) == ("failed", 0) and "404" in n["last_error"] and "Unknown Channel" in n["last_error"]
+    assert run_one(fake) is False and len(fake.sent) == 1
 
 
 def test_limite_do_discord_e_erro_tentam_de_novo(linked):
-    req, _ = ready(linked)
-    with linked.app.state.pool.connection() as conn:
-        notify.enqueue(conn, "approved", req)
-    run_one(linked, FakeDiscord(dm_reply=(429, {"retry_after": 120})))
-    [n] = pending(linked, req)
+    nid = notif(linked, kind="dm", recipient=user_id(linked, 1001))
+    run_one(FakeDiscord(dm_reply=(429, {"retry_after": 120})))
+    n = one(linked, nid)
     assert n["status"] == "pending" and n["attempts"] == 0 and n["next_attempt_at"] > n["created_at"] + timedelta(seconds=100)
-    sql(linked, "UPDATE notifications SET next_attempt_at = now() WHERE id = %s", (n["id"],))
-    run_one(linked, FakeDiscord(dm_reply=(500, {"message": "fora do ar"})))
-    [n] = pending(linked, req)
+    sql(linked, "UPDATE notifications SET next_attempt_at = now() WHERE id = %s", (nid,))
+    run_one(FakeDiscord(dm_reply=(500, {"message": "fora do ar"})))
+    n = one(linked, nid)
     assert n["status"] == "pending" and n["attempts"] == 1 and "500" in n["last_error"]
+    assert n["next_attempt_at"] > n["created_at"] + timedelta(seconds=30)
+
+
+def test_rede_fora_do_ar_tenta_de_novo_e_depois_desiste(linked):
+    nid = notif(linked)
+    run_one(FakeDiscord(error=httpx.ConnectError("sem rede")))
+    n = one(linked, nid)
+    assert (n["status"], n["attempts"]) == ("pending", 1) and "ConnectError" in n["last_error"]
+    sql(linked, "UPDATE notifications SET attempts = 7, next_attempt_at = now() WHERE id = %s", (nid,))
+    run_one(FakeDiscord(error=httpx.ConnectError("sem rede")))
+    n = one(linked, nid)
+    assert (n["status"], n["attempts"]) == ("failed", 8)
+
+
+# --- lembrete da Fila do DBA -----------------------------------------------
+
+def tuesday():
+    """A próxima terça, 15h em São Paulo: dentro do expediente."""
+    t = datetime.now(SP).replace(hour=15)
+    return t + timedelta(days=(1 - t.weekday()) % 7 or 7)
+
+
+STALE: list[int] = []   # as requisições paradas dos testes saem da Fila do DBA no fim (a fixture `linked` limpa)
+
+
+def stale_request(c, scope="whitelabel", days=60):
+    req, _ = ready(c)
+    STALE.append(req)
+    sql(c, "UPDATE requests SET awaiting_dba_since = now() - make_interval(days => %s), scope = %s WHERE id = %s",
+        (days, scope, req))
+    return req
 
 
 def test_lembrete_da_fila_parada(linked):
-    old, _ = ready(linked)
-    sql(linked, "UPDATE requests SET awaiting_dba_since = now() - interval '10 days' WHERE id = %s", (old,))
-    fake = FakeDiscord()
-    tuesday = datetime.now(SP).replace(hour=15)
-    tuesday += timedelta(days=(1 - tuesday.weekday()) % 7 or 7)  # a próxima terça, 15h: dentro do expediente
+    old = stale_request(linked, days=20000)    # a mais antiga da fila: entra entre os 10 primeiros da lista
+    template = {**BASE_TEMPLATE, "title": "Fila do DBA", "title_link": "",
+                "description": "{{cargos}} {{quantidade_texto}} na Fila do DBA há mais de {{horas}} h úteis",
+                "item": "`#{{requisicao.id}}` {{requisicao.titulo}}\n-# parada há {{horas_parada}} h úteis",
+                "buttons": [{"label": "Abrir Fila do DBA", "link": "fila", "url": "", "emoji": None}]}
+    rule = mk_rule(linked, "queue.dba_stale", channel_id=CANAL, role_ids=["777"], params={"stale_hours": 6},
+                   template=template)
+    day = tuesday()
     with own_conn() as conn:
-        assert remind(conn, fake.client, cfg(), tuesday) is True
-        assert remind(conn, fake.client, cfg(), tuesday + timedelta(hours=1)) is False   # já lembrada
-        assert remind(conn, fake.client, cfg(), tuesday.replace(hour=20)) is False       # fora do expediente
-    [(channel, body)] = fake.sent
-    box = body["components"][0]["components"]
-    assert channel == "canal" and "<@&777> " in box[0]["content"]
-    assert any(f"`#{old}`" in c["components"][0]["content"] for c in box if c["type"] == messages.SECTION)
+        assert remind(conn, cfg(), day) is True
+        assert remind(conn, cfg(), day + timedelta(hours=1)) is False   # já lembrada
+        assert remind(conn, cfg(), day.replace(hour=20)) is False       # fora do expediente
+    [n] = delivered(linked, rule)
+    assert (n["kind"], n["channel_id"], n["event"]) == ("channel", CANAL, "queue.dba_stale")
+    m = n["message"]
+    head = texts(m)[0]
+    assert head.startswith("### ℹ️ Fila do DBA\n<@&777> ") and head.endswith(" na Fila do DBA há mais de 6 h úteis")
+    assert m["allowed_mentions"] == {"parse": [], "roles": ["777"], "users": []}
+    mine = next(s for s in container(m)["components"] if s["type"] == SECTION and f"`#{old}`" in s["components"][0]["content"])
+    assert mine["accessory"]["url"] == f"https://hub.exemplo/requests/{old}"
+    assert "-# parada há " in mine["components"][0]["content"]
+    assert row_buttons(m)[0]["url"] == "https://hub.exemplo/review"
+
+
+def test_lembrete_adia_por_regra(linked):
+    stale_request(linked)
+    curta = mk_rule(linked, "queue.dba_stale", channel_id=CANAL, params={"stale_hours": 6})
+    longa = mk_rule(linked, "queue.dba_stale", channel_id=CANAL, params={"stale_hours": 40})
+    nunca = mk_rule(linked, "queue.dba_stale", channel_id=CANAL, params={"stale_hours": 10_000_000})
+    day = tuesday()
+    with own_conn() as conn:
+        assert remind(conn, cfg(), day) is True
+        assert [len(delivered(linked, r)) for r in (curta, longa, nunca)] == [1, 1, 0]
+        # Terça 15h → quarta 13h: 7 h úteis depois. A de 6 h volta; a de 40 h ainda não.
+        assert remind(conn, cfg(), day + timedelta(hours=22)) is True
+    assert [len(delivered(linked, r)) for r in (curta, longa, nunca)] == [2, 1, 0]
+
+
+def test_lembrete_com_filtro_de_escopo_ignora_as_paradas_de_outros_escopos(linked):
+    stale_request(linked, scope="whitelabel")
+    rule = mk_rule(linked, "queue.dba_stale", channel_id=CANAL, conditions={"scopes": ["whitelabel"]},
+                   params={"stale_hours": 6})
+    sem_escopo = mk_rule(linked, "queue.dba_stale", channel_id=CANAL, conditions={"scopes": ["escopo-inexistente"]})
+    day = tuesday()
+    with own_conn() as conn:
+        assert remind(conn, cfg(), day) is True
+        assert delivered(linked, sem_escopo) == []
+        stale_request(linked, scope="clientea")         # outra requisição parada, de outro escopo
+        assert remind(conn, cfg(), day + timedelta(hours=1)) is False   # nada devido no escopo da regra
+    assert len(delivered(linked, rule)) == 1
+
+
+def test_lembrete_de_regra_desligada_nao_grava(linked):
+    rule = mk_rule(linked, "queue.dba_stale", channel_id=CANAL, enabled=False)
+    stale_request(linked)
+    with own_conn() as conn:
+        assert remind(conn, cfg(), tuesday()) is False
+    assert delivered(linked, rule) == []
+
+
+# --- adoção do .env pelo lembrete semeado ----------------------------------
+
+def seed_rule(c):
+    return sql(c, "SELECT * FROM alert_rules WHERE seed_key = 'queue.dba_stale'")[0]
+
+
+def test_adocao_do_env_copia_canal_cargo_e_horas_uma_vez(linked):
+    with own_conn() as conn:
+        adopt_env(conn, cfg(channel_id=CANAL, role_id=CARGO, stale_hours=12))
+        r = seed_rule(linked)
+        assert (r["channel_id"], r["role_ids"], r["dm_requester"]) == (CANAL, [CARGO], False)
+        assert r["params"] == {"stale_hours": 12, "adopted_env": True}
+        # Depois de adotado, o que o gestor mudar na regra vale: o .env não sobrescreve de novo.
+        sql(linked, "UPDATE alert_rules SET channel_id = NULL, params = params || '{\"stale_hours\": 8}' WHERE id = %s",
+            (r["id"],))
+        adopt_env(conn, cfg(channel_id="900000000000000002", role_id="", stale_hours=3))
+    r = seed_rule(linked)
+    assert r["channel_id"] is None and r["params"]["stale_hours"] == 8
+
+
+def test_adocao_do_env_com_6_horas_nao_mexe_nas_horas_da_regra(linked):
+    sql(linked, "UPDATE alert_rules SET params = '{\"stale_hours\": 9}' WHERE seed_key = 'queue.dba_stale'")
+    with own_conn() as conn:
+        adopt_env(conn, cfg(channel_id=CANAL, role_id="", stale_hours=6))
+    r = seed_rule(linked)
+    assert r["channel_id"] == CANAL and r["role_ids"] == [] and r["params"] == {"stale_hours": 9, "adopted_env": True}
+
+
+def test_adocao_do_env_sem_canal_nao_faz_nada(linked):
+    before = seed_rule(linked)
+    with own_conn() as conn:
+        adopt_env(conn, cfg(channel_id="", role_id=CARGO, stale_hours=12))
+        adopt_env(conn, cfg(channel_id="canal", role_id=CARGO, stale_hours=12))   # canal que não é número
+    assert seed_rule(linked) == before
+
+
+# --- layout antigo (embed) -------------------------------------------------
+
+def test_regra_no_layout_embed(linked):
+    template = {**BASE_TEMPLATE, "layout": "embed", "author": "Hub", "content": "{{cargos}}",
+                "details": [{"kind": "field", "name": "Escopo", "value": "{{escopo}}", "inline": True}],
+                "buttons": [{"label": "Abrir", "link": "requisicao", "url": "", "emoji": None}]}
+    rule = mk_rule(linked, "request.approved", channel_id=CANAL, role_ids=[CARGO], template=template)
+    req, _ = ready(linked)
+    do_emit(linked, "request.approved", request_id=req, actor_id=user_id(linked, 1002))
+    fan()
+    [n] = delivered(linked, rule)
+    m = n["message"]
+    assert "flags" not in m and m["content"] == f"<@&{CARGO}>"
+    [embed] = m["embeds"]
+    assert embed["title"] == f"ℹ️ #{req} · Adicionar email" and embed["url"] == f"https://hub.exemplo/requests/{req}"
+    assert embed["author"] == {"name": "Hub"} and embed["color"] == 5793266
+    assert embed["fields"] == [{"name": "Escopo", "value": "whitelabel", "inline": True}]
+    assert embed["footer"] == {"text": "Hub de Migrations"} and "timestamp" in embed
+    assert m["components"][0]["components"][0]["url"] == f"https://hub.exemplo/requests/{req}"
+    fake = FakeDiscord()
+    run_one(fake)                                                  # o canal recebe o JSON como está
+    assert fake.sent == [(CANAL, m)]
 
 
 # --- vínculo da conta ------------------------------------------------------

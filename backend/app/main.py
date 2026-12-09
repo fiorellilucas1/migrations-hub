@@ -14,7 +14,7 @@ from starlette.routing import Route
 from . import auth, mcp_server, org_check
 from .db import make_pool
 from .git import make_provider
-from .routes import baselines, deployments, discord, drift, me, scope_admin, target_admin, requests, review, scopes, tokens, tree, users, versions
+from .routes import alerts, baselines, deployments, discord, drift, me, scope_admin, target_admin, requests, review, scopes, tokens, tree, users, versions
 from .settings import load_settings
 
 PROBLEM = "application/problem+json"
@@ -33,7 +33,8 @@ def _problem(status: int, title: str, detail: str | None = None, errors: list | 
 
 
 TITLES = {400: "Requisição inválida", 401: "Não autenticado", 403: "Sem permissão", 404: "Não encontrado",
-          409: "Conflito", 500: "Erro interno", 501: "Não implementado", 502: "Falha no Git"}
+          409: "Conflito", 500: "Erro interno", 501: "Não implementado", 502: "Falha num serviço externo",
+          503: "Indisponível"}
 
 
 @asynccontextmanager
@@ -48,6 +49,8 @@ async def lifespan(app: FastAPI):
     async with app.state.mcp.session_manager.run():
         yield
     app.state.pool.close()
+    if getattr(app.state, "discord_http", None) is not None:  # criado na primeira chamada ao Discord (routes/alerts.py)
+        app.state.discord_http.close()
 
 
 def create_app() -> FastAPI:
@@ -68,6 +71,7 @@ def create_app() -> FastAPI:
     api.include_router(me.router)
     api.include_router(discord.router)
     api.include_router(users.router)
+    api.include_router(alerts.router)
     api.include_router(requests.router)
     api.include_router(review.router)
     api.include_router(versions.router)

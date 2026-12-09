@@ -10,7 +10,7 @@ Protótipo do hub de migrations. O hub cuida do processo de uma migration:
 
 O motor que gera, aplica e registra as migrations é o **Liquibase**.
 
-Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino locais e fictícios. Ainda não existem: o provider do GitHub App (PRs de verdade), o cofre de segredos e o deploy em ondas. Os avisos no Discord (DM de quem pediu e lembrete da Fila do DBA) dependem de um bot configurado no `.env`.
+Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino locais e fictícios. Ainda não existem: o provider do GitHub App (PRs de verdade), o cofre de segredos e o deploy em ondas. Os alertas no Discord são regras que o gestor monta em Gestão → Alertas (evento, canal, cargos, pessoas e a mensagem, com prévia) e dependem de um bot configurado no `.env`.
 
 ## Começar
 
@@ -31,6 +31,19 @@ Para rodar todos os testes numa stack descartável:
 ```bash
 scripts/test.sh
 ```
+- jean 
+
+Reconstruir e subir tudo após atualização: 
+
+docker compose up -d --build
+
+conferir: 
+
+docker compose ps -a
+Esperado: hub-migrate e hub-seed em Exited (0) e os outros 8 em Up. Se algo estiver errado,chama o claude
+
+docker compose logs --tail 50 hub-api
+
 
 ## Documentação
 

@@ -29,6 +29,10 @@ class Settings:
     discord_client_id: str = ""
     discord_client_secret: str = ""
     discord_redirect_uri: str = ""
+    # Bot do Discord (o mesmo do hub-notifier) e o servidor onde ele está: a tela Gestão > Alertas lista os canais,
+    # cargos e emojis do servidor e o "Enviar teste" manda direto. Vazio: a tela mostra que não está configurado.
+    discord_bot_token: str = ""
+    discord_guild_id: str = ""
 
 
 GITHUB_VARS = ("HUB_GITHUB_CLIENT_ID", "HUB_GITHUB_CLIENT_SECRET", "HUB_GITHUB_ORG", "HUB_GITHUB_REDIRECT_URI",
@@ -75,4 +79,6 @@ def load_settings() -> Settings:
         discord_client_id=os.environ.get("HUB_DISCORD_CLIENT_ID", ""),
         discord_client_secret=os.environ.get("HUB_DISCORD_CLIENT_SECRET", ""),
         discord_redirect_uri=os.environ.get("HUB_DISCORD_REDIRECT_URI", ""),
+        discord_bot_token=os.environ.get("HUB_DISCORD_BOT_TOKEN", ""),
+        discord_guild_id=os.environ.get("HUB_DISCORD_GUILD_ID", "").strip(),
     )

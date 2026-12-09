@@ -159,7 +159,7 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 ### Gestão de usuários
 
-Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem duas abas: **Usuários** (abaixo) e **Escopos**, o cadastro dos escopos, com a v0 e os bancos de cada um (ver [6](#6-escopos-v0-e-bancos)).
+Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem três abas: **Usuários** (abaixo), **Escopos**, o cadastro dos escopos, com a v0 e os bancos de cada um (ver [6](#6-escopos-v0-e-bancos)), e **Alertas**, as regras dos alertas no Discord (ver [Alertas](#alertas-gestão--alertas)).
 
 A aba Usuários lista todos os usuários, 8 por página, com busca por login ou nome. Cada linha tem:
 
@@ -229,13 +229,14 @@ O Claude pergunta o escopo, confere a tabela, mostra as operações da prévia e
 
 `HUB_PUBLIC_URL` (no `.env`) é o endereço do hub nos links que o MCP devolve (ex.: `https://hub-migrations.ngrok.dev`).
 
-### Avisos no Discord
+### Alertas no Discord
 
-Com o Discord vinculado, a pessoa recebe por DM os avisos das próprias requisições: entrou na Fila do DBA, reprovada
-no teste automático, aprovada ou reprovada pelo DBA, falha na geração e merge (este só para quem não pode fazer
-merge). No canal do time, o bot manda um lembrete das requisições paradas na Fila do DBA há mais de 6 horas úteis,
-marcando o cargo do time de banco. As cores seguem uma regra só: azul (ℹ️) é informativo, vermelho (❌) é erro ou
-reprovação, verde (✅) é deu certo.
+Os alertas são regras que o gestor monta em **Gestão → Alertas** (ver [Alertas](#alertas-gestão--alertas)). O hub já
+vem com as regras dos avisos de sempre, editáveis: a pessoa recebe por DM os avisos das próprias requisições (entrou na
+Fila do DBA, reprovada no teste automático, aprovada ou reprovada pelo DBA, falha na geração e merge, este só para
+quem não pode fazer merge), e o canal do time recebe um lembrete das requisições paradas na Fila do DBA há mais de 6
+horas úteis. As cores de fábrica seguem uma regra só: azul (ℹ️) é informativo, vermelho (❌) é erro ou reprovação,
+verde (✅) é deu certo.
 
 **Vincular (uma vez por pessoa, qualquer papel)**: no menu, **Integrações**, aba **Discord** → **Vincular Discord**.
 O Discord pede a autorização (só o nome de usuário) e volta para a aba com o resultado. **Desvincular** para os
@@ -252,11 +253,37 @@ Discord: criar o app e o bot, convidar o bot para o servidor, cadastrar o Redire
 (sintoma: `/integrar?discord=state` e a tela de login). Depois de mudar o `.env`:
 `docker compose up -d hub-api hub-notifier`.
 
+Para a tela de Alertas listar os canais, os cargos e os emojis do servidor, preencha também `HUB_DISCORD_GUILD_ID`
+(o ID do servidor: no Discord, com o modo de desenvolvedor ligado, botão direito no servidor → Copiar ID). Sem ele dá
+para montar as regras, mas sem a lista.
+
 **Testar**: vincular a conta e criar uma requisição; quando os checks passarem, chega a DM "entrou na Fila do DBA".
+Para ver uma regra sem esperar o evento, use **Enviar teste** no editor dela.
 Para ver o lembrete sem esperar 6 horas úteis, deixe uma requisição na fila e, só no ambiente local, adiante a entrada
 dela: `UPDATE hub.requests SET awaiting_dba_since = now() - interval '3 days' WHERE id = <id>;`. O notifier confere a
 fila a cada `HUB_DBA_REMINDER_CHECK_MINUTES` (30) dentro do horário útil. Os avisos ficam em
-`SELECT id, event, request_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;`.
+`SELECT id, rule_id, kind, channel_id, recipient_user_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;`
+e os eventos em `SELECT id, event, request_id, processed_at FROM hub.alert_events ORDER BY id DESC;`.
+
+#### Alertas (Gestão → Alertas)
+
+Só o gestor vê a aba. A lista mostra as regras (busca pelo nome ou evento, 8 por página) com uma chave para ligar e
+desligar cada uma. **Nova regra** abre o editor em três passos:
+
+1. **Quando:** o evento, escolhido numa lista com busca, agrupada (Requisição, Fila do DBA, Deploy, Drift, Gestão), e
+   os filtros que o evento aceita: escopos, ambientes, tipo de deploy, cor do drift, "não avisar quem fez a ação". No
+   lembrete da Fila do DBA, quantas horas úteis parada.
+2. **Para onde:** um canal do servidor; cargos marcados no canal; pessoas, cada uma marcada no canal e/ou por DM; e,
+   quando o evento tem, DM para quem pediu e para quem fez. Marcar cargo e pessoa juntos no mesmo canal vale. A DM
+   só chega para quem vinculou o Discord.
+3. **Mensagem:** à esquerda, a prévia do card como vai aparecer no Discord, com os valores de exemplo; clique numa
+   parte (título, descrição, campos, botões, rodapé) para editar. À direita, **Aparência** (layout novo ou antigo,
+   cor, emoji, inclusive os do servidor) e o painel da parte escolhida. Os textos aceitam `{{variáveis}}` (a lista mostra
+   as do evento); `{{cargos}}` e `{{pessoas}}` viram as menções dos destinos.
+
+**Enviar teste** manda a mensagem com os valores de exemplo, marcada como teste, para o canal da regra ou para a sua
+DM; o hub pergunta antes. **Salvar** recusa regra sem destino, cargo ou pessoa marcada sem canal e variável que o
+evento não tem.
 
 ### Pelo terminal (`curl`)
 

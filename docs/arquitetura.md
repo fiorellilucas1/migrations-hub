@@ -22,7 +22,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) e termina. | `db/liquibase/Dockerfile` |
 | `hub-seed` | Aplica o seed de desenvolvimento (`db/seed/dev_seed.sql`: usuários) a cada subida, depois do `hub-migrate`, e termina. A `hub-api` só sobe depois dele. | imagem `postgres:16` |
 | `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
-| `hub-notifier` | Avisos no Discord: DM de quem pediu a cada mudança de status (fila em `notifications`) e o lembrete da Fila do DBA no canal. Sem `HUB_DISCORD_BOT_TOKEN`, fica parado. | `backend/Dockerfile` |
+| `hub-notifier` | Alertas no Discord pelas regras da Gestão > Alertas: cruza os eventos (`alert_events`) com as regras (`alert_rules`), grava e manda as entregas (`notifications`, canal e DM) e os lembretes periódicos da Fila do DBA. Sem `HUB_DISCORD_BOT_TOKEN`, fica parado. | `backend/Dockerfile` |
 
 Não há banco de destino no compose: o gestor cadastra os bancos na tela de Gestão (aba Bancos), com a senha cifrada no banco do hub (`HUB_SECRETS_KEY`). Os testes sobem um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) pelo `docker-compose.test.yaml`.
 
@@ -167,16 +167,19 @@ sequenceDiagram
         API->>DB: INSERT target_databases (escopo precisa existir, senha cifrada com HUB_SECRETS_KEY)
     end
     rect rgba(88, 101, 242, 0.12)
-        Note over P,DC: 12. Avisos no Discord (hub-notifier)
+        Note over P,DC: 12. Alertas no Discord (hub-notifier)
         P->>API: Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)
         P->>API: GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)
         API->>DB: UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)
-        API->>DB: a cada mudança de status (checks, decisão, merge, geração): INSERT notifications na mesma transação
-        N->>DB: pega notifications pending (SKIP LOCKED)
-        N->>DC: DM de quem pediu (bloco com a cor e o emoji, botão) | DM fechada: só um aviso no canal, 1x/dia
-        N->>DB: sent | nova tentativa com espera (429, 5xx) | failed depois de 8
-        N->>DB: no horário útil: Fila do DBA parada há mais de 6 h úteis? (lock consultivo)
-        N->>DC: lembrete no canal marcando o cargo do time de banco, UPSERT dba_queue_reminders
+        P->>API: Gestão → Alertas: GET /alerts/catalog, /alerts/discord (canais, cargos, emojis), POST /alerts/rules
+        API->>DB: INSERT alert_rules (evento, filtros, canal, cargos, pessoas, DMs, template da mensagem)
+        API->>DB: em cada etapa do fluxo (requisição, deploy, drift, permissões): INSERT alert_events na mesma transação, só se há regra ativa
+        N->>DB: pega alert_events não processados (SKIP LOCKED), cruza com as regras e os filtros
+        N->>DB: INSERT notifications: uma entrega de canal e uma por DM, com a mensagem pronta
+        N->>DC: manda cada entrega (Components V2 ou embed) | DM fechada: só um aviso no canal do sistema, 1x/dia
+        N->>DB: sent | nova tentativa com espera (429, rede) | failed (4xx ou depois de 8)
+        N->>DB: no horário útil, para cada regra queue.dba_stale: Fila do DBA parada há mais de N h úteis? (lock consultivo)
+        N->>DC: lembrete no canal da regra, UPSERT dba_queue_reminders (por regra)
     end
 ```
 
@@ -270,24 +273,20 @@ O check copia o modelo e roda `update` das versões mesmo assim: se entrou uma v
 ela é aplicada ali, e o modelo novo é montado na próxima vez. Depois aplica só o changeset da requisição. O estado do
 schema (`hub.scope_schema`) é lido do mesmo modelo.
 
-## Avisos no Discord
+## Alertas no Discord
 
-Quem pediu a requisição recebe uma DM a cada mudança de status, e o time de banco recebe no canal um lembrete das requisições paradas na Fila do DBA. Para receber as DMs, a pessoa vincula a conta do Discord em **Integrações → Discord**.
+Os alertas são regras que o gestor monta em **Gestão → Alertas**, sem código: um evento, os destinos e a mensagem. Para receber DMs, a pessoa vincula a conta do Discord em **Integrações → Discord**.
 
 - **Vínculo:** OAuth2 do Discord só com o escopo `identify` (o hub lê o ID e o nome de usuário e descarta o token). O cookie de sessão é `SameSite=Strict` e não volta na navegação que vem do Discord, então quem está vinculando vai no `state`, assinado com o segredo da sessão, num cookie `Lax` próprio. Uma conta do Discord vale para uma pessoa só. Quem está usando "entrar como" não vincula nem desvincula.
-- **Fila de avisos (`hub.notifications`):** o aviso é gravado na mesma transação da mudança de status, então nunca se perde nem sai de uma mudança desfeita. Só grava quando quem pediu está ativo e vinculou o Discord.
-
-| Evento | Quando | Cor |
-| --- | --- | --- |
-| `awaiting_dba` | os checks passaram e a requisição entrou na Fila do DBA (runner) | azul, ℹ️ |
-| `rejected_auto` | os checks reprovaram (runner) | vermelho, ❌ |
-| `approved` / `rejected_dba` | decisão do DBA | verde, ✅ / vermelho, ❌ |
-| `generation_failed` | a geração do arquivo falhou (criar ou corrigir) | vermelho, ❌ |
-| `merged` | merge feito; só para quem pediu e **não** tem `can_merge` (quem pode fazer merge provavelmente fez o próprio) | azul, ℹ️ |
-
-- **Envio (`hub-notifier`):** pega os avisos pendentes com `SKIP LOCKED` e manda pela API REST do Discord (sem gateway). As mensagens usam o layout novo do Discord (Components V2): um bloco com a barra de cor, o emoji no título, o texto, a data e a hora do alerta no rodapé (no fuso de quem lê) e um botão (**Abrir requisição** ou **Corrigir requisição**). Limite de envio (429) e erro do Discord tentam de novo com espera crescente; depois de 8 tentativas o aviso fica `failed`.
-- **DM fechada (erro 50007):** o conteúdo da DM nunca vai para o canal. O bot só avisa no canal, marcando a pessoa, que tentou falar com ela, no máximo uma vez por dia.
-- **Lembrete da Fila do DBA:** a cada `HUB_DBA_REMINDER_CHECK_MINUTES`, dentro do horário útil (`HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS`, `HUB_BUSINESS_TZ`), o notifier procura requisições em `awaiting_dba` há `HUB_DBA_STALE_BUSINESS_HOURS` horas úteis ou mais (contadas desde `requests.awaiting_dba_since`). Se alguma deve lembrete, manda uma mensagem só no canal, marcando o cargo do time de banco, com até 10 requisições (cada uma com o botão **Abrir**) e "e mais N" para o resto; `dba_queue_reminders` guarda quando cada uma foi lembrada. Um lock consultivo evita lembrete duplicado com mais de um notifier.
+- **Catálogo de eventos (`app/alerts/catalog.py`):** 22 eventos cobrindo o fluxo inteiro, em grupos: Requisição (criada, corrigida, falha na geração, falha ao publicar, reprovada nos checks, entrou na Fila do DBA, aprovada, reprovada pelo DBA, merge), Fila do DBA (parada há N horas úteis, periódico), Deploy (pedido, concluído, falhou, cancelado), Drift (detectado, erro na comparação, correção proposta, aprovada, recusada, aplicada, falhou) e Gestão (permissões alteradas). Cada evento diz as variáveis que a mensagem pode usar (com um exemplo para a prévia), os links possíveis dos botões e os filtros que aceita.
+- **Regra (`hub.alert_rules`):** evento; filtros (`conditions`: escopos, ambientes, tipo de deploy, cor do drift, "não avisar quem fez", "merge só para quem pediu sem `can_merge`"); destinos: um canal do servidor, cargos e pessoas marcados no canal, DM para pessoas escolhidas, para quem pediu e para quem fez; o template da mensagem; `params` (as horas úteis do lembrete). A validação (`app/alerts/template.py`) recusa regra sem destino, cargo ou pessoa marcada sem canal, variável que o evento não tem, filtro ou link que o evento não aceita.
+- **Mensagem (`app/alerts/render.py`):** layout novo (Components V2: bloco com barra de cor, título com emoji e link, descrição, campos, imagem, botões e rodapé com a data e a hora no fuso de quem lê) ou antigo (embed). Cor livre, emoji unicode ou do servidor, `{{variáveis}}` em todo texto, `{{cargos}}` e `{{pessoas}}` para as menções. No canal só são marcados os cargos e as pessoas da regra (`allowed_mentions`); a DM não marca ninguém.
+- **Eventos (`hub.alert_events`):** o código chama `alerts.emit` onde a coisa acontece, na mesma transação da mudança, então o alerta nunca se perde nem sai de uma mudança desfeita. Só grava se existe regra ativa para o evento. Para não repetir aviso: drift detectado só quando a cor muda em relação à comparação anterior, erro de drift e falha ao publicar só na primeira vez seguida, deploy pedido e cancelado uma vez por lote.
+- **Entregas (`hub-notifier`):** cruza cada evento com as regras ativas, confere os filtros, monta a mensagem e grava as entregas em `hub.notifications` (uma de canal e uma por DM, com a mensagem pronta e a regra de origem). Depois manda cada uma pela API REST do Discord (sem gateway). Limite de envio (429) e erro de rede tentam de novo com espera crescente; erro 4xx do Discord (canal apagado, sem permissão) fica `failed` na hora, e depois de 8 tentativas também.
+- **DM fechada (erro 50007):** o conteúdo da DM nunca vai para o canal. O bot só avisa no canal do sistema (`HUB_DISCORD_ALERT_CHANNEL_ID`), marcando a pessoa, que tentou falar com ela, no máximo uma vez por dia.
+- **Lembrete da Fila do DBA (`queue.dba_stale`):** a cada `HUB_DBA_REMINDER_CHECK_MINUTES`, dentro do horário útil (`HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS`, `HUB_BUSINESS_TZ`), cada regra desse evento procura requisições em `awaiting_dba` há `params.stale_hours` horas úteis ou mais (contadas desde `requests.awaiting_dba_since`) e manda uma mensagem com até 10 (cada uma com o botão **Abrir**) e "e mais N"; `dba_queue_reminders` guarda, por regra, quando cada uma foi lembrada. Um lock consultivo evita lembrete duplicado com mais de um notifier.
+- **Regras de fábrica:** o changeset 0029 cria, editáveis, as regras com o texto dos avisos que existiam antes: as DMs de quem pediu (entrou na Fila do DBA, reprovada nos checks, aprovada, reprovada pelo DBA, falha na geração, merge feito por outra pessoa) e o lembrete da Fila do DBA (6 h úteis). Na primeira subida, o notifier copia `HUB_DISCORD_ALERT_CHANNEL_ID` e `HUB_DISCORD_DBA_ROLE_ID` para o lembrete, se ele ainda não tem canal.
+- **Teste:** no editor, **Enviar teste** manda a mensagem com os valores de exemplo, marcada como teste, para o canal da regra ou para a DM de quem está editando (sempre com confirmação).
 
 ## Onde está cada parte no código
 
@@ -306,7 +305,7 @@ Quem pediu a requisição recebe uma DM a cada mudança de status, e o time de b
 | Bancos de destino, deploy, rollback de emergência e matriz de versões | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
 | Drift: diferenças, SQL de volta e conferência pelo catálogo | [`backend/app/drift.py`](../backend/app/drift.py), [`backend/app/schema_catalog.py`](../backend/app/schema_catalog.py) |
 | Drift: comparação no deployer (esperado, foto, volta na cópia, cor), correção aprovada pelo DBA, API e aba Drift | [`backend/app/deployer/drift_job.py`](../backend/app/deployer/drift_job.py), [`backend/app/routes/drift.py`](../backend/app/routes/drift.py), [`web/src/components/DriftPanel.tsx`](../web/src/components/DriftPanel.tsx) |
-| Avisos no Discord: vínculo da conta, fila de avisos, envio das DMs e lembrete da Fila do DBA | [`backend/app/routes/discord.py`](../backend/app/routes/discord.py), [`backend/app/discord_oauth.py`](../backend/app/discord_oauth.py), [`backend/app/notify.py`](../backend/app/notify.py), [`backend/app/notifier/`](../backend/app/notifier/), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx) |
+| Alertas no Discord: vínculo da conta, regras (Gestão → Alertas), eventos, montagem da mensagem, envio e lembrete da Fila do DBA | [`backend/app/routes/discord.py`](../backend/app/routes/discord.py), [`backend/app/discord_oauth.py`](../backend/app/discord_oauth.py), [`backend/app/alerts/`](../backend/app/alerts/), [`backend/app/routes/alerts.py`](../backend/app/routes/alerts.py), [`backend/app/notifier/`](../backend/app/notifier/), [`web/src/pages/GestaoAlertas.tsx`](../web/src/pages/GestaoAlertas.tsx), [`web/src/alerts/`](../web/src/alerts/), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx) |
 | Banco do hub | [`db/changelog/changes/`](../db/changelog/changes/) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |
 | Front | [`web/`](../web/); o construtor da requisição em [`web/src/components/guided/`](../web/src/components/guided/) |

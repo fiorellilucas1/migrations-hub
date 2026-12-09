@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Connection
 
+from .. import alerts
 from ..auth import require_manager
 from ..db import get_conn
 from ..schemas import UsersPatch
@@ -89,6 +90,9 @@ def patch_users(body: UsersPatch, user=Depends(require_manager),
             conn.execute("""INSERT INTO user_permission_changes (user_id, changed_by, field, old_value, new_value)
                             VALUES (%s, %s, %s, %s, %s)""",
                          (change.id, user["id"], f, str(old[f]).lower(), str(new[f]).lower()))
+        if diff:
+            alerts.emit(conn, "users.permissions_changed", subject_user_id=change.id, actor_id=user["id"],
+                        changes=[{"field": f, "old": str(old[f]).lower(), "new": str(new[f]).lower()} for f in diff])
 
     rows = conn.execute(f"SELECT {ADMIN_COLS} FROM users WHERE id = ANY(%s) ORDER BY lower(github_login), id",
                         (ids,)).fetchall()

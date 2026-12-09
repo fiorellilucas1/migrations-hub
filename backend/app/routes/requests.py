@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from .. import notify, views
+from .. import alerts, views
 from ..auth import current_user, require_writer
 from ..db import get_conn
 from ..generation import GenerationError, generate
@@ -70,9 +70,10 @@ def _load(conn: Connection, request_id: int) -> dict[str, Any]:
     return row
 
 
-def _apply_generation(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
+def _apply_generation(conn: Connection, row: dict[str, Any], event: str, actor_id: int) -> dict[str, Any]:
     """Lê o estado das colunas que a geração precisa, guarda na requisição e gera (criar e corrigir).
-    O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo daqui."""
+    O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo daqui.
+    `event`: request.created ou request.edited, para os alertas."""
     facts, version = facts_for(conn, row["scope"], row["mode"], row["input"])
     conn.execute("UPDATE requests SET schema_facts = %s, schema_version = %s WHERE id = %s",
                  (Jsonb(facts) if version is not None else None, version, row["id"]))
@@ -82,8 +83,9 @@ def _apply_generation(conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
         "UPDATE requests SET status = %s, generation_error = %s, updated_at = now() WHERE id = %s",
         ("generation_failed" if error else "awaiting_publish", error, row["id"]),
     )
+    alerts.emit(conn, event, request_id=row["id"], actor_id=actor_id)
     if error:
-        notify.enqueue(conn, "generation_failed", row["id"], {"error": error})
+        alerts.emit(conn, "request.generation_failed", request_id=row["id"], actor_id=actor_id, error=error)
     return _load(conn, row["id"])
 
 
@@ -146,7 +148,7 @@ def create(conn: Connection, user: dict[str, Any], body: RequestCreate, via: str
            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
         (user["id"], body.title, body.mode, body.scope, Jsonb(body.input.model_dump(exclude_none=True)), via),
     ).fetchone()["id"]
-    row = _apply_generation(conn, _load(conn, new_id))
+    row = _apply_generation(conn, _load(conn, new_id), "request.created", user["id"])
     return _detail(conn, row)
 
 
@@ -210,7 +212,7 @@ def update(conn: Connection, user: dict[str, Any], request_id: int, body: Reques
         (body.title, body.scope,
          Jsonb(body.input.model_dump(exclude_none=True)) if body.input is not None else None, request_id),
     )
-    row = _apply_generation(conn, _load(conn, request_id))
+    row = _apply_generation(conn, _load(conn, request_id), "request.edited", user["id"])
     return _detail(conn, row)
 
 
@@ -249,5 +251,5 @@ def merge_request(request_id: int, request: Request, user=Depends(current_user),
     conn.execute("""UPDATE migrations SET version_number = %s, merged_at = now(), merge_commit_sha = %s
                     WHERE id = %s""", (number, sha, m["id"]))
     conn.execute("UPDATE requests SET status = 'merged', updated_at = now() WHERE id = %s", (request_id,))
-    notify.enqueue(conn, "merged", request_id, {"by_user_id": user["id"], "version": number})
+    alerts.emit(conn, "request.merged", request_id=request_id, actor_id=user["id"], version=number)
     return _detail(conn, _load(conn, request_id))

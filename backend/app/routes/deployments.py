@@ -23,7 +23,7 @@ from psycopg import Connection
 
 from ..auth import current_user, require_deploy
 from ..db import get_conn
-from .. import promotion
+from .. import alerts, promotion
 from ..generation import covers
 from ..schemas import DeploymentCreate, RollbackCreate
 
@@ -195,6 +195,8 @@ def create_deployments(body: DeploymentCreate, user=Depends(current_user),
                            VALUES (%s, %s, 'apply', %s, %s) RETURNING id""",
                         (p["migration_id"], t["id"], user["id"], reason if p["blocked_reason"] else None)
                         ).fetchone()["id"] for p in pending]
+    alerts.emit(conn, "deploy.queued", deployment_id=ids[0], target_database_id=t["id"], actor_id=user["id"],
+                count=len(ids), versions=[p["version_number"] for p in pending], reason=reason)
     return _deployments_out(conn, ids)
 
 
@@ -224,6 +226,8 @@ def rollback_target_database(target_database_id: int, body: RollbackCreate, user
     ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by)
                            VALUES (%s, %s, 'rollback', %s) RETURNING id""",
                         (a["migration_id"], t["id"], user["id"])).fetchone()["id"] for a in undo]
+    alerts.emit(conn, "deploy.queued", deployment_id=ids[0], target_database_id=t["id"], actor_id=user["id"],
+                count=len(ids), versions=[a["version_number"] for a in undo])
     return _deployments_out(conn, ids)
 
 

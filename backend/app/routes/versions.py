@@ -72,4 +72,4 @@ def revert_version(version_number: int, user=Depends(require_dba), conn: Connect
            VALUES (%s, %s, 'sql', %s, %s, %s) RETURNING id""",
         (user["id"], title, v["scope"], Jsonb({"sql": sql_, "rollback_sql": rollback}), version_number),
     ).fetchone()["id"]
-    return _detail(conn, _apply_generation(conn, _load(conn, new_id)))
+    return _detail(conn, _apply_generation(conn, _load(conn, new_id), "request.created", user["id"]))

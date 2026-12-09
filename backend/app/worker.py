@@ -20,7 +20,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from . import checks
+from . import alerts, checks
 from .generation import GenerationError, generate, slugify
 from .git import GitError, GitProvider, make_provider
 
@@ -105,8 +105,13 @@ def publish_one(conn: Connection, provider: GitProvider, only_request_id: int | 
         request_id, error = failure
         log.warning("requisição %s não publicada: %s", request_id, error)
         with conn.transaction():
+            # Só a primeira falha seguida vira alerta: as novas tentativas não repetem o aviso.
+            first = conn.execute("SELECT publish_error IS NULL AS first FROM requests WHERE id = %s",
+                                 (request_id,)).fetchone()["first"]
             conn.execute("UPDATE requests SET publish_error = %s, updated_at = now() WHERE id = %s",
                          (error, request_id))
+            if first:
+                alerts.emit(conn, "request.publish_failed", request_id=request_id, error=error)
     return True
 
 

@@ -104,16 +104,19 @@ STEPS = [
         ("Pessoa / front", "hub-api", "POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}"),
         ("hub-api", "hub-db", "INSERT target_databases (escopo precisa existir; senha cifrada com HUB_SECRETS_KEY)"),
     ]),
-    ("12. Avisos no Discord (hub-notifier)", "#5865f2", [
+    ("12. Alertas no Discord (hub-notifier)", "#5865f2", [
         ("Pessoa / front", "hub-api", "Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)"),
         ("Pessoa / front", "hub-api", "GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)"),
         ("hub-api", "hub-db", "UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)"),
-        ("hub-api", "hub-db", "a cada mudança de status (checks, decisão, merge, geração): INSERT notifications na mesma transação"),
-        ("hub-notifier", "hub-db", "pega notifications pending (SKIP LOCKED)"),
-        ("hub-notifier", "Discord", "DM de quem pediu (bloco com a cor e o emoji, botão) | DM fechada: só um aviso no canal, 1x/dia"),
-        ("hub-notifier", "hub-db", "sent | nova tentativa com espera (429, 5xx) | failed depois de 8"),
-        ("hub-notifier", "hub-db", "no horário útil: Fila do DBA parada há mais de 6 h úteis? (lock consultivo)"),
-        ("hub-notifier", "Discord", "lembrete no canal marcando o cargo do time de banco; UPSERT dba_queue_reminders"),
+        ("Pessoa / front", "hub-api", "Gestão → Alertas: GET /alerts/catalog, /alerts/discord (canais, cargos, emojis), POST /alerts/rules"),
+        ("hub-api", "hub-db", "INSERT alert_rules (evento, filtros, canal, cargos, pessoas, DMs, template da mensagem)"),
+        ("hub-api", "hub-db", "em cada etapa do fluxo (requisição, deploy, drift, permissões): INSERT alert_events na mesma transação, só se há regra ativa"),
+        ("hub-notifier", "hub-db", "pega alert_events não processados (SKIP LOCKED), cruza com as regras e os filtros"),
+        ("hub-notifier", "hub-db", "INSERT notifications: uma entrega de canal e uma por DM, com a mensagem pronta"),
+        ("hub-notifier", "Discord", "manda cada entrega (Components V2 ou embed) | DM fechada: só um aviso no canal do sistema, 1x/dia"),
+        ("hub-notifier", "hub-db", "sent | nova tentativa com espera (429, rede) | failed (4xx ou depois de 8)"),
+        ("hub-notifier", "hub-db", "no horário útil, para cada regra queue.dba_stale: Fila do DBA parada há mais de N h úteis? (lock consultivo)"),
+        ("hub-notifier", "Discord", "lembrete no canal da regra; UPSERT dba_queue_reminders (por regra)"),
     ]),
 ]
 

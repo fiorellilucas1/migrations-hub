@@ -116,14 +116,17 @@ sequenceDiagram
         API->>DB: INSERT target_databases (escopo precisa existir, senha cifrada com HUB_SECRETS_KEY)
     end
     rect rgba(88, 101, 242, 0.12)
-        Note over P,DC: 12. Avisos no Discord (hub-notifier)
+        Note over P,DC: 12. Alertas no Discord (hub-notifier)
         P->>API: Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)
         P->>API: GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)
         API->>DB: UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)
-        API->>DB: a cada mudança de status (checks, decisão, merge, geração): INSERT notifications na mesma transação
-        N->>DB: pega notifications pending (SKIP LOCKED)
-        N->>DC: DM de quem pediu (bloco com a cor e o emoji, botão) | DM fechada: só um aviso no canal, 1x/dia
-        N->>DB: sent | nova tentativa com espera (429, 5xx) | failed depois de 8
-        N->>DB: no horário útil: Fila do DBA parada há mais de 6 h úteis? (lock consultivo)
-        N->>DC: lembrete no canal marcando o cargo do time de banco, UPSERT dba_queue_reminders
+        P->>API: Gestão → Alertas: GET /alerts/catalog, /alerts/discord (canais, cargos, emojis), POST /alerts/rules
+        API->>DB: INSERT alert_rules (evento, filtros, canal, cargos, pessoas, DMs, template da mensagem)
+        API->>DB: em cada etapa do fluxo (requisição, deploy, drift, permissões): INSERT alert_events na mesma transação, só se há regra ativa
+        N->>DB: pega alert_events não processados (SKIP LOCKED), cruza com as regras e os filtros
+        N->>DB: INSERT notifications: uma entrega de canal e uma por DM, com a mensagem pronta
+        N->>DC: manda cada entrega (Components V2 ou embed) | DM fechada: só um aviso no canal do sistema, 1x/dia
+        N->>DB: sent | nova tentativa com espera (429, rede) | failed (4xx ou depois de 8)
+        N->>DB: no horário útil, para cada regra queue.dba_stale: Fila do DBA parada há mais de N h úteis? (lock consultivo)
+        N->>DC: lembrete no canal da regra, UPSERT dba_queue_reminders (por regra)
     end

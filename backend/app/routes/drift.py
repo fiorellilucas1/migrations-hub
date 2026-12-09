@@ -16,6 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Connection, errors
 
+from .. import alerts
 from ..auth import current_user
 from ..db import get_conn
 from ..schemas import DriftFixDecision
@@ -106,4 +107,7 @@ def decide_drift_fix(fix_id: int, body: DriftFixDecision, user=Depends(current_u
     conn.execute("""UPDATE drift_fixes SET status = %s, decided_by = %s, decided_at = now(), reason = %s,
                            finished_at = CASE WHEN %s = 'rejected' THEN now() END
                     WHERE id = %s""", (body.decision, user["id"], reason, body.decision, fix_id))
+    target = conn.execute("SELECT target_database_id FROM drift_fixes WHERE id = %s", (fix_id,)).fetchone()
+    alerts.emit(conn, "drift.fix_approved" if body.decision == "approved" else "drift.fix_rejected",
+                target_database_id=target["target_database_id"], drift_fix_id=fix_id, actor_id=user["id"])
     return _fix_out(conn.execute(f"SELECT {FIX_COLS} WHERE f.id = %s", (fix_id,)).fetchone())

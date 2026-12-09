@@ -82,6 +82,9 @@ services:
       HUB_DISCORD_CLIENT_ID: ${HUB_DISCORD_CLIENT_ID:-}
       HUB_DISCORD_CLIENT_SECRET: ${HUB_DISCORD_CLIENT_SECRET:-}
       HUB_DISCORD_REDIRECT_URI: ${HUB_DISCORD_REDIRECT_URI:-}
+      # Gestão > Alertas: o bot (o mesmo do hub-notifier) lista canais, cargos e emojis do servidor e manda o teste.
+      HUB_DISCORD_BOT_TOKEN: ${HUB_DISCORD_BOT_TOKEN:-}
+      HUB_DISCORD_GUILD_ID: ${HUB_DISCORD_GUILD_ID:-}
       # O merge (POST /requests/{id}/merge) escreve na main do repositório de changelogs.
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
@@ -124,6 +127,7 @@ services:
       HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-}
       HUB_DISCORD_BOT_TOKEN: ${HUB_DISCORD_BOT_TOKEN:-}
+      HUB_DISCORD_GUILD_ID: ${HUB_DISCORD_GUILD_ID:-}
       HUB_DISCORD_ALERT_CHANNEL_ID: ${HUB_DISCORD_ALERT_CHANNEL_ID:-}
       HUB_DISCORD_DBA_ROLE_ID: ${HUB_DISCORD_DBA_ROLE_ID:-}
       HUB_BUSINESS_HOURS: ${HUB_BUSINESS_HOURS:-09:00-18:00}

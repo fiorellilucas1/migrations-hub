@@ -415,7 +415,7 @@ Os deploys (`kind` `apply` ou `rollback`), do mais novo para o mais antigo, com 
 - `DELETE /me/tokens/{id}`: revoga uma chave sua.
 - `GET /tokens` e `DELETE /tokens/{id}` (gestor): as chaves ativas de todos, com o login do dono, e a revogação.
 
-## Discord (avisos por DM, página Integrações)
+## Discord (vínculo da conta, página Integrações)
 
 - `GET /me/discord`: `{configured, linked, username, linked_at}`. `configured` falso quando o hub não tem
   `HUB_DISCORD_CLIENT_ID`, `HUB_DISCORD_CLIENT_SECRET` e `HUB_DISCORD_REDIRECT_URI`.
@@ -425,12 +425,38 @@ Os deploys (`kind` `apply` ou `rollback`), do mais novo para o mais antigo, com 
   302 para `/integrar?discord=<ok|cancelado|state|erro|em_uso>`; `em_uso`: a conta já está com outra pessoa.
 - `DELETE /me/discord`: desvincula.
 
-As mudanças de status gravam o aviso em `hub.notifications` na mesma transação, para quem pediu e vinculou o Discord:
-entrou na Fila do DBA, reprovada no teste automático, aprovada, reprovada pelo DBA, falha na geração e merge (este só
-para quem não tem `can_merge`). Quem manda é o serviço `hub-notifier` (`python -m app.notifier`): a DM e, se a pessoa
-fechou as DMs, só um aviso no canal, sem o conteúdo, no máximo um por dia. Ele também lembra o cargo do time de banco
-no canal das requisições paradas na Fila do DBA há mais de `HUB_DBA_STALE_BUSINESS_HOURS` horas úteis (padrão 6,
-seg a sex, 9h às 18h, `America/Sao_Paulo`); cada uma só volta ao lembrete depois de mais esse tanto de horas úteis.
+Os alertas saem pelas regras de **Gestão → Alertas** (abaixo). Cada etapa do fluxo grava o evento em
+`hub.alert_events` na mesma transação da mudança, e só se existe regra ativa para ele. Quem manda é o serviço
+`hub-notifier` (`python -m app.notifier`): cruza o evento com as regras, grava as entregas (canal e DM) em
+`hub.notifications` e manda; se a pessoa fechou as DMs, só um aviso no canal do sistema, sem o conteúdo, no máximo um
+por dia. As regras `queue.dba_stale` lembram, no horário útil (padrão seg a sex, 9h às 18h, `America/Sao_Paulo`), das
+requisições paradas na Fila do DBA há mais de `params.stale_hours` horas úteis; cada uma só volta ao lembrete depois de
+mais esse tanto de horas úteis.
+
+## Alertas (`/alerts`, gestor)
+
+Tudo pede `can_manage_users` (403 para os outros).
+
+- `GET /alerts/catalog`: os eventos (chave, grupo, nome, variáveis com o valor de exemplo, variáveis dos itens do
+  periódico, links e filtros aceitos, se tem quem pediu e quem fez), os links dos botões e os nomes de exemplo das
+  menções. É o que a tela usa para montar a regra e a prévia.
+- `GET /alerts/rules`: `{items}`, por nome. Cada regra tem os campos do corpo abaixo mais `id`, `seed_key` (as regras
+  de fábrica), `created_at`, `updated_at` e `updated_by_login`. `conditions` e `template` vêm completos, com os
+  padrões; `params` só com os valores numéricos.
+- `POST /alerts/rules` (201), `GET`, `PUT` e `DELETE /alerts/rules/{id}` (DELETE 204), `PATCH /alerts/rules/{id}` com
+  `{enabled}`. O corpo: `name`, `event`, `enabled`, `conditions` (filtros), `channel_id`, `role_ids` (marcados no
+  canal), `user_ids` (DM), `mention_user_ids` (marcados no canal), `dm_requester`, `dm_actor`, `template` (layout `v2`
+  ou `embed`, cor, emoji, título, link do título, descrição, campos, imagem, botões, rodapé) e `params`. Recusa (400):
+  regra sem destino, cargo ou pessoa marcada sem canal, DM para quem pediu ou quem fez num evento que não tem, filtro
+  ou link que o evento não aceita, `{{variável}}` que o evento não tem, pessoa inexistente ou inativa.
+- `GET /alerts/discord`: `{configured, error, channels, roles, emojis}` do servidor do bot (`HUB_DISCORD_GUILD_ID`):
+  canais de texto e de anúncio com a categoria, cargos (sem `@everyone` e sem os de integração) e emojis. Sem token ou
+  servidor: `configured` falso e listas vazias. Erro do Discord: `error` com a mensagem. Cache de 60 s.
+- `GET /alerts/people?q=&limit=`: pessoas ativas, por login ou nome (limite 20, até 50), com `discord_user_id`.
+- `POST /alerts/test` com `{rule, target}`: manda a mensagem da regra com os valores de exemplo, marcada como teste.
+  `target` `channel`: só a entrega do canal (409 se a regra não tem canal); `me`: a DM de quem chamou, sem marcar
+  ninguém (409 sem o Discord vinculado ou "como outra pessoa"). Responde `{sent: [{kind, to}]}`. 503 sem o bot, 502 se
+  o Discord recusa (sem permissão no canal, DM fechada).
 
 ## MCP (`/api/v1/mcp`)
 

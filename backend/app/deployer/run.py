@@ -34,6 +34,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
+from .. import alerts
 from ..generation import target_labels
 from ..git import GitProvider
 from ..runner.liquibase import Liquibase
@@ -202,8 +203,12 @@ PICK = """
 
 
 def _cancel_rest(hub: Connection, target_database_id: int, reason: str) -> None:
-    hub.execute("""UPDATE deployments SET status = 'canceled', finished_at = now(), log = %s
-                   WHERE target_database_id = %s AND status = 'queued'""", (reason, target_database_id))
+    ids = [r["id"] for r in hub.execute("""UPDATE deployments SET status = 'canceled', finished_at = now(), log = %s
+                                          WHERE target_database_id = %s AND status = 'queued' RETURNING id""",
+                                       (reason, target_database_id)).fetchall()]
+    if ids:  # um alerta só para o lote cancelado
+        alerts.emit(hub, "deploy.canceled", deployment_id=min(ids), target_database_id=target_database_id,
+                    count=len(ids), reason=reason)
 
 
 def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
@@ -240,6 +245,8 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
             hub.execute("""UPDATE deployments SET status = %s, log = %s, liquibase_deployment_id = %s,
                                   finished_at = now() WHERE id = %s""",
                         (status, text, out.liquibase_deployment_id, job["id"]))
+            alerts.emit(hub, f"deploy.{status}", deployment_id=job["id"],
+                        target_database_id=job["target_database_id"])
             if not out.ok:
                 _cancel_rest(hub, job["target_database_id"],
                              f"Não rodou: {'o rollback da' if job['kind'] == 'rollback' else 'a'} versão "
@@ -264,6 +271,7 @@ def recover_interrupted(hub: Connection) -> int:
                                WHERE id = %s AND status = 'running'""",
                             ("O deployer parou no meio deste deploy. Confira na databasechangelog do banco se a "
                              "versão entrou; um deploy novo detecta isso sozinho. " + HINT_LOCK, r["id"]))
+                alerts.emit(hub, "deploy.failed", deployment_id=r["id"], target_database_id=r["target_database_id"])
                 _cancel_rest(hub, r["target_database_id"], f"Não rodou: o deploy #{r['id']} foi interrompido.")
             count += 1
         finally:
