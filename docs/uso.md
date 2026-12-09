@@ -569,14 +569,21 @@ Para ver: num banco local cadastrado na Gestão (só banco local, com dados fict
 psql -h localhost -p "$PORTA" -U postgres -d "$BANCO" -c "ALTER TABLE iam.member ADD COLUMN phone varchar(20);"
 ```
 
-Pelo front: **Bancos** → o banco → aba **Drift** → **Verificar agora** (pede permissão de deploy no ambiente do banco ou `can_approve`). A lista de bancos mostra a cor da última comparação. Pelo `curl`:
+Pelo front: **Bancos** → o banco → aba **Drift** → **Verificar agora** (pede permissão de deploy no ambiente do banco ou `can_approve`). A lista de bancos mostra a cor da última comparação. Na aba, à esquerda fica **O que está diferente**: uma mudança por linha (**a mais no banco**, sai ao desfazer; **falta no banco**, volta ao desfazer), tirada das linhas do DDL que não existem do outro lado. O DDL inteiro, com essas linhas marcadas, fica em **DDL completo**. Pelo `curl`:
 
 ```bash
 curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift" | json        # 202: na fila
 curl -s -b dba.txt "$API/target-databases/$DEV/drift" | json                # latest (cor, itens, SQL de volta, motivos) e history
 ```
 
-**Correção (amarelo).** Quando a comparação dá amarelo, o deployer abre sozinho uma correção só para aquele banco (não vira versão nem entra no changelog). Ela aparece na **Fila do DBA** (Correções de drift) e na aba Drift do banco. Um DBA com `can_approve` aprova (segurando o botão) ou recusa com motivo. Aprovada, o deployer, com a fila de deploys do banco vazia:
+**Correção (amarelo).** Quando a comparação dá amarelo, o deployer abre sozinho uma correção só para aquele banco (não vira versão nem entra no changelog). Ela aparece na **Fila do DBA** (Correções de drift) e no painel à direita da aba Drift do banco: **Desfazer no banco?**, com o que vai rodar em frases tiradas do SQL ("apagar o índice …", "apagar a coluna …"), as conferências (testado numa cópia, sem perda de dados, avisos do lint) e duas escolhas para um DBA com `can_approve`:
+
+- **Segure para desfazer no banco** (`decision: approved` na API);
+- **Não desfazer…** com motivo (`decision: rejected`): nada muda no banco e o drift continua aparecendo; para manter a mudança, abra uma requisição com ela.
+
+No vermelho, o mesmo painel mostra por que um DBA precisa analisar.
+
+Aprovada, o deployer, com a fila de deploys do banco vazia:
 
 1. compara de novo; se o SQL de volta mudou ou o banco já voltou ao esperado, a correção fica `superseded` e não roda;
 2. roda o SQL no banco numa transação (`lock_timeout` do deploy, `application_name=hub-deployer`);

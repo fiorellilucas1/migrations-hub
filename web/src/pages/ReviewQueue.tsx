@@ -216,7 +216,7 @@ function DriftFixQueue() {
         <div key={f.id} className="row">
           <Link to={`/databases/${f.target_database_id}#drift`}>Correção #{f.id} · {f.client}/{f.environment}</Link>
           <span className={`badge ${f.environment === "prod" ? "env-prod" : ""}`}>{f.environment}</span>
-          <span className="muted small">{waiting(f.created_at)}</span>
+          <span className="muted small">desfazer o drift no banco · {waiting(f.created_at)}</span>
         </div>
       ))}
     </section>

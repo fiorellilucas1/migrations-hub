@@ -8,7 +8,7 @@ import type { DriftCheck, DriftCheckSummary, DriftColor, DriftFix, DriftItem } f
 
 const POLL_MS = 3000;
 
-export const DRIFT_LABEL: Record<DriftColor, string> = { ok: "sem drift", yellow: "drift: volta testada", red: "drift: DBA analisa" };
+export const DRIFT_LABEL: Record<DriftColor, string> = { ok: "sem drift", yellow: "drift: desfazer testado", red: "drift: DBA analisa" };
 export const DRIFT_TONE: Record<DriftColor, string> = { ok: "ok", yellow: "warn", red: "bad" };
 
 export function DriftBadge({ color, status }: { color: DriftColor | null | undefined; status?: string | null }) {
@@ -18,13 +18,73 @@ export function DriftBadge({ color, status }: { color: DriftColor | null | undef
   return <span className={`badge ${DRIFT_TONE[color]}`}>{DRIFT_LABEL[color]}</span>;
 }
 
-const KIND: Record<DriftItem["kind"], string> = {
-  extra: "só no banco", missing: "falta no banco", changed: "diferente", renamed: "renomeada",
+const NOUN: Record<string, [string, string]> = {
+  TABLE: ["tabela", "tabelas"], INDEX: ["índice", "índices"], CONSTRAINT: ["restrição", "restrições"],
+  "FK CONSTRAINT": ["chave estrangeira", "chaves estrangeiras"], VIEW: ["view", "views"],
+  "MATERIALIZED VIEW": ["view materializada", "views materializadas"], FUNCTION: ["função", "funções"],
+  PROCEDURE: ["procedure", "procedures"], SEQUENCE: ["sequência", "sequências"], TRIGGER: ["trigger", "triggers"],
+  SCHEMA: ["schema", "schemas"], TYPE: ["tipo", "tipos"], DEFAULT: ["default", "defaults"],
 };
+const noun = (type: string, n: number) => (NOUN[type] ?? [type.toLowerCase(), type.toLowerCase()])[n === 1 ? 0 : 1];
+
+const ID = String.raw`("(?:[^"]|"")+"|[\w$.]+(?:\."(?:[^"]|"")+")?)`;
+const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} RENAME COLUMN ${ID} TO ${ID}`, "i"), (m) => `renomear a coluna ${m[1]}.${m[2]} para ${m[3]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} RENAME TO ${ID}`, "i"), (m) => `renomear a tabela ${m[1]} para ${m[2]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} DROP COLUMN (?:IF EXISTS )?${ID}`, "i"), (m) => `apagar a coluna ${m[1]}.${m[2]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} ADD COLUMN (?:IF NOT EXISTS )?${ID}`, "i"), (m) => `criar a coluna ${m[1]}.${m[2]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} ALTER COLUMN ${ID} (?:SET DATA )?TYPE`, "i"), (m) => `mudar o tipo da coluna ${m[1]}.${m[2]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} ALTER COLUMN ${ID} SET NOT NULL`, "i"), (m) => `tornar obrigatória a coluna ${m[1]}.${m[2]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} ALTER COLUMN ${ID} DROP NOT NULL`, "i"), (m) => `tornar opcional a coluna ${m[1]}.${m[2]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} ALTER COLUMN ${ID} (?:SET|DROP) DEFAULT`, "i"), (m) => `mudar o default da coluna ${m[1]}.${m[2]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} DROP CONSTRAINT (?:IF EXISTS )?${ID}`, "i"), (m) => `apagar a restrição ${m[2]} de ${m[1]}`],
+  [new RegExp(String.raw`^ALTER TABLE (?:ONLY )?${ID} ADD CONSTRAINT ${ID}`, "i"), (m) => `criar a restrição ${m[2]} em ${m[1]}`],
+  [new RegExp(String.raw`^DROP INDEX (?:CONCURRENTLY )?(?:IF EXISTS )?${ID}`, "i"), (m) => `apagar o índice ${m[1]}`],
+  [new RegExp(String.raw`^CREATE (?:UNIQUE )?INDEX (?:CONCURRENTLY )?(?:IF NOT EXISTS )?${ID}`, "i"), (m) => `criar o índice ${m[1]}`],
+  [new RegExp(String.raw`^DROP (TABLE|VIEW|MATERIALIZED VIEW|FUNCTION|PROCEDURE|SEQUENCE|TRIGGER|SCHEMA|TYPE) (?:IF EXISTS )?${ID}`, "i"),
+    (m) => `apagar ${noun(m[1].toUpperCase(), 1)} ${m[2]}`],
+  [new RegExp(String.raw`^CREATE (?:OR REPLACE )?(TABLE|VIEW|MATERIALIZED VIEW|FUNCTION|PROCEDURE|SEQUENCE|TRIGGER|SCHEMA|TYPE) (?:IF NOT EXISTS )?${ID}`, "i"),
+    (m) => `criar ${noun(m[1].toUpperCase(), 1)} ${m[2]}`],
+];
+
+/** O que um SQL faz, comando a comando, em português ("apagar a coluna cms.evento.x"). */
+export function sqlActions(sql: string | null | undefined): string[] {
+  if (!sql) return [];
+  const body = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  return body.split(/;\s*(?:\n|$)/).map((st) => st.trim().replace(/\s+/g, " ")).filter(Boolean).map((st) => {
+    for (const [re, say] of RULES) { const m = st.match(re); if (m) return say(m); }
+    return st.split(" ").slice(0, 3).join(" ").toLowerCase();
+  });
+}
+const actionTone = (a: string) => (a.startsWith("apagar") ? "bad" : a.startsWith("criar") ? "ok" : "warn");
+
+type Change = { tag: string; tone: "bad" | "ok" | "warn"; text: string; item: DriftItem };
+
+const firstLine = (ddl: string | null) => (ddl ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
+const norm = (l: string) => l.trim().replace(/,$/, "");
 
 /**
- * Aba Drift do banco: a última comparação do schema com o esperado (v0 + versões aplicadas), o que mudou objeto a
- * objeto, o SQL que volta ao esperado (já testado numa cópia) e, no vermelho, por que um DBA precisa olhar.
+ * As mudanças de um objeto, uma por linha: o que existe só no banco (sai ao desfazer, vermelho) e o que falta nele
+ * (volta ao desfazer, verde), pelas linhas do DDL que não existem do outro lado.
+ */
+export function itemChanges(it: DriftItem): Change[] {
+  const extra = (text: string): Change => ({ tag: "a mais no banco", tone: "bad", text, item: it });
+  const missing = (text: string): Change => ({ tag: "falta no banco", tone: "ok", text, item: it });
+  if (it.kind === "renamed") return it.renamed.map((r) => ({ tag: "renomeada no banco", tone: "warn", text: r, item: it }));
+  if (!it.expected_ddl) return [extra(firstLine(it.photo_ddl))];
+  if (!it.photo_ddl) return [missing(firstLine(it.expected_ddl))];
+  const photo = it.photo_ddl.split("\n"), expected = it.expected_ddl.split("\n");
+  const inPhoto = new Set(photo.map(norm)), inExpected = new Set(expected.map(norm));
+  const out = [
+    ...photo.filter((l) => l.trim() && !inExpected.has(norm(l))).map((l) => extra(norm(l))),
+    ...expected.filter((l) => l.trim() && !inPhoto.has(norm(l))).map((l) => missing(norm(l))),
+  ];
+  return out.length ? out : [{ tag: "diferente", tone: "warn", text: it.object_key, item: it }];
+}
+
+/**
+ * Aba Drift do banco, em duas colunas: à esquerda o que está diferente do esperado (v0 + versões aplicadas), uma
+ * mudança por linha; à direita a decisão (desfazer no banco ou não) ou, no vermelho, por que um DBA precisa olhar.
  */
 export function DriftPanel({ targetId, canRequest, onLatest }:
   { targetId: number; canRequest: boolean; onLatest?: (d: DriftCheck | null) => void }) {
@@ -54,85 +114,98 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
     catch (e) { setError((e as Error).message); }
   }
 
-  const shown = latest;
+  const red = latest?.color === "red";
+  const aside = fix ? <DecisionPanel fix={fix} onDecided={load} />
+    : red && latest ? <RedPanel reasons={latest.reasons ?? []} /> : null;
   return (
-    <section className="panel stack" aria-label="Drift">
-      <div className="row">
-        <h2 style={{ margin: 0 }}>Drift</h2>
-        {shown && <DriftBadge color={shown.color} status={shown.status} />}
-        {canRequest && (
-          <button type="button" className="outline" onClick={request} disabled={busy} style={{ marginLeft: "auto" }}>
-            Verificar agora
-          </button>
+    <section className={`drift-layout ${aside ? "with-aside" : ""}`} aria-label="Drift">
+      <div className="panel stack">
+        <div className="row">
+          <h2 style={{ margin: 0 }}>{latest?.items?.length ? "O que está diferente" : "Drift"}</h2>
+          {canRequest && (
+            <button type="button" className="outline" onClick={request} disabled={busy} style={{ marginLeft: "auto" }}>
+              Verificar agora
+            </button>
+          )}
+        </div>
+        {latest && <span className="muted small" style={{ marginTop: -6 }}>{meta(latest)}</span>}
+        {error && <div className="alert bad">{error}</div>}
+        {!loaded && !error && <p className="muted">Carregando…</p>}
+        {loaded && !latest && <p className="muted">Este banco ainda não foi comparado.</p>}
+        {latest && <DriftResult d={latest} withFix={!!fix} />}
+        {history.length > 1 && (
+          <details>
+            <summary>Histórico <span className="muted">({history.length})</span></summary>
+            <table style={{ marginTop: 8 }}>
+              <thead><tr><th>#</th><th>Quando</th><th>Resultado</th><th>Diferenças</th></tr></thead>
+              <tbody>
+                {history.map((h) => (
+                  <tr key={h.id}>
+                    <td className="mono">{h.id}</td>
+                    <td className="small">{fmtTime(h.finished_at ?? h.created_at)}</td>
+                    <td><DriftBadge color={h.color} status={h.status} /></td>
+                    <td className="num">{h.item_count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
         )}
       </div>
-      <span className="muted small">
-        O hub compara o schema do banco com o esperado (a v0 do escopo + as versões aplicadas nele) uma vez por dia e
-        quando alguém pede. Com diferença, gera o SQL que volta ao esperado e testa numa cópia descartável.
-      </span>
-      {error && <div className="alert bad">{error}</div>}
-      {!loaded && !error && <p className="muted">Carregando…</p>}
-      {loaded && !shown && <p className="muted">Este banco ainda não foi comparado.</p>}
-      {fix && <FixCard fix={fix} onDecided={load} />}
-      {shown && <DriftResult d={shown} />}
-      {history.length > 1 && (
-        <details>
-          <summary><strong>Histórico</strong> <span className="muted">({history.length})</span></summary>
-          <table style={{ marginTop: 8 }}>
-            <thead><tr><th>#</th><th>Quando</th><th>Resultado</th><th>Diferenças</th></tr></thead>
-            <tbody>
-              {history.map((h) => (
-                <tr key={h.id}>
-                  <td className="mono">{h.id}</td>
-                  <td className="small">{fmtTime(h.finished_at ?? h.created_at)}</td>
-                  <td><DriftBadge color={h.color} status={h.status} /></td>
-                  <td className="num">{h.item_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      )}
+      {aside}
     </section>
   );
 }
 
-function DriftResult({ d }: { d: DriftCheck }) {
-  const items = d.items ?? [];
-  const reasons = d.reasons ?? [];
+function meta(d: DriftCheck) {
+  const when = fmtTime(d.finished_at ?? d.started_at ?? d.created_at);
+  const who = d.requested_by ? `pedida por ${d.requested_by.github_login}` : "comparação diária";
   const versions = d.expected_versions ?? [];
+  const expected = d.status === "done"
+    ? ` · esperado v0 + ${versions.length ? versions.map((v) => `v${v}`).join(", ") : "nenhuma versão"}` : "";
+  return `#${d.id} · ${who} · ${when}${expected}`;
+}
+
+function DriftResult({ d, withFix }: { d: DriftCheck; withFix: boolean }) {
+  const items = d.items ?? [];
+  const changes = items.flatMap(itemChanges);
   return (
-    <div className="stack">
-      <span className="small muted">
-        #{d.id} · {d.requested_by ? `pedida por ${d.requested_by.github_login}` : "comparação diária"} ·{" "}
-        {fmtTime(d.finished_at ?? d.started_at ?? d.created_at)}
-        {d.status === "done" && <> · esperado: v0 + {versions.length ? versions.map((v) => `v${v}`).join(", ") : "nenhuma versão"}</>}
-      </span>
+    <>
       {d.status === "queued" && <p className="muted">Na fila: o deployer compara quando não há deploy neste banco.</p>}
       {d.status === "running" && <p className="muted">Comparando…</p>}
       {d.status === "error" && <div className="alert bad">A comparação não terminou (erro do hub). Veja o log.</div>}
-      {d.status === "skipped" && <div className="alert warn">Não comparado: {reasons.join(" ")}</div>}
+      {d.status === "skipped" && <div className="alert warn">Não comparado: {(d.reasons ?? []).join(" ")}</div>}
       {d.color === "ok" && <div className="alert ok">O schema do banco é o esperado.</div>}
-      {d.color === "yellow" && (
-        <div className="alert warn">
-          {items.length} diferença(s). O SQL de volta foi testado numa cópia do banco: o schema fica igual ao esperado
-          e nenhum dado se perde.
-        </div>
-      )}
-      {d.color === "red" && (
-        <div className="alert bad" aria-label="Motivos do vermelho">
-          <strong>{items.length} diferença(s) sem volta automática. Um DBA precisa analisar:</strong>
-          <ul style={{ margin: "6px 0 0" }}>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
-        </div>
+      {changes.length > 0 && (
+        <ul className="drift-changes" aria-label="Diferenças">
+          {changes.map((c, i) => (
+            <li key={i} className="drift-change">
+              <span className={`badge ${c.tone}`}>{c.tag}</span>
+              <code className="drift-change-text" title={c.text}>{c.text}</code>
+              <span className="small muted">{noun(c.item.object_type, 1)} {c.item.object_key}</span>
+            </li>
+          ))}
+        </ul>
       )}
       {items.length > 0 && (
-        <div className="stack" aria-label="Diferenças">
-          {items.map((it, i) => <DriftItemView key={`${it.object_key}-${i}`} it={it} />)}
-        </div>
-      )}
-      {d.script_sql && (
         <details>
-          <summary><strong>SQL de volta ao esperado</strong></summary>
+          <summary>DDL completo</summary>
+          <div className="stack" style={{ marginTop: 8 }}>
+            {items.map((it, i) => (
+              <div key={i} className="stack" style={{ gap: 4 }}>
+                <span className="small"><strong className="mono">{it.object_key}</strong></span>
+                <div className="drift-cols">
+                  <div><p className="eyebrow">No banco agora</p><DdlLines ddl={it.photo_ddl} other={it.expected_ddl} mark="del" /></div>
+                  <div><p className="eyebrow">Esperado</p><DdlLines ddl={it.expected_ddl} other={it.photo_ddl} mark="add" /></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      {d.script_sql && !withFix && (
+        <details>
+          <summary>SQL que desfaz o drift</summary>
           <SqlBlock sql={d.script_sql} />
         </details>
       )}
@@ -142,44 +215,58 @@ function DriftResult({ d }: { d: DriftCheck }) {
           <pre style={{ whiteSpace: "pre-wrap" }}>{d.log}</pre>
         </details>
       )}
-    </div>
+    </>
   );
 }
 
-function DriftItemView({ it }: { it: DriftItem }) {
+/** DDL com as linhas que não existem do outro lado marcadas (sai em vermelho, entra em verde). */
+function DdlLines({ ddl, other, mark }: { ddl: string | null; other: string | null; mark: "del" | "add" }) {
+  if (!ddl) return <pre className="drift-ddl muted">(não existe)</pre>;
+  const seen = new Set((other ?? "").split("\n").map(norm));
   return (
-    <details className="stack">
-      <summary className="row">
-        <code>{it.object_type.toLowerCase()}</code>
-        <strong className="mono">{it.object_key}</strong>
-        <span className="badge">{KIND[it.kind] ?? it.kind}</span>
-        {it.renamed.length > 0 && <span className="small muted">{it.renamed.join(", ")}</span>}
-        {it.cascade.length > 0 && <span className="small muted">junto: {it.cascade.join(", ")}</span>}
-      </summary>
-      <div className="drift-cols" style={{ marginTop: 6 }}>
-        <div><p className="eyebrow">No banco</p><pre>{it.photo_ddl ?? "(não existe)"}</pre></div>
-        <div><p className="eyebrow">Esperado</p><pre>{it.expected_ddl ?? "(não existe)"}</pre></div>
-      </div>
-      {it.revert_sql ? <SqlBlock sql={it.revert_sql} /> : <div className="alert warn small">Sem SQL de volta para este objeto.</div>}
-    </details>
+    <pre className="drift-ddl">
+      {ddl.split("\n").map((l, i) => {
+        const diff = !!l.trim() && !seen.has(norm(l));
+        return <span key={i} className={diff ? mark : undefined} data-diff={diff ? mark : undefined}>{l || "​"}</span>;
+      })}
+    </pre>
+  );
+}
+
+function RedPanel({ reasons }: { reasons: string[] }) {
+  return (
+    <aside className="panel stack drift-aside" aria-label="Motivos do vermelho">
+      <span className="badge bad" style={{ alignSelf: "flex-start" }}>DBA analisa</span>
+      <h3 style={{ margin: 0 }}>Desfazer sozinho não é seguro</h3>
+      <ul className="drift-reasons">{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+      <span className="small muted">O hub não abre correção: um DBA decide o que fazer com este banco.</span>
+    </aside>
   );
 }
 
 const FIX_LABEL: Record<DriftFix["status"], string> = {
-  awaiting_dba: "aguardando DBA", approved: "aprovada · na fila do deployer", running: "rodando no banco",
-  applied: "aplicada", failed: "falhou", rejected: "recusada", superseded: "substituída",
+  awaiting_dba: "aguardando DBA", approved: "na fila para desfazer", running: "desfazendo no banco",
+  applied: "desfeito", failed: "falhou ao desfazer", rejected: "não desfeito", superseded: "substituída",
 };
 const FIX_TONE: Partial<Record<DriftFix["status"], string>> = {
   awaiting_dba: "warn", approved: "run", running: "run", applied: "ok", failed: "bad",
 };
+const FIX_TITLE: Record<DriftFix["status"], string> = {
+  awaiting_dba: "Desfazer no banco?", approved: "Desfazendo no banco…", running: "Desfazendo no banco…",
+  applied: "Banco de volta ao esperado", failed: "Não deu para desfazer", rejected: "Ficou como está",
+  superseded: "O drift mudou",
+};
 
-/** A correção do banco: aberta sozinha no amarelo, um DBA aprova e o deployer roda o SQL de volta. */
-function FixCard({ fix, onDecided }: { fix: DriftFix; onDecided: () => void }) {
+/** A correção aberta sozinha no amarelo: o DBA desfaz no banco (o deployer roda o SQL) ou não desfaz. */
+function DecisionPanel({ fix, onDecided }: { fix: DriftFix; onDecided: () => void }) {
   const { me } = useSession();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const canDecide = !!me?.can_approve && fix.status === "awaiting_dba";
+  const waiting = fix.status === "awaiting_dba";
+  const canDecide = !!me?.can_approve && waiting;
+  const actions = sqlActions(fix.script_sql);
+  const lint = fix.lint ?? [];
 
   async function decide(decision: "approved" | "rejected") {
     setError(null);
@@ -188,57 +275,60 @@ function FixCard({ fix, onDecided }: { fix: DriftFix; onDecided: () => void }) {
   }
 
   return (
-    <div className={`panel stack ${fix.status === "awaiting_dba" ? "drift-fix" : ""}`} aria-label="Correção de drift">
-      <div className="row">
-        <strong>Correção #{fix.id}</strong>
-        <span className={`badge ${FIX_TONE[fix.status] ?? ""}`}>{FIX_LABEL[fix.status]}</span>
-        <span className="muted small">
-          aberta pela comparação #{fix.drift_check_id} · {fmtTime(fix.created_at)}
-          {fix.decided_by && <> · {fix.status === "rejected" ? "recusada" : "aprovada"} por {fix.decided_by.github_login}</>}
-        </span>
-      </div>
-      {fix.status === "awaiting_dba" && (
-        <span className="small">
-          A volta foi testada numa cópia e não perde dados. Aprovada, o deployer compara o banco de novo e, se o SQL
-          ainda for o mesmo, roda no banco numa transação e compara depois. Vale só para este banco: não vira versão.
-        </span>
+    <aside className="panel stack drift-aside" aria-label="Correção de drift">
+      <span className={`badge ${FIX_TONE[fix.status] ?? ""}`} style={{ alignSelf: "flex-start" }}>{FIX_LABEL[fix.status]}</span>
+      <h3 style={{ margin: 0 }}>{FIX_TITLE[fix.status]}</h3>
+      <ul className="drift-actions" aria-label="O que roda no banco">
+        {actions.map((a, i) => <li key={i} className={`tone-${actionTone(a)}`}>{a}</li>)}
+      </ul>
+      {waiting && (
+        <ul className="drift-checks small" aria-label="Conferências">
+          <li>✓ testado numa cópia: volta ao esperado</li>
+          <li>✓ sem perda de dados</li>
+          {lint.length === 0 ? <li>✓ lint sem avisos</li> : (
+            <li className="warn-text">
+              <details aria-label="Avisos do lint">
+                <summary>! {lint.length} aviso(s) do lint</summary>
+                <ul>{lint.map((f, i) => <li key={i}><code>{f.rule}</code> {f.message}</li>)}</ul>
+              </details>
+            </li>
+          )}
+        </ul>
       )}
       {fix.reason && <span className="small">Motivo: {fix.reason}</span>}
-      {!!fix.lint?.length && (
-        <div className="alert warn small" aria-label="Avisos do lint">
-          <strong>Lint ({fix.lint.length}): a cópia não tem dados, veja o custo no banco real antes de aprovar.</strong>
-          <ul style={{ margin: "6px 0 0" }}>
-            {fix.lint.map((f, i) => <li key={i}><code>{f.rule}</code> {f.message}{f.statement && <> · <code>{f.statement}</code></>}</li>)}
-          </ul>
-        </div>
-      )}
-      <details open={fix.status === "awaiting_dba"}>
-        <summary>SQL da correção</summary>
-        <SqlBlock sql={fix.script_sql} />
-      </details>
-      {fix.log && (
-        <details>
-          <summary>Log da correção</summary>
-          <pre style={{ whiteSpace: "pre-wrap" }}>{fix.log}</pre>
-        </details>
-      )}
-      {error && <div className="alert bad">{error}</div>}
       {canDecide && !rejecting && (
-        <div className="row" style={{ gap: 8 }}>
-          <HoldButton label="Segure para aprovar e rodar no banco" onConfirm={() => decide("approved")} />
-          <button type="button" onClick={() => setRejecting(true)}>Recusar…</button>
-        </div>
+        <>
+          <HoldButton tone="danger" label="Segure para desfazer no banco" onConfirm={() => decide("approved")} />
+          <button type="button" onClick={() => setRejecting(true)}>Não desfazer…</button>
+        </>
       )}
       {canDecide && rejecting && (
         <div className="stack" style={{ gap: 6 }}>
-          <label className="small">Motivo da recusa
+          <label className="small">Por que não desfazer
             <textarea aria-label="Motivo da recusa" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+          <span className="small muted">Nada muda no banco e o drift continua aparecendo.</span>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="outline" disabled={!reason.trim()} onClick={() => decide("rejected")}>Recusar</button>
+            <button type="button" className="outline" disabled={!reason.trim()} onClick={() => decide("rejected")}>Confirmar</button>
             <button type="button" onClick={() => setRejecting(false)}>Cancelar</button>
           </div>
         </div>
       )}
-    </div>
+      {waiting && !me?.can_approve && <span className="small muted">Quem decide é um DBA.</span>}
+      {error && <div className="alert bad">{error}</div>}
+      <span className="small muted">
+        Correção #{fix.id} · {fmtTime(fix.created_at)}
+        {fix.decided_by && <> · {fix.status === "rejected" ? "recusada" : "aprovada"} por {fix.decided_by.github_login}</>}
+      </span>
+      <details>
+        <summary className="small">SQL que {waiting ? "vai rodar" : "rodou"}</summary>
+        <SqlBlock sql={fix.script_sql} />
+      </details>
+      {fix.log && (
+        <details>
+          <summary className="small">Log da correção</summary>
+          <pre style={{ whiteSpace: "pre-wrap" }}>{fix.log}</pre>
+        </details>
+      )}
+    </aside>
   );
 }
