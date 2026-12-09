@@ -182,7 +182,35 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5): a tela volta para o login com "não é mais membro da organização". Quem é desativado em `hub.users` perde na requisição seguinte.
 
-Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`.
+Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`. O que conferir na virada está no [checklist abaixo](#checklist-da-virada-para-a-feng).
+
+### Checklist da virada para a FENG
+
+O que o front, o login e os avisos precisam para funcionar fora da máquina local. Os quatro primeiros itens quebram o hub se esquecidos; os demais são conferências.
+
+**Quebram se não configurar**
+
+- [ ] **`HUB_AUTH_MODE=github`.** O padrão do compose é `dev`, que mostra um seletor de usuário e deixa qualquer pessoa entrar como qualquer outra. Confira no `.env` de produção e, depois de subir, abra o hub numa aba anônima: a tela de login deve ter só **Entrar com GitHub**.
+- [ ] **HTTPS na frente do hub.** O cookie de sessão sai com `Secure` (`HUB_COOKIE_SECURE=true`, o padrão). Servido por http, o navegador descarta o cookie e o login parece funcionar, mas volta para a tela de login. Não desligue `HUB_COOKIE_SECURE` em produção.
+- [ ] **`HUB_GITHUB_REDIRECT_URI` igual ao callback do GitHub App.** Use o endereço público da FENG, `https://<endereço do hub>/api/v1/auth/github/callback`, exatamente igual ao *Callback URL* cadastrado no app (esquema, domínio e caminho). Se diferir em um caractere, o login falha na volta do GitHub.
+- [ ] **Resolver do nginx (`web/nginx.conf`).** A linha `resolver 127.0.0.11` é o DNS interno do Docker Compose e o `hub-web` chama a API pelo nome `hub-api`. Em Docker Compose, nada a fazer. Em outro orquestrador (Kubernetes, ECS), troque o resolver pelo DNS de lá e o nome pelo do serviço da API; senão todo `/api` responde 502.
+
+**Avisos no Discord** (sem isso o hub funciona, mas ninguém recebe aviso; veja [Alertas no Discord](#alertas-no-discord))
+
+- [ ] **Bot e canal da FENG.** Crie o app e o bot no servidor da FENG, convide o bot com *View Channels* e *Send Messages* e preencha `HUB_DISCORD_BOT_TOKEN`, `HUB_DISCORD_ALERT_CHANNEL_ID` e `HUB_DISCORD_DBA_ROLE_ID` (o cargo do time de banco). Sem o token, o `hub-notifier` fica parado e não manda nada.
+- [ ] **`HUB_DISCORD_REDIRECT_URI` no mesmo host do login do GitHub.** `https://<endereço do hub>/api/v1/me/discord/callback`, igual ao *Redirect* cadastrado no app do Discord (OAuth2) e com o mesmo endereço de `HUB_GITHUB_REDIRECT_URI`. Com hosts diferentes (por exemplo localhost e 127.0.0.1), o vínculo volta para o login. `HUB_DISCORD_CLIENT_ID` e `HUB_DISCORD_CLIENT_SECRET` são os do mesmo app.
+- [ ] **`HUB_PUBLIC_URL`.** O endereço público do hub, usado nos botões **Abrir** das mensagens. Sem ele, o botão some e o título vira texto.
+- [ ] **Horário útil do lembrete.** Ajuste `HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS` e `HUB_BUSINESS_TZ` para o expediente da FENG; o lembrete da Fila do DBA só sai nesse horário e depois de `HUB_DBA_STALE_BUSINESS_HOURS` horas úteis paradas.
+- [ ] **Quem recebe DM vincula a conta.** Cada pessoa faz o vínculo em **Integrações → Discord**; quem não vinculou não recebe DM (o aviso fica `skipped`).
+
+**Conferir**
+
+- [ ] **Front e API no mesmo endereço.** O cookie é `SameSite=Strict`: o front não pode ficar num domínio e a API em outro. O `hub-web` já repassa `/api`; um proxy a mais na frente deve manter isso.
+- [ ] **Proxy na frente do `hub-web`.** O nginx repassa só o `X-Forwarded-For`, não o `X-Forwarded-Proto`. Teste o login atrás do proxy real antes da virada.
+- [ ] **Logo.** A de `web/public/logo-data-team.svg` é provisória: troque pelo arquivo oficial, com o mesmo nome.
+- [ ] **Usuário `hub-inicial`.** Entra sem segredo: cadastre o pessoal na aba **Gestão** e exclua o usuário em seguida (veja [Usuário inicial](#usuário-inicial-configurar-uma-instalação-nova)).
+
+O tema (Sistema, Claro ou Escuro) fica no navegador de cada pessoa; não há nada para configurar no servidor.
 
 ### Integração com IA (Claude Code, Cursor, VS Code)
 
