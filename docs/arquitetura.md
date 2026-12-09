@@ -22,6 +22,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) e termina. | `db/liquibase/Dockerfile` |
 | `hub-seed` | Aplica o seed de desenvolvimento (`db/seed/dev_seed.sql`: usuários) a cada subida, depois do `hub-migrate`, e termina. A `hub-api` só sobe depois dele. | imagem `postgres:16` |
 | `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
+| `hub-notifier` | Alertas no Discord pelas regras da Gestão > Alertas: cruza os eventos (`alert_events`) com as regras (`alert_rules`), grava e manda as entregas (`notifications`, canal e DM) e os lembretes periódicos da Fila do DBA. Sem `HUB_DISCORD_BOT_TOKEN`, fica parado. | `backend/Dockerfile` |
 
 Não há banco de destino no compose: o gestor cadastra os bancos na tela de Gestão (aba Bancos), com a senha cifrada no banco do hub (`HUB_SECRETS_KEY`). Os testes sobem um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) pelo `docker-compose.test.yaml`.
 
@@ -60,8 +61,10 @@ sequenceDiagram
     participant CDB as check-db
     participant D as hub-deployer
     participant TDB as banco de destino
+    participant N as hub-notifier
+    participant DC as Discord
     rect rgba(59, 91, 219, 0.12)
-        Note over P,TDB: 1. Login
+        Note over P,DC: 1. Login
         P->>API: GET /auth/github/login → 302 para o GitHub (state em cookie)
         P->>API: GET /auth/github/callback?code&state (volta do GitHub)
         API->>API: GitHub: troca o code, GET /user, membro ativo da org? (token descartado)
@@ -70,7 +73,7 @@ sequenceDiagram
         P->>API: GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)
     end
     rect rgba(59, 91, 219, 0.12)
-        Note over P,TDB: 2. Criar requisição
+        Note over P,DC: 2. Criar requisição
         P->>API: GET /scopes, /scopes/#123;escopo#125;/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo runner, 4b)
         API->>DB: scope_schema (colunas, índices, FKs, sequências)
         P->>API: POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar
@@ -79,8 +82,8 @@ sequenceDiagram
         API->>DB: INSERT requests (created_via = web, awaiting_publish | generation_failed)
     end
     rect rgba(25, 113, 194, 0.12)
-        Note over P,TDB: 2b. Criar pelo MCP (Claude Code, Cursor, VS Code)
-        P->>API: Integrar ao Claude: POST /me/tokens → chave hub_... (aparece uma vez)
+        Note over P,DC: 2b. Criar pelo MCP (Claude Code, Cursor, VS Code)
+        P->>API: Integrações → Integrar a IA: POST /me/tokens → chave hub_... (aparece uma vez)
         API->>DB: INSERT api_tokens (só o SHA-256)
         AI->>API: POST /api/v1/mcp (Bearer hub_...): listar_escopos, descrever_schema
         API->>DB: a cada ferramenta: chave válida, dono ativo (e na org), last_used_at
@@ -89,13 +92,13 @@ sequenceDiagram
         API->>DB: INSERT requests (created_via = mcp), segue na etapa 3
     end
     rect rgba(47, 158, 68, 0.12)
-        Note over P,TDB: 3. Publicar no Git
+        Note over P,DC: 3. Publicar no Git
         W->>DB: pega requests awaiting_publish (SKIP LOCKED)
         W->>GIT: push branch migration/#lt;id#gt;-#lt;slug#gt; (commit da pessoa)
         W->>DB: INSERT migrations + check_runs queued, status awaiting_checks
     end
     rect rgba(232, 89, 12, 0.12)
-        Note over P,TDB: 4. Checar
+        Note over P,DC: 4. Checar
         R->>DB: pega check_runs queued (SKIP LOCKED), status checking
         R->>GIT: git show: arquivos da main + do PR
         R->>CDB: CREATE DATABASE run_#lt;id#gt; TEMPLATE main_#lt;escopo#gt;_#lt;v0#gt;_v#lt;N#gt; (a v0 + as versões do escopo)
@@ -104,7 +107,7 @@ sequenceDiagram
         R->>DB: result + status: awaiting_dba | rejected (+ decisão automática)
     end
     rect rgba(232, 89, 12, 0.12)
-        Note over P,TDB: 4b. Estado do schema por escopo (runner com a fila vazia)
+        Note over P,DC: 4b. Estado do schema por escopo (runner com a fila vazia)
         R->>DB: escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova
         R->>GIT: git show main:baselines/#lt;escopo#gt;.sql (a v0) e os arquivos das versões
         R->>CDB: baseline_#lt;sha#gt; (a v0) → main_#lt;escopo#gt;_#lt;v0#gt;_v#lt;N#gt;: liquibase update (whitelabel or #lt;cliente#gt;)
@@ -112,19 +115,19 @@ sequenceDiagram
         R->>DB: UPSERT scope_schema (columns, objects, main_version)
     end
     rect rgba(156, 54, 181, 0.12)
-        Note over P,TDB: 5. Revisão do DBA
+        Note over P,DC: 5. Revisão do DBA
         P->>API: POST /migrations/#123;id#125;/decisions (quatro olhos, irreversível pede confirmação)
         API->>DB: INSERT decisions, status approved | rejected
     end
     rect rgba(201, 42, 42, 0.12)
-        Note over P,TDB: 6. Merge
+        Note over P,DC: 6. Merge
         P->>API: POST /requests/#123;id#125;/merge (pede can_merge)
         API->>DB: nextval(migration_version_seq) → versão N
         API->>GIT: push main: merge --no-ff + changelogs/changelog.yaml
         API->>DB: version_number, merge_commit_sha, status merged
     end
     rect rgba(12, 133, 153, 0.12)
-        Note over P,TDB: 7. Deploy (linear: até a versão N)
+        Note over P,DC: 7. Deploy (linear: até a versão N)
         P->>API: GET /target-databases/#123;id#125;/pending (prévia: SQL do check e o motivo se fora da ordem)
         P->>API: POST /deployments #123;target_database_id, to_version, override_reason?#125;
         API->>DB: regras: can_deploy_#lt;env#gt;, ordem dev → stg → prod (409 com o motivo, DBA fura com motivo)
@@ -136,32 +139,47 @@ sequenceDiagram
         D->>DB: succeeded | failed (+ canceled nas seguintes), log
     end
     rect rgba(95, 61, 196, 0.12)
-        Note over P,TDB: 8. Reverter uma versão (para a frente)
+        Note over P,DC: 8. Reverter uma versão (para a frente)
         P->>API: POST /versions/#123;n#125;/revert
         API->>DB: INSERT requests 'Reverte vN' (SQL = rollback da versão, reverts_version = N)
         API->>API: segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem
     end
     rect rgba(134, 142, 150, 0.12)
-        Note over P,TDB: 9. Rollback de emergência (só o banco, sem requisição)
+        Note over P,DC: 9. Rollback de emergência (só o banco, sem requisição)
         P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125; (pede can_deploy_#lt;env#gt;)
         API->>DB: INSERT deployments rollback, da maior para a menor
         D->>TDB: liquibase rollback-count --count=1
         D->>DB: succeeded | failed, log: a versão volta a ser pendente
     end
     rect rgba(230, 119, 0, 0.12)
-        Note over P,TDB: 10. Gestão (só gestor: can_manage_users)
+        Note over P,DC: 10. Gestão (só gestor: can_manage_users)
         P->>API: GET /users?q&page (8 por página, busca por login ou nome)
         P->>API: PATCH /users #123;changes#125; (as chaves acumuladas, em lote)
         API->>API: regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca
         API->>DB: UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)
     end
     rect rgba(230, 119, 0, 0.12)
-        Note over P,TDB: 11. Escopos e bancos (só gestor: Gestão → Escopos)
+        Note over P,DC: 11. Escopos e bancos (só gestor: Gestão → Escopos)
         P->>API: POST /admin/scopes #123;name, sql#125;: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)
         API->>GIT: commit na main: baselines/#lt;escopo#gt;.sql (a v0 é fixa: não há como trocar)
         API->>DB: INSERT scopes + baselines (uma v0 por escopo), scope_schema refeito pelo runner (4b)
         P->>API: POST /admin/target-databases #123;client = escopo, ambiente, host, porta, banco, usuário, senha#125;
         API->>DB: INSERT target_databases (escopo precisa existir, senha cifrada com HUB_SECRETS_KEY)
+    end
+    rect rgba(88, 101, 242, 0.12)
+        Note over P,DC: 12. Alertas no Discord (hub-notifier)
+        P->>API: Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)
+        P->>API: GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)
+        API->>DB: UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)
+        P->>API: Gestão → Alertas: GET /alerts/catalog, /alerts/discord (canais, cargos, emojis), POST /alerts/rules
+        API->>DB: INSERT alert_rules (evento, filtros, canal, cargos, pessoas, DMs, template da mensagem)
+        API->>DB: em cada etapa do fluxo (requisição, deploy, drift, permissões): INSERT alert_events na mesma transação, só se há regra ativa
+        N->>DB: pega alert_events não processados (SKIP LOCKED), cruza com as regras e os filtros
+        N->>DB: INSERT notifications: uma entrega de canal e uma por DM, com a mensagem pronta
+        N->>DC: manda cada entrega (Components V2 ou embed) | DM fechada: só um aviso no canal do sistema, 1x/dia
+        N->>DB: sent | nova tentativa com espera (429, rede) | failed (4xx ou depois de 8)
+        N->>DB: no horário útil, para cada regra queue.dba_stale: Fila do DBA parada há mais de N h úteis? (lock consultivo)
+        N->>DC: lembrete no canal da regra, UPSERT dba_queue_reminders (por regra)
     end
 ```
 
@@ -255,12 +273,27 @@ O check copia o modelo e roda `update` das versões mesmo assim: se entrou uma v
 ela é aplicada ali, e o modelo novo é montado na próxima vez. Depois aplica só o changeset da requisição. O estado do
 schema (`hub.scope_schema`) é lido do mesmo modelo.
 
+## Alertas no Discord
+
+Os alertas são regras que o gestor monta em **Gestão → Alertas**, sem código: um evento, os destinos e a mensagem. Para receber DMs, a pessoa vincula a conta do Discord em **Integrações → Discord**.
+
+- **Vínculo:** OAuth2 do Discord só com o escopo `identify` (o hub lê o ID e o nome de usuário e descarta o token). O cookie de sessão é `SameSite=Strict` e não volta na navegação que vem do Discord, então quem está vinculando vai no `state`, assinado com o segredo da sessão, num cookie `Lax` próprio. Uma conta do Discord vale para uma pessoa só. Quem está usando "entrar como" não vincula nem desvincula.
+- **Catálogo de eventos (`app/alerts/catalog.py`):** 22 eventos cobrindo o fluxo inteiro, em grupos: Requisição (criada, corrigida, falha na geração, falha ao publicar, reprovada nos checks, entrou na Fila do DBA, aprovada, reprovada pelo DBA, merge), Fila do DBA (parada há N horas úteis, periódico), Deploy (pedido, concluído, falhou, cancelado), Drift (detectado, erro na comparação, correção proposta, aprovada, recusada, aplicada, falhou) e Gestão (permissões alteradas). Cada evento diz as variáveis que a mensagem pode usar (com um exemplo para a prévia), os links possíveis dos botões e os filtros que aceita.
+- **Regra (`hub.alert_rules`):** evento; filtros (`conditions`: escopos, ambientes, tipo de deploy, cor do drift, "não avisar quem fez", "merge só para quem pediu sem `can_merge`"); destinos: um canal do servidor, cargos e pessoas marcados no canal, DM para pessoas escolhidas, para quem pediu e para quem fez; o template da mensagem; `params` (as horas úteis do lembrete). A validação (`app/alerts/template.py`) recusa regra sem destino, cargo ou pessoa marcada sem canal, variável que o evento não tem, filtro ou link que o evento não aceita.
+- **Mensagem (`app/alerts/render.py`):** layout novo (Components V2: bloco com barra de cor, título com emoji e link, descrição, campos, imagem, botões e rodapé com a data e a hora no fuso de quem lê) ou antigo (embed). Cor livre, emoji unicode ou do servidor, `{{variáveis}}` em todo texto, `{{cargos}}` e `{{pessoas}}` para as menções. No canal só são marcados os cargos e as pessoas da regra (`allowed_mentions`); a DM não marca ninguém.
+- **Eventos (`hub.alert_events`):** o código chama `alerts.emit` onde a coisa acontece, na mesma transação da mudança, então o alerta nunca se perde nem sai de uma mudança desfeita. Só grava se existe regra ativa para o evento. Para não repetir aviso: drift detectado só quando a cor muda em relação à comparação anterior, erro de drift e falha ao publicar só na primeira vez seguida, deploy pedido e cancelado uma vez por lote.
+- **Entregas (`hub-notifier`):** cruza cada evento com as regras ativas, confere os filtros, monta a mensagem e grava as entregas em `hub.notifications` (uma de canal e uma por DM, com a mensagem pronta e a regra de origem). Depois manda cada uma pela API REST do Discord (sem gateway). Limite de envio (429) e erro de rede tentam de novo com espera crescente; erro 4xx do Discord (canal apagado, sem permissão) fica `failed` na hora, e depois de 8 tentativas também.
+- **DM fechada (erro 50007):** o conteúdo da DM nunca vai para o canal. O bot só avisa no canal do sistema (`HUB_DISCORD_ALERT_CHANNEL_ID`), marcando a pessoa, que tentou falar com ela, no máximo uma vez por dia.
+- **Lembrete da Fila do DBA (`queue.dba_stale`):** a cada `HUB_DBA_REMINDER_CHECK_MINUTES`, dentro do horário útil (`HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS`, `HUB_BUSINESS_TZ`), cada regra desse evento procura requisições em `awaiting_dba` há `params.stale_hours` horas úteis ou mais (contadas desde `requests.awaiting_dba_since`) e manda uma mensagem com até 10 (cada uma com o botão **Abrir**) e "e mais N"; `dba_queue_reminders` guarda, por regra, quando cada uma foi lembrada. Um lock consultivo evita lembrete duplicado com mais de um notifier.
+- **Regras de fábrica:** o changeset 0029 cria, editáveis, as regras com o texto dos avisos que existiam antes: as DMs de quem pediu (entrou na Fila do DBA, reprovada nos checks, aprovada, reprovada pelo DBA, falha na geração, merge feito por outra pessoa) e o lembrete da Fila do DBA (6 h úteis). Na primeira subida, o notifier copia `HUB_DISCORD_ALERT_CHANNEL_ID` e `HUB_DISCORD_DBA_ROLE_ID` para o lembrete, se ele ainda não tem canal.
+- **Teste:** no editor, **Enviar teste** manda a mensagem com os valores de exemplo, marcada como teste, para o canal da regra ou para a DM de quem está editando (sempre com confirmação).
+
 ## Onde está cada parte no código
 
 | Etapa | Código |
 | --- | --- |
 | Login e sessão | [`backend/app/auth.py`](../backend/app/auth.py) |
-| Integração com IA: chaves pessoais e servidor MCP | [`backend/app/tokens.py`](../backend/app/tokens.py), [`backend/app/routes/tokens.py`](../backend/app/routes/tokens.py), [`backend/app/mcp_server.py`](../backend/app/mcp_server.py), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx), [`plugin/`](../plugin/) |
+| Integração com IA (Integrações → Integrar a IA): chaves pessoais e servidor MCP | [`backend/app/tokens.py`](../backend/app/tokens.py), [`backend/app/routes/tokens.py`](../backend/app/routes/tokens.py), [`backend/app/mcp_server.py`](../backend/app/mcp_server.py), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx), [`plugin/`](../plugin/) |
 | Criar e corrigir a requisição, prévia, merge | [`backend/app/routes/requests.py`](../backend/app/routes/requests.py) |
 | Geração do arquivo (função pura) | [`backend/app/generation.py`](../backend/app/generation.py) |
 | Publicação no Git | [`backend/app/worker.py`](../backend/app/worker.py), [`backend/app/git/`](../backend/app/git/) |
@@ -272,6 +305,7 @@ schema (`hub.scope_schema`) é lido do mesmo modelo.
 | Bancos de destino, deploy, rollback de emergência e matriz de versões | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
 | Drift: diferenças, SQL de volta e conferência pelo catálogo | [`backend/app/drift.py`](../backend/app/drift.py), [`backend/app/schema_catalog.py`](../backend/app/schema_catalog.py) |
 | Drift: comparação no deployer (esperado, foto, volta na cópia, cor), correção aprovada pelo DBA, API e aba Drift | [`backend/app/deployer/drift_job.py`](../backend/app/deployer/drift_job.py), [`backend/app/routes/drift.py`](../backend/app/routes/drift.py), [`web/src/components/DriftPanel.tsx`](../web/src/components/DriftPanel.tsx) |
+| Alertas no Discord: vínculo da conta, regras (Gestão → Alertas), eventos, montagem da mensagem, envio e lembrete da Fila do DBA | [`backend/app/routes/discord.py`](../backend/app/routes/discord.py), [`backend/app/discord_oauth.py`](../backend/app/discord_oauth.py), [`backend/app/alerts/`](../backend/app/alerts/), [`backend/app/routes/alerts.py`](../backend/app/routes/alerts.py), [`backend/app/notifier/`](../backend/app/notifier/), [`web/src/pages/GestaoAlertas.tsx`](../web/src/pages/GestaoAlertas.tsx), [`web/src/alerts/`](../web/src/alerts/), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx) |
 | Banco do hub | [`db/changelog/changes/`](../db/changelog/changes/) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |
 | Front | [`web/`](../web/); o construtor da requisição em [`web/src/components/guided/`](../web/src/components/guided/) |

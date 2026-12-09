@@ -11,6 +11,8 @@ dependencies = [
     "httpx>=0.27,<1",
     "pyjwt[crypto]>=2.8,<3",
     "mcp>=1.10,<2",
+    # Fusos horários para o horário útil do lembrete (a imagem slim não garante o /usr/share/zoneinfo).
+    "tzdata>=2024.1",
     # Dependência indireta (telemetria do FastAPI): a 1.46 mudou a assinatura de get_logger e toda requisição dava
     # 500 (TypeError em fastapi/telemetry). Tirar o teto quando o FastAPI acompanhar.
     "opentelemetry-api<1.46",
@@ -24,7 +26,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["app", "app.routes", "app.git", "app.runner", "app.deployer"]
+packages = ["app", "app.routes", "app.git", "app.runner", "app.deployer", "app.notifier", "app.alerts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

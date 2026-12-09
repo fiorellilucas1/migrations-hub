@@ -24,6 +24,11 @@ backend/
     baselines.py            baseline (versão 0) de cada escopo no repositório de changelogs
     drift.py                drift (função pura): dois pg_dump -> diferenças por objeto e o SQL de volta e de aceite
     schema_catalog.py       foto do schema pelo catálogo: o juiz do "voltou igual?" na volta de um drift
+    discord_oauth.py        OAuth2 do Discord (escopo identify) para o vínculo da conta
+    alerts/                 alertas configuráveis: emit (evento na mesma transação), catálogo de eventos e variáveis,
+                            template e validação da regra, montagem da mensagem (Components V2 ou embed), engine
+    notifier/               hub-notifier: eventos -> entregas pelas regras, envio (canal e DM), lembrete da Fila do
+                            DBA, horas úteis
   tests/                    pytest
   Dockerfile                imagem da API e do worker
   runner.Dockerfile         imagem do runner e do deployer (Liquibase + Python + cliente do Postgres)
@@ -80,6 +85,15 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_SECRETS_KEY` | Chave (Fernet, 32 bytes em base64 urlsafe) que cifra as senhas dos bancos cadastrados na Gestão. Só a API e o deployer têm. Trocar obriga a cadastrar as senhas de novo | — |
 | `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | Só nos testes (`docker-compose.test.yaml`): a conexão dos bancos fictícios pelo `connection_ref` (`secret/clientea-dev` → `HUB_TARGET_CLIENTEA_DEV_*`) | — |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
+| `HUB_PUBLIC_URL` | Endereço público do hub: links que o MCP devolve e botões das mensagens no Discord (sem ele, sem botão) | vazio |
+| `HUB_DISCORD_CLIENT_ID`, `HUB_DISCORD_CLIENT_SECRET` | Do app do Discord (OAuth2), para o vínculo da conta. Sem eles, a aba Discord diz que não está configurado | — |
+| `HUB_DISCORD_REDIRECT_URI` | Callback cadastrado nos Redirects do app: `<hub>/api/v1/me/discord/callback`, no mesmo host do `HUB_GITHUB_REDIRECT_URI` | — |
+| `HUB_DISCORD_BOT_TOKEN` | Token do bot. Sem ele, o `hub-notifier` fica parado e nada é mandado | — |
+| `HUB_DISCORD_GUILD_ID` | Servidor do bot: a tela Gestão → Alertas lista os canais, cargos e emojis dele. Sem ele, as regras são montadas sem a lista | — |
+| `HUB_DISCORD_ALERT_CHANNEL_ID`, `HUB_DISCORD_DBA_ROLE_ID` | Canal do sistema (aviso de DM fechada). Na primeira subida, canal e cargo também são copiados para a regra de fábrica do lembrete da Fila do DBA; depois, quem manda é a regra | — |
+| `HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS`, `HUB_BUSINESS_TZ` | Horário útil do lembrete: horas, dias (1 = segunda) e fuso | `09:00-18:00`, `1-5`, `America/Sao_Paulo` |
+| `HUB_DBA_STALE_BUSINESS_HOURS` | Horas úteis na Fila do DBA para a requisição entrar no lembrete. Só copiado uma vez para a regra de fábrica do lembrete; depois, vale o que está na regra (Gestão → Alertas) | `6` |
+| `HUB_DBA_REMINDER_CHECK_MINUTES`, `HUB_NOTIFIER_POLL_SECONDS` | De quanto em quanto tempo o notifier confere a fila do DBA (minutos) e a fila de avisos (segundos) | `30`, `5` |
 
 ## Testes
 

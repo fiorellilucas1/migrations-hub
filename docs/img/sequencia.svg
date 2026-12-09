@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2085 3138" width="2085" height="3138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2495 3608" width="2495" height="3608" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Fluxo do hub em sequência</title>
 <desc>Mensagens entre a pessoa (front), um cliente de IA pelo MCP, os serviços do hub e os bancos: login, criar a requisição pela tela (navegando pelo schema, com a prévia) ou pelo MCP (chave pessoal e prévia obrigatória), publicar no Git, o estado do schema por escopo (v0 + versões), checar (com o lint e a captura do SQL de rollback), revisão do DBA, merge, deploy linear até a versão N na ordem dev → stg → prod, reverter uma versão para a frente (uma requisição que vira versão nova), o rollback de emergência, só no banco, e a tela Gestão, onde o gestor muda as permissões e cadastra os escopos (com a v0) e os bancos de cada escopo.</desc>
 <style>
@@ -8,63 +8,71 @@
 @media (prefers-color-scheme: dark){.bg{fill:#0d1117}.lane{fill:#16223b;stroke:#6d8cff}.lname,.lbl{fill:#e6edf3}.life{stroke:#484f58}.arrow{stroke:#9198a1}.head{fill:#9198a1}}
 </style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
-<rect class="bg" x="0" y="0" width="2085" height="3138"/>
-<rect x="14" y="96" width="2057" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
+<rect class="bg" x="0" y="0" width="2495" height="3608"/>
+<rect x="14" y="96" width="2467" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="117" fill="#3b5bdb">1. Login</text>
-<rect x="14" y="372" width="2057" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
+<rect x="14" y="372" width="2467" height="260" rx="10" fill="#3b5bdb" fill-opacity="0.05" stroke="#3b5bdb" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="393" fill="#3b5bdb">2. Criar requisição</text>
-<rect x="14" y="648" width="2057" height="284" rx="10" fill="#1971c2" fill-opacity="0.05" stroke="#1971c2" stroke-opacity="0.45"/>
+<rect x="14" y="648" width="2467" height="284" rx="10" fill="#1971c2" fill-opacity="0.05" stroke="#1971c2" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="669" fill="#1971c2">2b. Criar pelo MCP (Claude Code, Cursor, VS Code)</text>
-<rect x="14" y="948" width="2057" height="148" rx="10" fill="#2f9e44" fill-opacity="0.05" stroke="#2f9e44" stroke-opacity="0.45"/>
+<rect x="14" y="948" width="2467" height="148" rx="10" fill="#2f9e44" fill-opacity="0.05" stroke="#2f9e44" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="969" fill="#2f9e44">3. Publicar no Git</text>
-<rect x="14" y="1112" width="2057" height="250" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
+<rect x="14" y="1112" width="2467" height="250" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1133" fill="#e8590c">4. Checar</text>
-<rect x="14" y="1378" width="2057" height="216" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
+<rect x="14" y="1378" width="2467" height="216" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1399" fill="#e8590c">4b. Estado do schema por escopo (runner com a fila vazia)</text>
-<rect x="14" y="1610" width="2057" height="114" rx="10" fill="#9c36b5" fill-opacity="0.05" stroke="#9c36b5" stroke-opacity="0.45"/>
+<rect x="14" y="1610" width="2467" height="114" rx="10" fill="#9c36b5" fill-opacity="0.05" stroke="#9c36b5" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1631" fill="#9c36b5">5. Revisão do DBA</text>
-<rect x="14" y="1740" width="2057" height="182" rx="10" fill="#c92a2a" fill-opacity="0.05" stroke="#c92a2a" stroke-opacity="0.45"/>
+<rect x="14" y="1740" width="2467" height="182" rx="10" fill="#c92a2a" fill-opacity="0.05" stroke="#c92a2a" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1761" fill="#c92a2a">6. Merge</text>
-<rect x="14" y="1938" width="2057" height="352" rx="10" fill="#0c8599" fill-opacity="0.05" stroke="#0c8599" stroke-opacity="0.45"/>
+<rect x="14" y="1938" width="2467" height="352" rx="10" fill="#0c8599" fill-opacity="0.05" stroke="#0c8599" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1959" fill="#0c8599">7. Deploy (linear: até a versão N)</text>
-<rect x="14" y="2306" width="2057" height="158" rx="10" fill="#5f3dc4" fill-opacity="0.05" stroke="#5f3dc4" stroke-opacity="0.45"/>
+<rect x="14" y="2306" width="2467" height="158" rx="10" fill="#5f3dc4" fill-opacity="0.05" stroke="#5f3dc4" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="2327" fill="#5f3dc4">8. Reverter uma versão (para a frente)</text>
-<rect x="14" y="2480" width="2057" height="182" rx="10" fill="#868e96" fill-opacity="0.05" stroke="#868e96" stroke-opacity="0.45"/>
+<rect x="14" y="2480" width="2467" height="182" rx="10" fill="#868e96" fill-opacity="0.05" stroke="#868e96" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="2501" fill="#868e96">9. Rollback de emergência (só o banco, sem requisição)</text>
-<rect x="14" y="2678" width="2057" height="192" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
+<rect x="14" y="2678" width="2467" height="192" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="2699" fill="#e67700">10. Gestão (só gestor: can_manage_users)</text>
-<rect x="14" y="2886" width="2057" height="216" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
+<rect x="14" y="2886" width="2467" height="216" rx="10" fill="#e67700" fill-opacity="0.05" stroke="#e67700" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="2907" fill="#e67700">11. Escopos e bancos (só gestor: Gestão → Escopos)</text>
-<line class="life" x1="120" y1="70" x2="120" y2="3128"/>
+<rect x="14" y="3118" width="2467" height="454" rx="10" fill="#5865f2" fill-opacity="0.05" stroke="#5865f2" stroke-opacity="0.45"/>
+<text class="stitle" x="30" y="3139" fill="#5865f2">12. Alertas no Discord (hub-notifier)</text>
+<line class="life" x1="120" y1="70" x2="120" y2="3598"/>
 <rect class="lane" x="28" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="120" y="53" text-anchor="middle">Pessoa / front</text>
-<line class="life" x1="325" y1="70" x2="325" y2="3128"/>
+<line class="life" x1="325" y1="70" x2="325" y2="3598"/>
 <rect class="lane" x="233" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="325" y="53" text-anchor="middle">Claude (MCP)</text>
-<line class="life" x1="530" y1="70" x2="530" y2="3128"/>
+<line class="life" x1="530" y1="70" x2="530" y2="3598"/>
 <rect class="lane" x="438" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="530" y="53" text-anchor="middle">hub-api</text>
-<line class="life" x1="735" y1="70" x2="735" y2="3128"/>
+<line class="life" x1="735" y1="70" x2="735" y2="3598"/>
 <rect class="lane" x="643" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="735" y="53" text-anchor="middle">hub-db</text>
-<line class="life" x1="940" y1="70" x2="940" y2="3128"/>
+<line class="life" x1="940" y1="70" x2="940" y2="3598"/>
 <rect class="lane" x="848" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="940" y="53" text-anchor="middle">hub-worker</text>
-<line class="life" x1="1145" y1="70" x2="1145" y2="3128"/>
+<line class="life" x1="1145" y1="70" x2="1145" y2="3598"/>
 <rect class="lane" x="1053" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1145" y="53" text-anchor="middle">hub-git</text>
-<line class="life" x1="1350" y1="70" x2="1350" y2="3128"/>
+<line class="life" x1="1350" y1="70" x2="1350" y2="3598"/>
 <rect class="lane" x="1258" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1350" y="53" text-anchor="middle">hub-runner</text>
-<line class="life" x1="1555" y1="70" x2="1555" y2="3128"/>
+<line class="life" x1="1555" y1="70" x2="1555" y2="3598"/>
 <rect class="lane" x="1463" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1555" y="53" text-anchor="middle">check-db</text>
-<line class="life" x1="1760" y1="70" x2="1760" y2="3128"/>
+<line class="life" x1="1760" y1="70" x2="1760" y2="3598"/>
 <rect class="lane" x="1668" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1760" y="53" text-anchor="middle">hub-deployer</text>
-<line class="life" x1="1965" y1="70" x2="1965" y2="3128"/>
+<line class="life" x1="1965" y1="70" x2="1965" y2="3598"/>
 <rect class="lane" x="1873" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1965" y="53" text-anchor="middle">banco de destino</text>
+<line class="life" x1="2170" y1="70" x2="2170" y2="3598"/>
+<rect class="lane" x="2078" y="24" width="184" height="46" rx="8"/>
+<text class="lname" x="2170" y="53" text-anchor="middle">hub-notifier</text>
+<line class="life" x1="2375" y1="70" x2="2375" y2="3598"/>
+<rect class="lane" x="2283" y="24" width="184" height="46" rx="8"/>
+<text class="lname" x="2375" y="53" text-anchor="middle">Discord</text>
 <line class="arrow" x1="120" y1="142" x2="526" y2="142" marker-end="url(#a)"/>
 <text class="lbl" x="130" y="136">GET /auth/github/login → 302 para o GitHub (state em cookie)</text>
 <line class="arrow" x1="120" y1="176" x2="526" y2="176" marker-end="url(#a)"/>
@@ -90,7 +98,7 @@
 <line class="arrow" x1="530" y1="598" x2="731" y2="598" marker-end="url(#a)"/>
 <text class="lbl" x="540" y="592">INSERT requests (created_via = web; awaiting_publish | generation_failed)</text>
 <line class="arrow" x1="120" y1="694" x2="526" y2="694" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="688">Integrar ao Claude: POST /me/tokens → chave hub_... (aparece uma vez)</text>
+<text class="lbl" x="130" y="688">Integrações → Integrar a IA: POST /me/tokens → chave hub_... (aparece uma vez)</text>
 <line class="arrow" x1="530" y1="728" x2="731" y2="728" marker-end="url(#a)"/>
 <text class="lbl" x="540" y="722">INSERT api_tokens (só o SHA-256)</text>
 <line class="arrow" x1="325" y1="762" x2="526" y2="762" marker-end="url(#a)"/>
@@ -193,4 +201,28 @@
 <text class="lbl" x="130" y="3028">POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}</text>
 <line class="arrow" x1="530" y1="3068" x2="731" y2="3068" marker-end="url(#a)"/>
 <text class="lbl" x="540" y="3062">INSERT target_databases (escopo precisa existir; senha cifrada com HUB_SECRETS_KEY)</text>
+<line class="arrow" x1="120" y1="3164" x2="526" y2="3164" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="3158">Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)</text>
+<line class="arrow" x1="120" y1="3198" x2="526" y2="3198" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="3192">GET /me/discord/callback?code&amp;state: troca o code, GET /users/@me (token descartado)</text>
+<line class="arrow" x1="530" y1="3232" x2="731" y2="3232" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="3226">UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)</text>
+<line class="arrow" x1="120" y1="3266" x2="526" y2="3266" marker-end="url(#a)"/>
+<text class="lbl" x="130" y="3260">Gestão → Alertas: GET /alerts/catalog, /alerts/discord (canais, cargos, emojis), POST /alerts/rules</text>
+<line class="arrow" x1="530" y1="3300" x2="731" y2="3300" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="3294">INSERT alert_rules (evento, filtros, canal, cargos, pessoas, DMs, template da mensagem)</text>
+<line class="arrow" x1="530" y1="3334" x2="731" y2="3334" marker-end="url(#a)"/>
+<text class="lbl" x="540" y="3328">em cada etapa do fluxo (requisição, deploy, drift, permissões): INSERT alert_events na mesma transação, só se há regra ativa</text>
+<line class="arrow" x1="2170" y1="3368" x2="739" y2="3368" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="3362">pega alert_events não processados (SKIP LOCKED), cruza com as regras e os filtros</text>
+<line class="arrow" x1="2170" y1="3402" x2="739" y2="3402" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="3396">INSERT notifications: uma entrega de canal e uma por DM, com a mensagem pronta</text>
+<line class="arrow" x1="2170" y1="3436" x2="2371" y2="3436" marker-end="url(#a)"/>
+<text class="lbl" x="2180" y="3430">manda cada entrega (Components V2 ou embed) | DM fechada: só um aviso no canal do sistema, 1x/dia</text>
+<line class="arrow" x1="2170" y1="3470" x2="739" y2="3470" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="3464">sent | nova tentativa com espera (429, rede) | failed (4xx ou depois de 8)</text>
+<line class="arrow" x1="2170" y1="3504" x2="739" y2="3504" marker-end="url(#a)"/>
+<text class="lbl" x="745" y="3498">no horário útil, para cada regra queue.dba_stale: Fila do DBA parada há mais de N h úteis? (lock consultivo)</text>
+<line class="arrow" x1="2170" y1="3538" x2="2371" y2="3538" marker-end="url(#a)"/>
+<text class="lbl" x="2180" y="3532">lembrete no canal da regra; UPSERT dba_queue_reminders (por regra)</text>
 </svg>

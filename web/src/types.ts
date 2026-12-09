@@ -50,6 +50,7 @@ export type GitTree = S["GitTree"];
 export type ScopeSchema = S["ScopeSchema"];
 export type ApiToken = S["ApiToken"];
 export type ApiTokenCreated = S["ApiTokenCreated"];
+export type DiscordLink = S["DiscordLink"];
 export type ScopeItem = S["ScopeList"]["items"][number];
 export type GitBranch = GitTree["branches"][number];
 export type GitCommit = GitBranch["commits"][number];

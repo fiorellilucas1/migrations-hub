@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { GestaoEscopos } from "../components/GestaoEscopos";
+import { GestaoAlertas } from "./GestaoAlertas";
 import { Switch } from "../components/Switch";
 import { useSession } from "../session";
 import type { UserAdmin, UserChange } from "../types";
@@ -51,20 +52,25 @@ function lockReason(u: UserAdmin, flag: Flag, isSelf: boolean): string | null {
 const initials = (u: UserAdmin) =>
   (u.name || u.github_login).split(/[\s-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
-/** Gestão: duas abas, Usuários (permissões) e Escopos (cada escopo com a v0 e os bancos dele). Só gestor. */
+/** Gestão: três abas, Usuários (permissões), Escopos (cada escopo com a v0 e os bancos dele) e Alertas (regras do Discord). Só gestor. */
+type Tab = "users" | "targets" | "alerts";
+const TAB_HASH: Record<Tab, string | null> = { users: null, targets: "#escopos", alerts: "#alertas" };
+const tabFromHash = (): Tab => (window.location.hash === "#escopos" ? "targets" : window.location.hash === "#alertas" ? "alerts" : "users");
+
 export function Gestao() {
-  const [tab, setTab] = useState<"users" | "targets">(window.location.hash === "#escopos" ? "targets" : "users");
-  function pick(t: "users" | "targets") {
+  const [tab, setTab] = useState<Tab>(tabFromHash);
+  function pick(t: Tab) {
     setTab(t);
-    window.history.replaceState(null, "", t === "targets" ? "#escopos" : window.location.pathname);
+    window.history.replaceState(null, "", TAB_HASH[t] ?? window.location.pathname);
   }
   return (
     <>
       <div className="page-tabs" role="tablist" aria-label="Gestão">
         <button type="button" role="tab" aria-selected={tab === "users"} onClick={() => pick("users")}>Usuários</button>
         <button type="button" role="tab" aria-selected={tab === "targets"} onClick={() => pick("targets")}>Escopos</button>
+        <button type="button" role="tab" aria-selected={tab === "alerts"} onClick={() => pick("alerts")}>Alertas</button>
       </div>
-      {tab === "users" ? <GestaoUsuarios /> : <GestaoEscopos />}
+      {tab === "users" ? <GestaoUsuarios /> : tab === "targets" ? <GestaoEscopos /> : <GestaoAlertas />}
     </>
   );
 }

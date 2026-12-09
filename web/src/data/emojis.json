@@ -1,0 +1,49 @@
+[
+  { "cat": "Status", "items": [
+    ["✅", "certo ok check done sucesso"], ["❌", "erro x cross errado falha"], ["⚠️", "atenção aviso warning"], ["🔴", "vermelho bola red"], ["🟢", "verde bola green"],
+    ["🟡", "amarelo bola yellow"], ["🔵", "azul bola blue"], ["🟠", "laranja bola orange"], ["🟣", "roxo bola purple"], ["⚫", "preto bola black"],
+    ["ℹ️", "info informação"], ["⏳", "aguardando ampulheta waiting hourglass"], ["⌛", "tempo ampulheta time"], ["🚨", "alarme sirene alert siren"], ["🔥", "fogo fire"],
+    ["🛑", "pare stop"], ["⛔", "proibido bloqueado no entry"], ["🚫", "proibido banned"], ["❗", "exclamação importante"], ["❓", "pergunta question"],
+    ["✔️", "ok visto check"], ["✖️", "x cancelar"], ["➕", "mais adicionar plus"], ["➖", "menos remover minus"], ["🆕", "novo new"],
+    ["🆗", "ok"], ["🔔", "sino notificação bell"], ["🔕", "sino mudo silenciar"], ["💤", "parado dormindo sleep"], ["♻️", "reciclar recycle repetir"]
+  ] },
+  { "cat": "Objetos", "items": [
+    ["🚀", "deploy foguete rocket"], ["🗄️", "banco arquivo database"], ["💾", "disco salvar save"], ["🔧", "correção chave inglesa wrench fix"], ["🛠️", "ferramentas tools"],
+    ["📦", "pacote versão package"], ["🔀", "merge shuffle"], ["🔁", "repetir loop"], ["⏪", "reverter rollback voltar rewind"], ["⏩", "avançar forward"],
+    ["🔍", "busca lupa search"], ["🔎", "busca lupa search"], ["📋", "prancheta fila clipboard"], ["📝", "nota memo escrever"], ["📄", "página documento page"],
+    ["📁", "pasta folder"], ["📂", "pasta aberta folder open"], ["📊", "gráfico chart"], ["📈", "gráfico subindo chart up"], ["📉", "gráfico caindo chart down"],
+    ["🔒", "cadeado permissão lock"], ["🔓", "cadeado aberto unlock"], ["🔑", "chave key"], ["🛡️", "escudo shield segurança"], ["🧭", "drift bússola compass"],
+    ["📣", "megafone aviso megaphone"], ["📢", "alto-falante aviso loudspeaker"], ["📌", "fixar pin"], ["📎", "anexo clipe clip"], ["🔗", "link corrente"],
+    ["⚙️", "configuração engrenagem gear settings"], ["🧰", "caixa de ferramentas toolbox"], ["🧪", "teste experimento test"], ["🧬", "dna schema"], ["🧱", "tijolo brick"],
+    ["💡", "ideia lâmpada idea"], ["🔋", "bateria battery"], ["🔌", "plugue plug"], ["💻", "computador laptop"], ["🖥️", "computador desktop"],
+    ["📡", "antena satélite"], ["🕹️", "joystick"], ["⏱️", "cronômetro stopwatch"], ["⏰", "despertador alarme clock"], ["📅", "calendário data calendar"],
+    ["🗓️", "calendário data"], ["🗑️", "lixeira apagar trash delete"], ["✂️", "tesoura cortar scissors"], ["🏷️", "etiqueta tag label"], ["🔖", "marcador bookmark"],
+    ["📮", "caixa de correio mailbox"], ["📧", "email e-mail"], ["✉️", "carta envelope mail"], ["💬", "mensagem chat balão"], ["🗨️", "mensagem balão"]
+  ] },
+  { "cat": "Pessoas", "items": [
+    ["👀", "olhos revisar eyes"], ["👍", "joinha aprovado thumbs up"], ["👎", "reprovado thumbs down"], ["🙏", "por favor obrigado pray"], ["🎉", "festa celebração party"],
+    ["👋", "tchau oi wave"], ["🤖", "robô bot robot"], ["🧑‍💻", "dev desenvolvedor developer"], ["👨‍💻", "dev desenvolvedor homem"], ["👩‍💻", "dev desenvolvedora mulher"],
+    ["🧑‍🔧", "técnico mecânico"], ["🕵️", "detetive investigar"], ["🙋", "mão levantada pedir"], ["🤝", "acordo aperto de mão handshake"], ["💪", "força músculo strong"],
+    ["👏", "palmas aplauso clap"], ["🤔", "pensando thinking"], ["😅", "suor alívio sweat"], ["😬", "tenso grimace"], ["😱", "susto scream"],
+    ["😀", "feliz sorriso smile"], ["😄", "feliz sorriso"], ["😎", "óculos legal cool"], ["😴", "sono sleep"], ["🥳", "festa party"],
+    ["😢", "triste chorar sad cry"], ["😡", "bravo raiva angry"], ["🤯", "mente explodindo mind blown"], ["🫡", "continência salute"], ["👑", "coroa crown"]
+  ] },
+  { "cat": "Símbolos", "items": [
+    ["⭐", "estrela star"], ["🌟", "estrela brilhando"], ["✨", "brilho sparkles"], ["💥", "explosão boom"], ["⚡", "raio rápido lightning"],
+    ["🌈", "arco-íris rainbow"], ["☀️", "sol sun"], ["🌙", "lua moon"], ["❄️", "gelo neve snow"], ["💧", "gota água drop"],
+    ["❤️", "coração amor heart"], ["💔", "coração partido"], ["💯", "cem 100"], ["🏁", "bandeira chegada finish flag"], ["🚩", "bandeira vermelha red flag"],
+    ["🏳️", "bandeira branca"], ["🎯", "alvo meta target"], ["🏆", "troféu trophy"], ["🥇", "medalha ouro"], ["🎁", "presente gift"],
+    ["🔺", "triângulo vermelho"], ["🔻", "triângulo vermelho baixo"], ["🔸", "losango laranja"], ["🔹", "losango azul"], ["▶️", "play iniciar"],
+    ["⏸️", "pausa pause"], ["⏹️", "parar stop"], ["⏭️", "próximo next"], ["↩️", "voltar retorno return"], ["↪️", "avançar"],
+    ["🔄", "atualizar refresh sync"], ["🔃", "atualizar recarregar"], ["🔼", "subir up"], ["🔽", "descer down"], ["➡️", "seta direita arrow right"],
+    ["⬅️", "seta esquerda arrow left"], ["⬆️", "seta cima arrow up"], ["⬇️", "seta baixo arrow down"], ["#️⃣", "hashtag número"], ["🔢", "números numbers"]
+  ] },
+  { "cat": "Natureza e lugares", "items": [
+    ["🌱", "broto planta novo seedling"], ["🌳", "árvore tree"], ["🍀", "trevo sorte clover"], ["🌍", "mundo terra globe"], ["🏢", "prédio empresa building"],
+    ["🏭", "fábrica factory"], ["🏠", "casa home"], ["🚧", "obra construção construction"], ["🚦", "semáforo traffic light"], ["🚑", "ambulância emergência"],
+    ["🚒", "bombeiro caminhão fire truck"], ["✈️", "avião plane"], ["🚢", "navio ship"], ["🚗", "carro car"], ["🐛", "bug inseto"],
+    ["🐞", "bug joaninha"], ["🦋", "borboleta butterfly"], ["🐢", "tartaruga lento turtle"], ["🐇", "coelho rápido rabbit"], ["🐘", "elefante postgres elephant"],
+    ["🐙", "polvo github octopus"], ["🦊", "raposa fox"], ["🐶", "cachorro dog"], ["🐱", "gato cat"], ["🦉", "coruja owl"],
+    ["☕", "café coffee"], ["🍕", "pizza"], ["🍺", "cerveja beer"], ["🍪", "cookie biscoito"], ["🎂", "bolo cake"]
+  ] }
+]

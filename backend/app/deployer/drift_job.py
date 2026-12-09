@@ -31,7 +31,7 @@ from psycopg import Connection, sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .. import drift, schema_catalog
+from .. import alerts, drift, schema_catalog
 from ..git import GitProvider
 from ..runner import lint as lint_mod
 from ..runner import schema
@@ -110,14 +110,19 @@ def recover_interrupted(hub: Connection) -> int:
         if not hub.execute(LOCK, (r["target_database_id"],)).fetchone()["ok"]:
             continue
         try:
-            if r["what"] == "fix":
-                hub.execute("""UPDATE drift_fixes SET status = 'failed', finished_at = now(),
-                                      reason = 'o deployer parou no meio da correção: confira o banco'
-                               WHERE id = %s AND status = 'running'""", (r["id"],))
-            else:
-                hub.execute("""UPDATE drift_checks SET status = 'error', finished_at = now(),
-                                      log = coalesce(log || E'\n\n', '') || 'O deployer parou no meio desta comparação.'
-                               WHERE id = %s AND status = 'running'""", (r["id"],))
+            with hub.transaction():
+                if r["what"] == "fix":
+                    hub.execute("""UPDATE drift_fixes SET status = 'failed', finished_at = now(),
+                                          reason = 'o deployer parou no meio da correção: confira o banco'
+                                   WHERE id = %s AND status = 'running'""", (r["id"],))
+                    alerts.emit(hub, "drift.fix_failed", target_database_id=r["target_database_id"],
+                                drift_fix_id=r["id"])
+                else:
+                    hub.execute("""UPDATE drift_checks SET status = 'error', finished_at = now(),
+                                          log = coalesce(log || E'\n\n', '') || 'O deployer parou no meio desta comparação.'
+                                   WHERE id = %s AND status = 'running'""", (r["id"],))
+                    alerts.emit(hub, "drift.error", target_database_id=r["target_database_id"],
+                                drift_check_id=r["id"])
             count += 1
         finally:
             hub.execute(UNLOCK, (r["target_database_id"],))
@@ -146,11 +151,13 @@ def check_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig) -> boo
         log.warning("drift %s: %s", job["id"], type(e).__name__)
     text = redact("\n\n".join(out.log), secrets)[-LOG_LIMIT:]
     try:
-        hub.execute("""UPDATE drift_checks SET status = %s, color = %s, expected_versions = %s, items = %s,
-                              script_sql = %s, reasons = %s, log = %s, finished_at = now() WHERE id = %s""",
-                    ("skipped" if out.skipped else "done" if out.color else "error", out.color, out.versions, Jsonb(out.items),
-                     out.script_sql or None, Jsonb(out.reasons), text, job["id"]))
-        sync_fix(hub, job["target_database_id"], job["id"], out)
+        with hub.transaction():
+            hub.execute("""UPDATE drift_checks SET status = %s, color = %s, expected_versions = %s, items = %s,
+                                  script_sql = %s, reasons = %s, log = %s, finished_at = now() WHERE id = %s""",
+                        (_status(out), out.color, out.versions, Jsonb(out.items),
+                         out.script_sql or None, Jsonb(out.reasons), text, job["id"]))
+            emit_check(hub, job["target_database_id"], job["id"], out)
+            sync_fix(hub, job["target_database_id"], job["id"], out)
     finally:
         hub.execute(UNLOCK, (job["target_database_id"],))
     log.info("drift %s terminou: %s", job["id"], "skipped" if out.skipped else out.color or "error")
@@ -161,6 +168,22 @@ def check_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig) -> boo
 
 def _status(out: Outcome) -> str:
     return "skipped" if out.skipped else "done" if out.color else "error"
+
+
+def emit_check(hub: Connection, target_database_id: int, check_id: int, out: Outcome) -> None:
+    """Alerta da comparação, só quando o resultado muda em relação à anterior do banco: drift novo (ou que mudou de
+    cor) e a primeira de uma sequência de comparações com erro. Comparar de novo sem mudança não repete o aviso."""
+    status = _status(out)
+    if status == "skipped" or (status == "done" and out.color not in ("yellow", "red")):
+        return
+    prev = hub.execute("""SELECT status, color FROM drift_checks WHERE target_database_id = %s AND id < %s
+                            AND status IN ('done', 'error') ORDER BY id DESC LIMIT 1""",
+                       (target_database_id, check_id)).fetchone()
+    if status == "error":
+        if not prev or prev["status"] != "error":
+            alerts.emit(hub, "drift.error", target_database_id=target_database_id, drift_check_id=check_id)
+    elif not prev or prev["status"] != "done" or prev["color"] != out.color:
+        alerts.emit(hub, "drift.detected", target_database_id=target_database_id, drift_check_id=check_id)
 
 
 def fix_lint(sql_text: str) -> list[dict[str, Any]]:
@@ -191,9 +214,12 @@ def sync_fix(hub: Connection, target_database_id: int, check_id: int, out: Outco
         hub.execute("""UPDATE drift_fixes SET status = 'superseded', reason = %s, finished_at = now()
                        WHERE id = %s""", (why, waiting["id"]))
     if out.color == "yellow":
-        hub.execute("""INSERT INTO drift_fixes (target_database_id, drift_check_id, script_sql, lint)
-                       VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING""",
-                    (target_database_id, check_id, out.script_sql, Jsonb(fix_lint(out.script_sql))))
+        fix = hub.execute("""INSERT INTO drift_fixes (target_database_id, drift_check_id, script_sql, lint)
+                             VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id""",
+                          (target_database_id, check_id, out.script_sql, Jsonb(fix_lint(out.script_sql)))).fetchone()
+        if fix:
+            alerts.emit(hub, "drift.fix_proposed", target_database_id=target_database_id, drift_check_id=check_id,
+                        drift_fix_id=fix["id"])
 
 
 PICK_FIX = """
@@ -281,9 +307,13 @@ def fix_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, timeout:
         lines.append(f"Erro do hub: {type(e).__name__}: {e}")
         log.warning("correção de drift %s: %s", job["fix_id"], type(e).__name__)
     try:
-        hub.execute("""UPDATE drift_fixes SET status = %s, reason = coalesce(%s, reason), log = %s, finished_at = now()
-                       WHERE id = %s""",
-                    (status, reason, redact("\n\n".join(lines), secrets)[-LOG_LIMIT:], job["fix_id"]))
+        with hub.transaction():
+            hub.execute("""UPDATE drift_fixes SET status = %s, reason = coalesce(%s, reason), log = %s,
+                                  finished_at = now() WHERE id = %s""",
+                        (status, reason, redact("\n\n".join(lines), secrets)[-LOG_LIMIT:], job["fix_id"]))
+            if status in ("applied", "failed"):
+                alerts.emit(hub, f"drift.fix_{status}", target_database_id=job["target_database_id"],
+                            drift_fix_id=job["fix_id"], actor_id=job["decided_by"])
     finally:
         hub.execute(UNLOCK, (job["target_database_id"],))
     log.info("correção de drift %s terminou: %s", job["fix_id"], status)

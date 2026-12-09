@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Connection
 
-from .. import checks, views
+from .. import alerts, checks, views
 from ..auth import current_user
 from ..db import get_conn
 from ..schemas import DecisionCreate
@@ -105,6 +105,8 @@ def create_decision(migration_id: int, body: DecisionCreate, user=Depends(requir
         (migration_id, body.decision, user["id"], body.reason)).fetchone()
     conn.execute("UPDATE requests SET status = %s, updated_at = now() WHERE id = %s",
                  (body.decision, req["id"]))  # approved | rejected: mesmos nomes do status da requisição
+    alerts.emit(conn, "request.approved" if body.decision == "approved" else "request.rejected_dba",
+                request_id=req["id"], actor_id=user["id"], reason=body.reason)
     return next(x for x in views.decisions(conn, migration_id) if x["id"] == d["id"])
 
 

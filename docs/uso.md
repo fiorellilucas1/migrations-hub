@@ -159,7 +159,7 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 ### Gestão de usuários
 
-Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem duas abas: **Usuários** (abaixo) e **Escopos**, o cadastro dos escopos, com a v0 e os bancos de cada um (ver [6](#6-escopos-v0-e-bancos)).
+Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem três abas: **Usuários** (abaixo), **Escopos**, o cadastro dos escopos, com a v0 e os bancos de cada um (ver [6](#6-escopos-v0-e-bancos)), e **Alertas**, as regras dos alertas no Discord (ver [Alertas](#alertas-gestão--alertas)).
 
 A aba Usuários lista todos os usuários, 8 por página, com busca por login ou nome. Cada linha tem:
 
@@ -182,7 +182,35 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5): a tela volta para o login com "não é mais membro da organização". Quem é desativado em `hub.users` perde na requisição seguinte.
 
-Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`.
+Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`. O que conferir na virada está no [checklist abaixo](#checklist-da-virada-para-a-feng).
+
+### Checklist da virada para a FENG
+
+O que o front, o login e os avisos precisam para funcionar fora da máquina local. Os quatro primeiros itens quebram o hub se esquecidos; os demais são conferências.
+
+**Quebram se não configurar**
+
+- [ ] **`HUB_AUTH_MODE=github`.** O padrão do compose é `dev`, que mostra um seletor de usuário e deixa qualquer pessoa entrar como qualquer outra. Confira no `.env` de produção e, depois de subir, abra o hub numa aba anônima: a tela de login deve ter só **Entrar com GitHub**.
+- [ ] **HTTPS na frente do hub.** O cookie de sessão sai com `Secure` (`HUB_COOKIE_SECURE=true`, o padrão). Servido por http, o navegador descarta o cookie e o login parece funcionar, mas volta para a tela de login. Não desligue `HUB_COOKIE_SECURE` em produção.
+- [ ] **`HUB_GITHUB_REDIRECT_URI` igual ao callback do GitHub App.** Use o endereço público da FENG, `https://<endereço do hub>/api/v1/auth/github/callback`, exatamente igual ao *Callback URL* cadastrado no app (esquema, domínio e caminho). Se diferir em um caractere, o login falha na volta do GitHub.
+- [ ] **Resolver do nginx (`web/nginx.conf`).** A linha `resolver 127.0.0.11` é o DNS interno do Docker Compose e o `hub-web` chama a API pelo nome `hub-api`. Em Docker Compose, nada a fazer. Em outro orquestrador (Kubernetes, ECS), troque o resolver pelo DNS de lá e o nome pelo do serviço da API; senão todo `/api` responde 502.
+
+**Avisos no Discord** (sem isso o hub funciona, mas ninguém recebe aviso; veja [Alertas no Discord](#alertas-no-discord))
+
+- [ ] **Bot e canal da FENG.** Crie o app e o bot no servidor da FENG, convide o bot com *View Channels* e *Send Messages* e preencha `HUB_DISCORD_BOT_TOKEN`, `HUB_DISCORD_ALERT_CHANNEL_ID` e `HUB_DISCORD_DBA_ROLE_ID` (o cargo do time de banco). Sem o token, o `hub-notifier` fica parado e não manda nada.
+- [ ] **`HUB_DISCORD_REDIRECT_URI` no mesmo host do login do GitHub.** `https://<endereço do hub>/api/v1/me/discord/callback`, igual ao *Redirect* cadastrado no app do Discord (OAuth2) e com o mesmo endereço de `HUB_GITHUB_REDIRECT_URI`. Com hosts diferentes (por exemplo localhost e 127.0.0.1), o vínculo volta para o login. `HUB_DISCORD_CLIENT_ID` e `HUB_DISCORD_CLIENT_SECRET` são os do mesmo app.
+- [ ] **`HUB_PUBLIC_URL`.** O endereço público do hub, usado nos botões **Abrir** das mensagens. Sem ele, o botão some e o título vira texto.
+- [ ] **Horário útil do lembrete.** Ajuste `HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS` e `HUB_BUSINESS_TZ` para o expediente da FENG; o lembrete da Fila do DBA só sai nesse horário e depois de `HUB_DBA_STALE_BUSINESS_HOURS` horas úteis paradas.
+- [ ] **Quem recebe DM vincula a conta.** Cada pessoa faz o vínculo em **Integrações → Discord**; quem não vinculou não recebe DM (o aviso fica `skipped`).
+
+**Conferir**
+
+- [ ] **Front e API no mesmo endereço.** O cookie é `SameSite=Strict`: o front não pode ficar num domínio e a API em outro. O `hub-web` já repassa `/api`; um proxy a mais na frente deve manter isso.
+- [ ] **Proxy na frente do `hub-web`.** O nginx repassa só o `X-Forwarded-For`, não o `X-Forwarded-Proto`. Teste o login atrás do proxy real antes da virada.
+- [ ] **Logo.** A de `web/public/logo-data-team.svg` é provisória: troque pelo arquivo oficial, com o mesmo nome.
+- [ ] **Usuário `hub-inicial`.** Entra sem segredo: cadastre o pessoal na aba **Gestão** e exclua o usuário em seguida (veja [Usuário inicial](#usuário-inicial-configurar-uma-instalação-nova)).
+
+O tema (Sistema, Claro ou Escuro) fica no navegador de cada pessoa; não há nada para configurar no servidor.
 
 ### Integração com IA (Claude Code, Cursor, VS Code)
 
@@ -192,7 +220,8 @@ modo guiado), mostra a prévia e, com a confirmação da pessoa, cria a requisi�
 faz merge, não faz deploy e não roda nada em banco: a requisição segue o fluxo normal, com o selo **via IA** na
 lista e no detalhe.
 
-**Conectar (uma vez por pessoa)**: no menu, **Integrar ao Claude** (precisa da permissão de criar requisições):
+**Conectar (uma vez por pessoa)**: no menu, **Integrações**, aba **Integrar a IA** (a aba só aparece para quem tem a
+permissão de criar requisições; o link direto é `/integrar?aba=ia`):
 
 1. **Gerar a sua chave**: nome (onde vai usar) e validade (30 dias, 90 dias, 1 ano ou sem validade). A chave
    (`hub_...`) aparece uma vez só; o hub guarda só o hash dela.
@@ -227,6 +256,62 @@ O Claude pergunta o escopo, confere a tabela, mostra as operações da prévia e
 - só quem pediu corrige a própria requisição.
 
 `HUB_PUBLIC_URL` (no `.env`) é o endereço do hub nos links que o MCP devolve (ex.: `https://hub-migrations.ngrok.dev`).
+
+### Alertas no Discord
+
+Os alertas são regras que o gestor monta em **Gestão → Alertas** (ver [Alertas](#alertas-gestão--alertas)). O hub já
+vem com as regras dos avisos de sempre, editáveis: a pessoa recebe por DM os avisos das próprias requisições (entrou na
+Fila do DBA, reprovada no teste automático, aprovada ou reprovada pelo DBA, falha na geração e merge, este só para
+quem não pode fazer merge), e o canal do time recebe um lembrete das requisições paradas na Fila do DBA há mais de 6
+horas úteis. As cores de fábrica seguem uma regra só: azul (ℹ️) é informativo, vermelho (❌) é erro ou reprovação,
+verde (✅) é deu certo.
+
+**Vincular (uma vez por pessoa, qualquer papel)**: no menu, **Integrações**, aba **Discord** → **Vincular Discord**.
+O Discord pede a autorização (só o nome de usuário) e volta para a aba com o resultado. **Desvincular** para os
+avisos. Quem está usando "entrar como" precisa voltar a ser si mesmo para vincular.
+
+- A pessoa precisa estar no servidor do bot e aceitar DMs dele. Se as DMs estiverem fechadas, o bot só avisa no
+  canal que tentou falar com ela (uma vez por dia), sem o conteúdo.
+- Os botões das mensagens abrem o hub em `HUB_PUBLIC_URL`. Sem ele, as mensagens vão sem botão.
+
+**Configurar o bot (uma vez por instalação)**: o passo a passo está no [`.env.example`](../.env.example), na parte do
+Discord: criar o app e o bot, convidar o bot para o servidor, cadastrar o Redirect do OAuth2 e preencher
+`HUB_DISCORD_*`. O Redirect tem que usar o mesmo endereço do `HUB_GITHUB_REDIRECT_URI` (`127.0.0.1` nos dois ou
+`localhost` nos dois): para o navegador são sites diferentes, e a volta do Discord chegaria sem a sessão do hub
+(sintoma: `/integrar?discord=state` e a tela de login). Depois de mudar o `.env`:
+`docker compose up -d hub-api hub-notifier`.
+
+Para a tela de Alertas listar os canais, os cargos e os emojis do servidor, preencha também `HUB_DISCORD_GUILD_ID`
+(o ID do servidor: no Discord, com o modo de desenvolvedor ligado, botão direito no servidor → Copiar ID). Sem ele dá
+para montar as regras, mas sem a lista.
+
+**Testar**: vincular a conta e criar uma requisição; quando os checks passarem, chega a DM "entrou na Fila do DBA".
+Para ver uma regra sem esperar o evento, use **Enviar teste** no editor dela.
+Para ver o lembrete sem esperar 6 horas úteis, deixe uma requisição na fila e, só no ambiente local, adiante a entrada
+dela: `UPDATE hub.requests SET awaiting_dba_since = now() - interval '3 days' WHERE id = <id>;`. O notifier confere a
+fila a cada `HUB_DBA_REMINDER_CHECK_MINUTES` (30) dentro do horário útil. Os avisos ficam em
+`SELECT id, rule_id, kind, channel_id, recipient_user_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;`
+e os eventos em `SELECT id, event, request_id, processed_at FROM hub.alert_events ORDER BY id DESC;`.
+
+#### Alertas (Gestão → Alertas)
+
+Só o gestor vê a aba. A lista mostra as regras (busca pelo nome ou evento, 8 por página) com uma chave para ligar e
+desligar cada uma. **Nova regra** abre o editor em três passos:
+
+1. **Quando:** o evento, escolhido numa lista com busca, agrupada (Requisição, Fila do DBA, Deploy, Drift, Gestão), e
+   os filtros que o evento aceita: escopos, ambientes, tipo de deploy, cor do drift, "não avisar quem fez a ação". No
+   lembrete da Fila do DBA, quantas horas úteis parada.
+2. **Para onde:** um canal do servidor; cargos marcados no canal; pessoas, cada uma marcada no canal e/ou por DM; e,
+   quando o evento tem, DM para quem pediu e para quem fez. Marcar cargo e pessoa juntos no mesmo canal vale. A DM
+   só chega para quem vinculou o Discord.
+3. **Mensagem:** à esquerda, a prévia do card como vai aparecer no Discord, com os valores de exemplo; clique numa
+   parte (título, descrição, campos, botões, rodapé) para editar. À direita, **Aparência** (layout novo ou antigo,
+   cor, emoji, inclusive os do servidor) e o painel da parte escolhida. Os textos aceitam `{{variáveis}}` (a lista mostra
+   as do evento); `{{cargos}}` e `{{pessoas}}` viram as menções dos destinos.
+
+**Enviar teste** manda a mensagem com os valores de exemplo, marcada como teste, para o canal da regra ou para a sua
+DM; o hub pergunta antes. **Salvar** recusa regra sem destino, cargo ou pessoa marcada sem canal e variável que o
+evento não tem.
 
 ### Pelo terminal (`curl`)
 
@@ -603,7 +688,8 @@ O alerta para o time (amarelo e vermelho) fica para depois.
 
 | O quê | Como |
 | --- | --- |
-| Logs | `docker compose logs -f hub-api hub-worker hub-runner hub-deployer` |
+| Logs | `docker compose logs -f hub-api hub-worker hub-runner hub-deployer hub-notifier` |
+| Avisos no Discord | `SELECT id, event, request_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;` |
 | Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
 | Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
 | Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |

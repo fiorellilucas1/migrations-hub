@@ -83,3 +83,9 @@ databaseChangeLog:
   - include:
       file: changes/0027_drift_fixes.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0028_discord_alertas.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0029_alertas_configuraveis.sql
+      relativeToChangelogFile: true

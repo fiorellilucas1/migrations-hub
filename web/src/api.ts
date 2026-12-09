@@ -1,6 +1,9 @@
 import type {
-  ApiToken, ApiTokenCreated, AppliedMigration, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
+  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
+import type {
+  AlertCatalog, AlertDiscord, AlertPerson, AlertRule, AlertRuleIn, AlertTestResult, AlertTestTarget,
+} from "./alerts/types";
 
 export const API = "/api/v1";
 
@@ -63,6 +66,22 @@ export const api = {
   patchUsers: (changes: UserChange[]) =>
     call<{ items: UserAdmin[] }>("/users", { method: "PATCH", body: JSON.stringify({ changes }) }),
 
+  // Gestão > Alertas (só gestor).
+  alertCatalog: () => call<AlertCatalog>("/alerts/catalog"),
+  listAlertRules: () => call<{ items: AlertRule[] }>("/alerts/rules"),
+  getAlertRule: (id: number) => call<AlertRule>(`/alerts/rules/${id}`),
+  createAlertRule: (body: AlertRuleIn) => call<AlertRule>("/alerts/rules", { method: "POST", body: JSON.stringify(body) }),
+  updateAlertRule: (id: number, body: AlertRuleIn) =>
+    call<AlertRule>(`/alerts/rules/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  setAlertRuleEnabled: (id: number, enabled: boolean) =>
+    call<AlertRule>(`/alerts/rules/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  deleteAlertRule: (id: number) => call<void>(`/alerts/rules/${id}`, { method: "DELETE" }),
+  alertDiscord: () => call<AlertDiscord>("/alerts/discord"),
+  alertPeople: (q?: string, limit = 20) => call<{ items: AlertPerson[] }>(`/alerts/people${qs({ q, limit })}`),
+  alertPeopleByIds: (ids: number[]) => call<{ items: AlertPerson[] }>(`/alerts/people${qs({ ids: ids.join(",") })}`),
+  testAlert: (rule: AlertRuleIn, target: AlertTestTarget) =>
+    call<AlertTestResult>("/alerts/test", { method: "POST", body: JSON.stringify({ rule, target }) }),
+
   listRequests: (f: { status?: string; mine?: boolean; cursor?: string | null; limit?: number }) =>
     call<Page<Request>>(`/requests${qs({ ...f, limit: f.limit ?? 20 })}`),
   getRequest: (id: number) => call<RequestDetail>(`/requests/${id}`),
@@ -84,6 +103,9 @@ export const api = {
   createToken: (name: string, expiresInDays: number | null) =>
     call<ApiTokenCreated>("/me/tokens", { method: "POST", body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),
   revokeToken: (id: number) => call<void>(`/me/tokens/${id}`, { method: "DELETE" }),
+  myDiscord: () => call<DiscordLink>("/me/discord"),
+  discordLinkUrl: `${API}/me/discord/link`,
+  unlinkDiscord: () => call<void>("/me/discord", { method: "DELETE" }),
   listScopes: () => call<{ items: ScopeItem[] }>("/scopes"),
   scopeSchema: (scope: string) => call<ScopeSchema>(`/scopes/${encodeURIComponent(scope)}/schema`),
   listTargets: () => call<{ items: TargetDatabase[] }>("/target-databases"),

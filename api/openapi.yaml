@@ -56,6 +56,8 @@ tags:
     description: Cadastro dos bancos de cada escopo (tela de Gestão, aba Escopos), com a conexão cifrada.
   - name: baselines
     description: Baseline (versão 0) de cada escopo, guardada na main do repositório de changelogs.
+  - name: alerts
+    description: Alertas do Discord configuráveis (tela Gestão, aba Alertas).
   - name: webhooks
     description: Eventos recebidos do GitHub.
 
@@ -346,6 +348,73 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /me/discord:
+    get:
+      tags: [users]
+      operationId: getMyDiscord
+      summary: Minha conta do Discord (avisos por DM)
+      responses:
+        "200":
+          description: Se o vínculo está ligado no hub (`configured`) e qual conta está vinculada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiscordLink" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [users]
+      operationId: unlinkMyDiscord
+      summary: Desvincular minha conta do Discord
+      description: As DMs param. Não funciona "como outra pessoa" (409).
+      responses:
+        "204": { description: Desvinculada (ou já não havia vínculo). }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /me/discord/link:
+    get:
+      tags: [users]
+      operationId: startDiscordLink
+      summary: Começar o vínculo com o Discord
+      description: |
+        Redireciona para a autorização do Discord (OAuth2, escopo `identify`) e grava o cookie `hub_discord_state`
+        (Lax), com quem está vinculando assinado. 404 se o hub não tem `HUB_DISCORD_CLIENT_ID`,
+        `HUB_DISCORD_CLIENT_SECRET` e `HUB_DISCORD_REDIRECT_URI`. Não funciona "como outra pessoa" (409).
+      responses:
+        "302":
+          description: Para a autorização do Discord.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /me/discord/callback:
+    get:
+      tags: [users]
+      operationId: finishDiscordLink
+      summary: Retorno do Discord depois do vínculo
+      description: |
+        Confere o `state` contra o cookie `hub_discord_state` (é ele que diz quem está vinculando: o cookie de
+        sessão, Strict, não volta numa navegação vinda do Discord), troca o `code`, lê o ID da conta
+        (`GET /users/@me`) e grava em `hub.users`. O token do Discord é descartado. Sempre redireciona para
+        `/integrar?discord=<ok|cancelado|state|erro|em_uso>` (`em_uso`: a conta já está vinculada a outra pessoa).
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "302":
+          description: Para `/integrar?discord=<resultado>`.
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /tokens:
     get:
       tags: [tokens]
@@ -450,6 +519,249 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /alerts/catalog:
+    get:
+      tags: [alerts]
+      operationId: getAlertCatalog
+      summary: Eventos que uma regra de alerta pode escutar
+      description: |
+        Só gestor. Para cada evento: as variáveis (`{{chave}}`) com um valor de exemplo, os links que viram botões,
+        os filtros que ele aceita e se tem "quem pediu" e "quem fez".
+      responses:
+        "200":
+          description: O catálogo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertCatalog" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /alerts/rules:
+    get:
+      tags: [alerts]
+      operationId: listAlertRules
+      summary: Regras de alerta
+      description: Só gestor. Todas as regras, ordenadas pelo nome.
+      responses:
+        "200":
+          description: As regras.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AlertRule" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [alerts]
+      operationId: createAlertRule
+      summary: Criar uma regra de alerta
+      description: |
+        Só gestor. Recusa (400, com `errors` campo a campo): sem destino, cargo ou pessoa marcada sem canal, variável
+        ou filtro que o evento não tem, "quem pediu" ou "quem fez" em evento que não tem, e pessoa que não existe ou
+        está desativada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AlertRuleIn" }
+      responses:
+        "201":
+          description: A regra criada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /alerts/rules/{rule_id}:
+    parameters:
+      - { $ref: "#/components/parameters/AlertRuleId" }
+    get:
+      tags: [alerts]
+      operationId: getAlertRule
+      summary: Uma regra de alerta
+      description: Só gestor.
+      responses:
+        "200":
+          description: A regra.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertRule" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [alerts]
+      operationId: updateAlertRule
+      summary: Trocar uma regra de alerta
+      description: Só gestor. Troca a regra inteira, com as mesmas recusas da criação.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AlertRuleIn" }
+      responses:
+        "200":
+          description: A regra como ficou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [alerts]
+      operationId: setAlertRuleEnabled
+      summary: Ligar ou desligar uma regra
+      description: Só gestor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: A regra como ficou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [alerts]
+      operationId: deleteAlertRule
+      summary: Apagar uma regra de alerta
+      description: Só gestor. As regras que vieram prontas também podem ser apagadas.
+      responses:
+        "204": { description: "Apagada." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /alerts/discord:
+    get:
+      tags: [alerts]
+      operationId: getAlertDiscord
+      summary: Canais, cargos e emojis do servidor do Discord
+      description: |
+        Só gestor. Lê o servidor do bot (`HUB_DISCORD_GUILD_ID`), com cache de 60 s. Sem token ou sem servidor
+        configurado: `configured` falso e listas vazias. Se o Discord recusa, `configured` é verdadeiro, `error`
+        diz o motivo e as listas vêm vazias (a resposta continua 200). Canais: só os de texto e de anúncios,
+        na ordem da barra do Discord (sem categoria primeiro). Cargos: sem o @everyone e sem os de integração.
+      responses:
+        "200":
+          description: O que o servidor tem.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertDiscord" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /alerts/people:
+    get:
+      tags: [alerts]
+      operationId: listAlertPeople
+      summary: Pessoas para receber DM ou ser marcadas
+      description: >-
+        Só gestor. Usuários ativos, ordenados pelo login; `q` busca no login ou no nome. Com `ids` (até 100, separados
+        por vírgula), devolve essas pessoas, ativas ou não (os nomes das já gravadas numa regra); `q` e `limit` não valem.
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: ids, in: query, schema: { type: string, pattern: "^\\d+(,\\d+){0,99}$" }, example: "3,7" }
+      responses:
+        "200":
+          description: As pessoas.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, github_login, name, discord_user_id]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        github_login: { type: string }
+                        name: { type: [string, "null"] }
+                        discord_user_id:
+                          type: [string, "null"]
+                          description: Nulo se a pessoa não vinculou o Discord.
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /alerts/test:
+    post:
+      tags: [alerts]
+      operationId: sendAlertTest
+      summary: Mandar a mensagem de uma regra com valores de exemplo
+      description: |
+        Só gestor. Manda direto pelo bot, sem passar pela fila, a mensagem da regra (salva ou não) com os valores
+        de exemplo. `channel`: só a entrega do canal da regra, com as menções dela. `me`: DM para quem chamou, sem
+        marcar ninguém. As outras DMs da regra não recebem o teste. 409: a regra não tem canal, ou quem chamou não
+        vinculou o Discord (ou está usando o hub como outra pessoa). 503: o bot não está configurado.
+        502: o Discord recusou (o `detail` diz o motivo).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rule, target]
+              properties:
+                rule: { $ref: "#/components/schemas/AlertRuleIn" }
+                target: { type: string, enum: [channel, me] }
+      responses:
+        "200":
+          description: O que foi enviado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent]
+                properties:
+                  sent:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, to]
+                      properties:
+                        kind: { type: string, enum: [channel, dm] }
+                        to: { type: string, description: "O id do canal ou do usuário do Discord." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: O Discord recusou a mensagem.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503":
+          description: O bot do Discord não está configurado neste hub.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 
   /requests/preview:
     post:
@@ -1385,6 +1697,11 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64 }
+    AlertRuleId:
+      name: rule_id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
     Limit:
       name: limit
       in: query
@@ -1576,6 +1893,183 @@ components:
         can_deploy_prod: { type: boolean }
         can_manage_users: { type: boolean }
         is_active: { type: boolean }
+
+    AlertVar:
+      type: object
+      required: [key, label, sample]
+      properties:
+        key: { type: string, description: "Usada na mensagem como `{{key}}`." }
+        label: { type: string }
+        sample: { type: string, description: "Valor de exemplo (prévia e \"Enviar teste\")." }
+
+    AlertCatalog:
+      type: object
+      required: [events, links, sample_names]
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            required: [key, group, label, vars, item_vars, links, filters, has_requester, has_actor, periodic]
+            properties:
+              key: { type: string, example: request.approved }
+              group: { type: string }
+              label: { type: string }
+              vars: { type: array, items: { $ref: "#/components/schemas/AlertVar" } }
+              item_vars:
+                type: array
+                description: Nos eventos em lista, as variáveis de cada item.
+                items: { $ref: "#/components/schemas/AlertVar" }
+              links: { type: array, items: { type: string }, description: Chaves de `links` que viram botões. }
+              filters:
+                type: array
+                items: { type: string }
+                description: Campos de `conditions` que o evento aceita.
+              has_requester: { type: boolean }
+              has_actor: { type: boolean }
+              periodic: { type: boolean, description: "Disparado pelo relógio (lembrete), não por uma mudança." }
+        links:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties:
+              key: { type: string }
+              label: { type: string }
+        sample_names:
+          type: object
+          description: Nome de exemplo de cada menção de exemplo (id do Discord -> nome).
+          additionalProperties: { type: string }
+
+    AlertEmoji:
+      type: object
+      description: Emoji unicode (`unicode`) ou do servidor (`id` e `name`).
+      properties:
+        unicode: { type: [string, "null"] }
+        id: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+        animated: { type: boolean }
+
+    AlertDetail:
+      type: object
+      properties:
+        kind: { type: string, enum: [field, text, quote, code] }
+        name: { type: string }
+        value: { type: string }
+        inline: { type: boolean }
+
+    AlertButton:
+      type: object
+      required: [label]
+      description: Um link do evento (`link`) ou uma URL https fixa (`url`).
+      properties:
+        label: { type: string }
+        emoji: { oneOf: [{ $ref: "#/components/schemas/AlertEmoji" }, { type: "null" }] }
+        link: { type: string }
+        url: { type: string }
+
+    AlertTemplate:
+      type: object
+      description: A mensagem. Os textos aceitam `{{variável}}` do evento.
+      properties:
+        layout: { type: string, enum: [v2, embed], description: "`v2` é o layout novo (Components V2); `embed`, o antigo." }
+        color: { type: [integer, "null"], minimum: 0, maximum: 16777215 }
+        emoji: { oneOf: [{ $ref: "#/components/schemas/AlertEmoji" }, { type: "null" }] }
+        content: { type: string }
+        title: { type: string }
+        title_link: { type: string }
+        author: { type: string }
+        description: { type: string }
+        details: { type: array, items: { $ref: "#/components/schemas/AlertDetail" } }
+        thumbnail: { type: string }
+        image: { type: string }
+        footer:
+          type: object
+          properties:
+            text: { type: string }
+            timestamp: { type: boolean }
+        item: { type: string, description: "A linha de cada item, nos eventos em lista." }
+        buttons: { type: array, items: { $ref: "#/components/schemas/AlertButton" } }
+
+    AlertConditions:
+      type: object
+      description: Filtros; vazio não filtra. Cada evento aceita só os que o catálogo lista em `filters`.
+      properties:
+        scopes: { type: array, items: { type: string } }
+        environments: { type: array, items: { type: string, enum: [dev, stg, prod] } }
+        kinds: { type: array, items: { type: string, enum: [apply, rollback] } }
+        colors: { type: array, items: { type: string, enum: [yellow, red] } }
+        skip_self: { type: boolean, description: "Não alerta quem fez a ação." }
+        requester_without_merge: { type: boolean, description: "Só se quem pediu não tem permissão de merge." }
+
+    AlertRuleIn:
+      type: object
+      required: [name, event, template]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        event: { type: string }
+        enabled: { type: boolean, default: true }
+        conditions: { $ref: "#/components/schemas/AlertConditions" }
+        channel_id: { type: [string, "null"], description: "Canal do Discord (id)." }
+        role_ids: { type: array, items: { type: string }, description: Cargos marcados no canal. }
+        user_ids: { type: array, items: { type: integer, format: int64 }, description: Pessoas do hub que recebem DM. }
+        mention_user_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: Pessoas do hub marcadas no canal.
+        dm_requester: { type: boolean }
+        dm_actor: { type: boolean }
+        template: { $ref: "#/components/schemas/AlertTemplate" }
+        params:
+          type: object
+          description: Números da regra (por exemplo `hours` na parada da Fila do DBA).
+          additionalProperties: { type: number }
+
+    AlertRule:
+      allOf:
+        - $ref: "#/components/schemas/AlertRuleIn"
+        - type: object
+          required: [id, seed_key, created_at, updated_at, updated_by_login]
+          properties:
+            id: { $ref: "#/components/schemas/Id" }
+            seed_key: { type: [string, "null"], description: "Preenchido nas regras que vieram prontas." }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+            updated_by_login: { type: [string, "null"] }
+
+    AlertDiscord:
+      type: object
+      required: [configured, error, channels, roles, emojis]
+      properties:
+        configured: { type: boolean }
+        error: { type: [string, "null"], description: "O motivo, quando o Discord recusou." }
+        channels:
+          type: array
+          items:
+            type: object
+            required: [id, name, parent]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              parent: { type: [string, "null"], description: "Nome da categoria." }
+        roles:
+          type: array
+          items:
+            type: object
+            required: [id, name, color]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              color: { type: integer }
+        emojis:
+          type: array
+          items:
+            type: object
+            required: [id, name, animated]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              animated: { type: boolean }
 
     GuidedInput:
       type: object
@@ -1936,6 +2430,15 @@ components:
         expires_at: { type: [string, "null"], format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
         revoked_at: { type: [string, "null"], format: date-time }
+
+    DiscordLink:
+      type: object
+      required: [configured, linked, username, linked_at]
+      properties:
+        configured: { type: boolean, description: "O hub tem o app do Discord configurado (dá para vincular)." }
+        linked: { type: boolean }
+        username: { type: [string, "null"], description: "Nome no Discord no momento do vínculo.", examples: [ana.souza] }
+        linked_at: { type: [string, "null"], format: date-time }
 
     ApiTokenCreate:
       type: object
