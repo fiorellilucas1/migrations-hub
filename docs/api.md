@@ -157,6 +157,11 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
   - Se uma regra quebrou: `status = "generation_failed"`, com todos os motivos em `generation_error`. A requisição é gravada mesmo assim.
 - **400:** JSON mal formado, ou título sem nenhuma letra ou número (ex.: `.`). Nada é gravado. O `PATCH` segue a mesma regra para o título.
 
+`jira_issue`: a chave de uma demanda do Jira (ex.: `"DB-312"`) ou o link dela. Obrigatório quando o Jira está ligado
+no hub (`GET /jira` → `required`); sem ele, 400. O hub confere no Jira com a conta de quem pede (ou a conta de
+serviço, se a pessoa não conectou) e guarda a chave e o título; a resposta traz `jira: {key, summary}`. Demanda que
+não existe, ou sem conta para conferir, dá 400; Jira fora do ar, 502.
+
 ## `POST /requests/preview`
 
 Mesmo corpo de `POST /requests`, mas não grava nada: devolve `{ "file": { "file_path", "content" }, "errors": [] }` com o arquivo que a criação geraria, ou `{ "file": null, "errors": [...] }` com todos os motivos quando a geração falha. Na prévia, o id da requisição é `0` (o arquivo e o changeset ganham o id de verdade na criação). JSON mal formado é recusado com 400, como na criação. O front usa só os `errors`, para mostrar os problemas antes de enviar; o arquivo aparece no detalhe da requisição. Usa o estado do escopo da hora, sem gravar.
@@ -223,7 +228,11 @@ Corrige uma requisição. Só quem pediu pode corrigir, e só nos status `genera
 { "title": "Adicionar email em member (corrigido)", "input": { "operations": [ ... ] } }
 ```
 
-Os campos são `title`, `scope` e `input`, e é preciso mandar pelo menos um. O `input` tem que ser do mesmo modo da requisição.
+Os campos são `title`, `scope`, `input` e `jira_issue`, e é preciso mandar pelo menos um. O `input` tem que ser do mesmo modo da requisição.
+
+`jira_issue`: uma chave (ou link) troca a demanda, ausente mantém; `null` tira, mas só com o Jira desligado no hub
+(com ele, 400). Mandar só `jira_issue` não gera o
+arquivo de novo: o status e a aprovação continuam como estão.
 
 - **200:** a geração rodou de novo. A requisição vai para `awaiting_publish`, e o worker vai fazer um commit novo, que invalida qualquer aprovação anterior. Se a geração falhar, ela fica em `generation_failed`.
 - **403:** você não é quem pediu.
@@ -433,6 +442,34 @@ por dia. As regras `queue.dba_stale` lembram, no horário útil (padrão seg a s
 requisições paradas na Fila do DBA há mais de `params.stale_hours` horas úteis; cada uma só volta ao lembrete depois de
 mais esse tanto de horas úteis.
 
+## Jira (demanda da requisição)
+
+Só leitura. Cada pessoa conecta a própria conta (OAuth 2.0 da Atlassian) e o hub busca com ela; a conta de serviço
+(`HUB_JIRA_EMAIL`, `HUB_JIRA_API_TOKEN`), se existir, só confere a demanda colada por quem não conectou.
+
+- `GET /jira`: `{configured, required, base_url, can_connect, can_paste, connected, account}`. `required`: toda
+  requisição nova precisa da demanda. O link de uma demanda é `<base_url>/browse/<chave>`.
+- `GET /jira/issues?q=&mine=&cursor=`: uma página (20) de demandas
+  `{key, summary, type, type_icon, status, status_category, project, project_key, updated, url}` e `next` (vai em
+  `cursor` para a próxima; nulo na última). `mine=true`: as da pessoa, sem as concluídas. Sem `mine` e sem texto: as
+  que ela abriu por último. Com texto: cada palavra como prefixo no título (sem resultado, no texto todo; o `next`
+  começa com `t:`); `COB-` é só o projeto e `COB` traz o projeto e os títulos. Ordem: vistas por último, depois as que
+  mudaram por último. Chave digitada vem primeiro; link colado traz só ela. 409 se a pessoa não conectou o Jira.
+- `GET /jira/issues/{key}`: uma demanda com o status de agora (cache de 60 s), para o cartão dos detalhes. 404 se
+  não existe.
+- `GET /jira/issues/{key}/details`: a demanda inteira para a gaveta dos detalhes: `description` (ADF), `priority`,
+  `assignee`/`reporter` (`{name, avatar}`), `labels`, `created`, os últimos 20 `comments`, o `epic` de que ela faz
+  parte (pai que agrupa ou primeira ligada acima na hierarquia) e, se ela agrupa, `children` (`items` com o
+  responsável, `total`, `done`, `in_progress`, `todo`, `more`). Cache de 60 s.
+- `GET /jira/icon?path=`: o ícone do tipo (`type_icon`), buscado no Jira e guardado em memória.
+- `GET /jira/avatar?url=`: a foto (`avatar`) de quem aparece na demanda. Só endereços de foto da Atlassian e do
+  Gravatar, por https, sem seguir redirecionamento; sem foto no Gravatar, a imagem padrão da Atlassian (as iniciais).
+- `GET /me/jira/link` → Atlassian → `GET /me/jira/callback` → `/integrar?aba=jira&jira=<ok|cancelado|state|sem_acesso|erro>`;
+  `DELETE /me/jira` desconecta.
+
+Erros: 409 quando a conexão da pessoa expirou ou foi recusada (conectar de novo); 502 quando o Jira limita (429), nega
+(403) ou não responde.
+
 ## Alertas (`/alerts`, gestor)
 
 Tudo pede `can_manage_users` (403 para os outros).
@@ -473,8 +510,11 @@ Servidor MCP em HTTP streamable, sem sessão (cada chamada é independente), res
 | `status_requisicao(id)` | Status, erro de geração, passos que falharam no último check e decisões, com o link. |
 | `minhas_requisicoes(limite?)` | As requisições do dono da chave, da mais recente para a mais antiga. |
 
-`requisicao` tem o mesmo formato do corpo de `POST /requests`. O `preview_id` é um HMAC do conteúdo com o segredo
-da sessão do hub e o id do usuário: mudar qualquer campo depois da prévia pede prévia nova.
+`requisicao` tem o mesmo formato do corpo de `POST /requests`, com `jira_issue` (obrigatório com o Jira ligado). O `preview_id` é um HMAC
+do conteúdo com o segredo da sessão do hub e o id do usuário: mudar qualquer campo depois da prévia pede prévia nova.
+Com `jira_issue`, a prévia confere a demanda e devolve `jira` (chave, título, status, projeto, link); `status_requisicao`
+e as respostas de criar e corrigir também trazem `jira`. Em `corrigir_requisicao`, sem `jira_issue` a demanda que já
+está vinculada continua. Não há ferramenta de busca no Jira: a IA só usa a chave ou o link que a pessoa informar.
 
 ## Rotas do contrato ainda não implementadas
 

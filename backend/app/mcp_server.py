@@ -26,6 +26,7 @@ from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from . import tokens
+from .routes import jira as jira_routes
 from .routes import requests as req_routes
 from .routes.scopes import list_scopes, schema_tree
 from .schemas import RequestCreate, RequestUpdate
@@ -39,7 +40,11 @@ usuário; não aprova nem faz deploy.
 
 Fluxo: listar_escopos → descrever_schema (busca e tabela) → montar a requisição no modo guiado (operações) →
 previa_requisicao → mostrar o resumo e pedir confirmação ao usuário → criar_requisicao com o preview_id.
-Prefira o modo guiado; use o modo SQL só quando nenhuma operação guiada serve (drop, mudar tipo, view, função)."""
+Prefira o modo guiado; use o modo SQL só quando nenhuma operação guiada serve (drop, mudar tipo, view, função).
+
+Demanda do Jira (obrigatória quando o Jira está ligado no hub): toda requisição nova vem de uma demanda. Peça ao
+usuário a chave (ex.: DB-312) ou o link da demanda e mande em `jira_issue`; a prévia mostra o título que está no Jira
+para ele confirmar. Não invente nem deduza a chave: só a que o usuário disser."""
 
 
 def preview_id(secret: str, user_id: int, body: RequestCreate) -> str:
@@ -52,6 +57,9 @@ def _summary(app: FastAPI, detail: dict[str, Any]) -> dict[str, Any]:
     base = app.state.settings.public_url
     out = {"id": detail["id"], "title": detail["title"], "scope": detail["scope"], "mode": detail["mode"],
            "status": detail["status"], "url": f"{base}/requests/{detail['id']}"}
+    if detail.get("jira"):
+        key = detail["jira"]["key"]
+        out["jira"] = {"key": key, "summary": detail["jira"]["summary"], "url": jira_routes.issue_url(app, key)}
     if detail.get("generation_error"):
         out["generation_error"] = detail["generation_error"]
     migrations = detail.get("migrations") or []
@@ -149,8 +157,13 @@ def build(app: FastAPI) -> FastMCP:
             out = req_routes.preview(conn, user, requisicao)
             if out["errors"]:
                 return {"ok": False, "errors": out["errors"]}
-            return {"ok": True, "preview_id": preview_id(app.state.settings.session_secret, user["id"], requisicao),
-                    "file": out["file"]}
+            res = {"ok": True, "preview_id": preview_id(app.state.settings.session_secret, user["id"], requisicao),
+                   "file": out["file"]}
+            # confere a demanda já na prévia e mostra para o usuário confirmar (obrigatória com o Jira ligado)
+            issue = req_routes.jira_link(app, user, requisicao.jira_issue, creating=True)
+            if issue:
+                res["jira"] = {k: issue[k] for k in ("key", "summary", "status", "project", "url")}
+            return res
         return await run(ctx, fn)
 
     def check_preview(user: dict[str, Any], body: RequestCreate, pid: str) -> None:
@@ -165,7 +178,8 @@ def build(app: FastAPI) -> FastMCP:
         def fn(conn, user):
             writer(user)
             check_preview(user, requisicao, preview_id)
-            return _summary(app, req_routes.create(conn, user, requisicao, via="mcp"))
+            issue = req_routes.jira_link(app, user, requisicao.jira_issue, creating=True)
+            return _summary(app, req_routes.create(conn, user, requisicao, via="mcp", jira_issue=issue))
         return await run(ctx, fn)
 
     @mcp.tool()
@@ -179,8 +193,13 @@ def build(app: FastAPI) -> FastMCP:
             current = req_routes._load(conn, id)
             if current["mode"] != requisicao.mode:
                 raise ToolError(f"A requisição {id} é do modo {current['mode']}; o modo não muda na correção.")
-            body = RequestUpdate(title=requisicao.title, scope=requisicao.scope, input=requisicao.input)
-            return _summary(app, req_routes.update(conn, user, id, body))
+            fields = {"title": requisicao.title, "scope": requisicao.scope, "input": requisicao.input}
+            issue = None
+            if requisicao.jira_issue:  # sem jira_issue, a demanda que já está vinculada continua
+                fields["jira_issue"] = requisicao.jira_issue
+                issue = jira_routes.issue_for_link(app, user["id"], requisicao.jira_issue)
+            body = RequestUpdate(**fields)
+            return _summary(app, req_routes.update(conn, user, id, body, jira_issue=issue))
         return await run(ctx, fn)
 
     @mcp.tool()

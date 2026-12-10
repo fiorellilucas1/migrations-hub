@@ -9,6 +9,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from .. import alerts, views
+from . import jira
 from ..auth import current_user, require_writer
 from ..db import get_conn
 from ..generation import GenerationError, generate
@@ -27,6 +28,7 @@ EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 REQUEST_SELECT = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
            r.reverts_version, r.schema_facts, r.schema_version, r.created_via, r.created_at, r.updated_at,
+           r.jira_issue_key, r.jira_issue_summary,
            u.id AS requester_id, u.github_login AS requester_login, u.name AS requester_name
     FROM requests r
     JOIN users u ON u.id = r.requester_id
@@ -48,6 +50,9 @@ def _request_out(row: dict[str, Any]) -> dict[str, Any]:
         "publish_error": row["publish_error"],
         "reverts_version": row["reverts_version"],
         "created_via": row["created_via"],
+        # A demanda do Jira (cópia do título de quando foi vinculada); o status de agora vem de GET /jira/issues/{key}.
+        "jira": ({"key": row["jira_issue_key"], "summary": row["jira_issue_summary"]}
+                 if row["jira_issue_key"] else None),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -136,17 +141,35 @@ def preview(conn: Connection, user: dict[str, Any], body: RequestCreate) -> dict
     return {"file": {"file_path": f.file_path, "content": f.content}, "errors": []}
 
 
+def jira_link(app: Any, user: dict[str, Any], key: str | None, *, creating: bool = False,
+              removing: bool = False) -> dict[str, Any] | None:
+    """A demanda a vincular, conferida no Jira (400 se não existe), ou None quando não vai demanda. Com o Jira ligado
+    no hub, a demanda é obrigatória: criar sem ela ou tirar a que está vinculada dá 400."""
+    if not key and jira.required(app) and (creating or removing):
+        raise HTTPException(400, "Vincule a demanda do Jira: toda requisição nova precisa de uma." if creating
+                            else "A demanda do Jira é obrigatória: dá para trocar, mas não para tirar.")
+    return jira.issue_for_link(app, user["id"], key) if key else None
+
+
 @router.post("", status_code=201)
-def create_request(body: RequestCreate, user=Depends(require_writer), conn: Connection = Depends(get_conn, scope="function")):
-    return create(conn, user, body, via="web")
+def create_request(body: RequestCreate, request: Request, user=Depends(require_writer),
+                   conn: Connection = Depends(get_conn, scope="function")):
+    return create(conn, user, body, via="web",
+                  jira_issue=jira_link(request.app, user, body.jira_issue, creating=True))
 
 
-def create(conn: Connection, user: dict[str, Any], body: RequestCreate, via: str) -> dict[str, Any]:
-    """Cria a requisição e gera na hora. `via`: web (tela) ou mcp (cliente de IA). A permissão é de quem chama."""
+def create(conn: Connection, user: dict[str, Any], body: RequestCreate, via: str,
+           jira_issue: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Cria a requisição e gera na hora. `via`: web (tela) ou mcp (cliente de IA). A permissão é de quem chama.
+    `jira_issue`: a demanda já conferida no Jira (`jira_link`), quando `body.jira_issue` vem."""
+    if body.jira_issue and not jira_issue:
+        raise ValueError("jira_issue sem a demanda conferida no Jira")
     new_id = conn.execute(
-        """INSERT INTO requests (requester_id, title, mode, scope, input, created_via)
-           VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
-        (user["id"], body.title, body.mode, body.scope, Jsonb(body.input.model_dump(exclude_none=True)), via),
+        """INSERT INTO requests (requester_id, title, mode, scope, input, created_via, jira_issue_key,
+                                 jira_issue_summary)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+        (user["id"], body.title, body.mode, body.scope, Jsonb(body.input.model_dump(exclude_none=True)), via,
+         jira_issue["key"] if jira_issue else None, jira_issue["summary"] if jira_issue else None),
     ).fetchone()["id"]
     row = _apply_generation(conn, _load(conn, new_id), "request.created", user["id"])
     return _detail(conn, row)
@@ -187,12 +210,18 @@ def get_request(request_id: int, user=Depends(current_user), conn: Connection = 
 
 
 @router.patch("/{request_id}")
-def update_request(request_id: int, body: RequestUpdate, user=Depends(require_writer),
+def update_request(request_id: int, body: RequestUpdate, request: Request, user=Depends(require_writer),
                    conn: Connection = Depends(get_conn, scope="function")):
-    return update(conn, user, request_id, body)
+    removing = "jira_issue" in body.model_fields_set and body.jira_issue is None
+    return update(conn, user, request_id, body, jira_issue=jira_link(request.app, user, body.jira_issue, removing=removing))
 
 
-def update(conn: Connection, user: dict[str, Any], request_id: int, body: RequestUpdate) -> dict[str, Any]:
+def update(conn: Connection, user: dict[str, Any], request_id: int, body: RequestUpdate,
+           jira_issue: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Corrige a requisição. `jira_issue`: a demanda já conferida no Jira quando `body.jira_issue` traz uma chave.
+    Só trocar ou tirar a demanda não gera de novo (o arquivo não muda e a aprovação continua valendo)."""
+    if body.jira_issue and not jira_issue:
+        raise ValueError("jira_issue sem a demanda conferida no Jira")
     row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()
     if row is None:
         raise HTTPException(404, f"Requisição {request_id} não encontrada.")
@@ -206,6 +235,12 @@ def update(conn: Connection, user: dict[str, Any], request_id: int, body: Reques
             check_mode(row["mode"], body.input)
         except ValueError as e:
             raise HTTPException(400, str(e))
+    if "jira_issue" in body.model_fields_set:
+        conn.execute("UPDATE requests SET jira_issue_key = %s, jira_issue_summary = %s, updated_at = now() "
+                     "WHERE id = %s", (jira_issue["key"] if jira_issue else None,
+                                      jira_issue["summary"] if jira_issue else None, request_id))
+    if not body.changes_file():
+        return _detail(conn, _load(conn, request_id))
     conn.execute(
         """UPDATE requests SET title = coalesce(%s, title), scope = coalesce(%s, scope),
                   input = coalesce(%s, input) WHERE id = %s""",

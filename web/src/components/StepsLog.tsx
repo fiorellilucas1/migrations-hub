@@ -1,5 +1,6 @@
 import type { CheckRun, CheckStep } from "../types";
 import { resultOf, stepTone, TONE_MARK } from "./CheckRunView";
+import { StepBar } from "./RequestTimeline";
 
 export type LogSection = { scope: string | null; name: string; header: string; body: string };
 
@@ -31,8 +32,9 @@ export function stepScope(s: CheckStep): { scope: string | null; name: string } 
 }
 
 /**
- * Passos e log do check escolhido (um banco): um passo por linha (status, nome, tempo), que abre a saída do Liquibase
- * dele e o detalhe. Os passos que falharam e o lint com achado já vêm abertos.
+ * Passos e log do check escolhido (um banco), recolhidos por padrão numa barra com o resumo (quantos passaram, o
+ * tempo e a barrinha dos passos). Abrindo: um passo por linha (status, nome, tempo), que abre a saída do Liquibase
+ * dele e o detalhe; os passos que falharam e o lint com achado já vêm abertos.
  */
 export function StepsLog({ run }: { run: CheckRun | null }) {
   if (!run) return <section className="panel" aria-label="Passos e log"><h2>Passos e log</h2><p className="muted">Nenhum check ainda.</p></section>;
@@ -41,14 +43,27 @@ export function StepsLog({ run }: { run: CheckRun | null }) {
   const sections = run.log ? splitLog(run.log) : [];
   const total = steps.reduce((acc, s) => acc + (s.seconds ?? 0), 0);
   const logOf = (name: string) => sections.filter((s) => s.name === name || s.name.startsWith(`${name} (`));
+  const tones = steps.map((s) => stepTone(s, run));
+  const bad = tones.filter((t) => t === "bad").length;
+  const warn = tones.filter((t) => t === "warn").length;
+  const ran = tones.filter((t) => t !== "na").length;
+  const summary = run.status === "queued" ? <span className="muted">na fila</span>
+    : run.status === "running" ? <span className="muted">rodando…</span>
+    : r.error && !steps.length ? <span className="bad-text">erro no check</span>
+    : bad ? <span className="bad-text">{bad === 1 ? "1 passo falhou" : `${bad} passos falharam`}</span>
+    : <span className="ok-text">{ran} de {steps.length} passaram{warn ? <span className="warn-text"> · lint com achado</span> : null}</span>;
 
   return (
-    <section className="panel" aria-label="Passos e log">
-      <div className="row">
-        <h2 style={{ margin: 0 }}>Passos e log</h2>
-        <span className="muted small">check #{run.id}{run.scope && <> · <code>{run.scope}</code></>}{r.baseline && <> · {r.baseline}</>}
-          {total > 0 && <> · {total.toFixed(1)} s</>}</span>
-      </div>
+    <section aria-label="Passos e log">
+    <details className="panel steps-panel">
+      <summary>
+        <span className="steps-chevron" aria-hidden="true">›</span>
+        <strong>Passos e log</strong>
+        {summary}
+        <span className="muted small mono">check #{run.id}{run.scope && <> · <code>{run.scope}</code></>}{total > 0 && <> · {total.toFixed(1)} s</>}</span>
+        <StepBar runs={[run]} mini />
+      </summary>
+      <span className="muted small">{r.baseline && <>baseline {r.baseline}</>}</span>
       {r.error && <div className="alert bad">{r.error}</div>}
       {!steps.length && !r.error && (
         <p className="muted">{run.status === "queued" ? "Na fila: o runner ainda não pegou este check."
@@ -56,7 +71,7 @@ export function StepsLog({ run }: { run: CheckRun | null }) {
       )}
       <div className="steps-log">
         {steps.map((s, idx) => {
-          const tone = stepTone(s, run);
+          const tone = tones[idx];
           const logs = logOf(s.name);
           const open = tone === "bad" || tone === "warn";
           return (
@@ -74,6 +89,7 @@ export function StepsLog({ run }: { run: CheckRun | null }) {
           );
         })}
       </div>
+    </details>
     </section>
   );
 }

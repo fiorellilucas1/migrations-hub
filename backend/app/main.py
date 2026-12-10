@@ -14,7 +14,7 @@ from starlette.routing import Route
 from . import auth, mcp_server, org_check
 from .db import make_pool
 from .git import make_provider
-from .routes import alerts, baselines, deployments, discord, drift, me, scope_admin, target_admin, requests, review, scopes, tokens, tree, users, versions
+from .routes import alerts, baselines, deployments, discord, drift, jira, me, scope_admin, target_admin, requests, review, scopes, tokens, tree, users, versions
 from .settings import load_settings
 
 PROBLEM = "application/problem+json"
@@ -51,6 +51,8 @@ async def lifespan(app: FastAPI):
     app.state.pool.close()
     if getattr(app.state, "discord_http", None) is not None:  # criado na primeira chamada ao Discord (routes/alerts.py)
         app.state.discord_http.close()
+    if getattr(app.state, "jira_http", None) is not None:  # criado na primeira chamada ao Jira (routes/jira.py)
+        app.state.jira_http.close()
 
 
 def create_app() -> FastAPI:
@@ -72,6 +74,8 @@ def create_app() -> FastAPI:
     api.include_router(discord.router)
     api.include_router(users.router)
     api.include_router(alerts.router)
+    api.include_router(jira.router)
+    api.include_router(jira.me_router)
     api.include_router(requests.router)
     api.include_router(review.router)
     api.include_router(versions.router)

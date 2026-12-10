@@ -85,7 +85,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
    As 13 operações do modo guiado têm rollback automático: criar e renomear tabela; adicionar e renomear coluna, tornar obrigatória ou opcional, definir default; índice (único ou não), chave estrangeira (sempre `NOT VALID`), unique e chave primária; criar e renomear sequência. Índice, FK, unique e PK precisam de nome (o rollback usa); em branco, vai o nome sugerido, que aparece no campo. Definir default sobre uma coluna que já tem default gera o rollback com o default anterior, lido do estado do escopo; chave primária sobre colunas que aceitavam nulo gera o rollback que, depois de tirar a PK, volta essas colunas a aceitar nulo (o Postgres as torna NOT NULL ao criar a PK); tornar obrigatória uma coluna que já é NOT NULL (ou opcional uma que já aceita nulo) é recusado. O resto (drops, mudar tipo, views) é pelo modo SQL.
 4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks:
    - **esquerda, a linha do tempo:** a história da requisição, da mais recente para a mais antiga: criada, cada commit, cada check, cada decisão (do DBA ou automática) e o merge com a versão. Cada check é um cartão com o banco, uma barrinha por passo (verde passou, âmbar lint com aviso, vermelho falhou, cinza pulado) e um resumo (quem disparou, a hora, os achados do lint). Clicar num check o escolhe; o padrão é o da rodada mais recente que reprovou (ou o que está rodando). **Rodar checks** fica no topo (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API) e some depois do merge;
-   - **centro:** os avisos (check desatualizado, erros, a versão do merge); as abas **SQL do dry-run**, **Diff do schema** e **Arquivo gerado**; e **Passos e log** do check escolhido: um passo por linha (status, comando, tempo), que abre a saída do Liquibase daquele passo e o detalhe (o lint mostra o comando do Squawk e os achados). Os passos que falharam e o lint com achado já abrem. A baseline e o tempo total ficam no cabeçalho. Em telas largas, as abas e os passos ficam lado a lado; nas outras, os passos vão para baixo;
+   - **centro:** os avisos (check desatualizado, erros, a versão do merge); as abas **SQL do dry-run**, **Diff do schema** e **Arquivo gerado**; numa caixa de altura fixa que rola por dentro (um diff grande não empurra a página); e, embaixo, **Passos e log** do check escolhido, recolhido numa barra com o resumo (quantos passos passaram ou qual falhou, o tempo e a barrinha dos passos). Clicando, abre um passo por linha (status, comando, tempo), que abre a saída do Liquibase daquele passo e o detalhe (o lint mostra o comando do Squawk e os achados). Os passos que falharam e o lint com achado já abrem;
    - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando, e **Segure para fazer merge** quando está aprovada.
 5. **Confirmar segurando.** Aprovar, fazer merge, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
 6. **Fila do DBA** (só para DBA) lista à esquerda o que está pronto para revisar, 7 por página (Anterior, Próxima e os números das páginas), com um badge por aviso. À direita fica o resumo da escolhida, com os avisos em cards do mesmo tamanho, lado a lado: **Feita por IA** (azul, quando a requisição veio do MCP), **Operação irreversível**, **N aviso(s) de lint** e **check desatualizado** (amarelos). A decisão é tomada no detalhe.
@@ -203,6 +203,15 @@ O que o front, o login e os avisos precisam para funcionar fora da máquina loca
 - [ ] **Horário útil do lembrete.** Ajuste `HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS` e `HUB_BUSINESS_TZ` para o expediente da FENG; o lembrete da Fila do DBA só sai nesse horário e depois de `HUB_DBA_STALE_BUSINESS_HOURS` horas úteis paradas.
 - [ ] **Quem recebe DM vincula a conta.** Cada pessoa faz o vínculo em **Integrações → Discord**; quem não vinculou não recebe DM (o aviso fica `skipped`).
 
+**Demanda do Jira** (com o Jira ligado, toda requisição nova precisa da demanda; veja [Demanda do Jira](#demanda-do-jira))
+
+- [ ] **App OAuth da Atlassian.** Em developer.atlassian.com, crie um app **OAuth 2.0 integration** com *Access type* **Resource-level** (só o site que a pessoa escolher). Em **Permissions → Jira API → Classic scopes → Edit Scopes**, marque só `read:jira-work` e `read:jira-user` (o hub só lê; `offline_access` ele pede sozinho). Crie o app numa conta da FENG, não na de uma pessoa: quem é dono do app administra o segredo.
+- [ ] **Distribuição do app em "Sharing".** Em **Distribution**, deixe o app compartilhado. Sem isso, só quem criou o app consegue conectar; os outros recebem erro na tela da Atlassian.
+- [ ] **`HUB_JIRA_REDIRECT_URI` no mesmo host do login do GitHub.** `https://<endereço do hub>/api/v1/me/jira/callback`, igual à *Callback URL* em **Authorization** e com o mesmo endereço de `HUB_GITHUB_REDIRECT_URI`. Com hosts diferentes (por exemplo localhost e 127.0.0.1), a volta chega sem a sessão e dá `jira=state`. Preencha também `HUB_JIRA_BASE_URL` (`https://atendimento-feng.atlassian.net`), `HUB_JIRA_CLIENT_ID` e `HUB_JIRA_CLIENT_SECRET` (em **Settings** do app) e suba de novo a `hub-api`. Passo a passo no [`.env.example`](../.env.example).
+- [ ] **Saída para a Atlassian.** A `hub-api` precisa alcançar `auth.atlassian.com`, `api.atlassian.com`, `atendimento-feng.atlassian.net` e, para as fotos de perfil, `*.prod.public.atl-paas.net` e `secure.gravatar.com`. Com firewall de saída, libere esses endereços.
+- [ ] **Avisar o time.** Com o Jira ligado, toda requisição nova precisa da demanda. Cada pessoa conecta a própria conta em **Integrações → Jira** antes de pedir migrations e, na tela da Atlassian, escolhe o site **atendimento-feng** (outro site dá `jira=sem_acesso`). As requisições antigas ficam sem demanda.
+- [ ] **(Opcional) Conta de serviço.** `HUB_JIRA_EMAIL` e `HUB_JIRA_API_TOKEN` de uma conta da FENG (não a de uma pessoa): deixa quem ainda não conectou vincular colando o link da demanda e ver a gaveta da demanda nos detalhes.
+
 **Conferir**
 
 - [ ] **Front e API no mesmo endereço.** O cookie é `SameSite=Strict`: o front não pode ficar num domínio e a API em outro. O `hub-web` já repassa `/api`; um proxy a mais na frente deve manter isso.
@@ -292,6 +301,47 @@ dela: `UPDATE hub.requests SET awaiting_dba_since = now() - interval '3 days' WH
 fila a cada `HUB_DBA_REMINDER_CHECK_MINUTES` (30) dentro do horário útil. Os avisos ficam em
 `SELECT id, rule_id, kind, channel_id, recipient_user_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;`
 e os eventos em `SELECT id, event, request_id, processed_at FROM hub.alert_events ORDER BY id DESC;`.
+
+### Demanda do Jira
+
+Toda requisição nova vem de uma demanda do Jira (com o Jira ligado no hub): sem ela, **Criar requisição** fica
+desligado. Antes da primeira vez, conecte a sua conta em **Integrações → Jira** (você entra com a conta da Atlassian
+da empresa e volta para o hub). O hub só lê o Jira, e só o que a sua conta já enxerga.
+
+Na **Nova requisição** (e no **Corrigir**), o painel da direita tem **Demanda no Jira**, abaixo do escopo.
+**+ Vincular demanda do Jira** abre o modal:
+
+- **Suas demandas** (abre nela): as que estão com você no Jira (responsável, relator ou observador), sem as
+  concluídas, das que mudaram por último.
+- **Todas**: sem texto, as que você abriu por último no Jira; com texto, a busca em todos os projetos.
+- A busca aceita parte do título (`telef` acha "Telefone…"; se nada bater no título, procura na descrição e nos
+  comentários), a chave (`DB-312`), o projeto (`COB-` traz só as do projeto COB; `COB` traz o projeto e os títulos) e
+  o **link da demanda colado** do Jira. Primeiro vêm as que você viu por último no Jira.
+- Cada resultado mostra o ícone do tipo e o status como no Jira, o projeto e quando a demanda mudou. Rolando até o fim
+  (ou descendo com a seta), vêm mais resultados.
+- Setas escolhem, Enter vincula, Esc fecha.
+
+Depois de vincular, **Trocar** abre o modal de novo. A demanda não sai (é obrigatória), mas dá para trocar no
+**Corrigir**, sem gerar commit novo: a aprovação continua valendo.
+
+- Uma demanda por requisição. O hub confere no Jira que ela existe e guarda o título de quando foi vinculada.
+- Nos **detalhes da requisição**, o cartão **Demanda no Jira** (coluna da direita) mostra o status de agora, o botão
+  **Ver demanda** e, ao lado, o que abre no Jira; a linha abaixo do título também tem o link. A lista de requisições e
+  a Fila do DBA não mostram a demanda.
+- **Ver demanda** abre uma gaveta pela direita com a demanda inteira, sem sair do hub: responsável e relator (com a
+  foto do Jira), prioridade, rótulos, datas, a descrição e os últimos comentários. Se ela faz parte de um épico (filha
+  ou ligada por "Atende / Atendido por"), o épico aparece logo abaixo do título; clicando, ele abre na própria gaveta
+  com o progresso e as demandas dele, filtráveis por status. "←" volta, Esc fecha. A borda da esquerda arrasta para
+  mudar a largura (o navegador lembra; clique duplo volta ao padrão) e o botão ⤢ põe a gaveta em tela cheia. Anexos e imagens da descrição
+  ficam no Jira. Vale vincular qualquer tipo de demanda, épico também.
+- Sem a conta conectada, o modal convida a conectar. Se o hub tiver a conta de serviço, dá para colar o link (ou a
+  chave) e vincular mesmo assim.
+- Pela IA (MCP), `jira_issue` é obrigatório: a IA pede a chave ou o link à pessoa, e a prévia mostra o título da
+  demanda para conferir.
+- Os alertas do Discord podem usar `{{demanda}}` (a chave).
+- Requisições antigas, sem demanda, continuam como estão.
+
+**Configurar (uma vez por instalação)**: veja o checklist da virada acima e o [`.env.example`](../.env.example).
 
 #### Alertas (Gestão → Alertas)
 

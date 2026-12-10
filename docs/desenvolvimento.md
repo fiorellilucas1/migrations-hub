@@ -91,6 +91,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_DISCORD_BOT_TOKEN` | Token do bot. Sem ele, o `hub-notifier` fica parado e nada é mandado | — |
 | `HUB_DISCORD_GUILD_ID` | Servidor do bot: a tela Gestão → Alertas lista os canais, cargos e emojis dele. Sem ele, as regras são montadas sem a lista | — |
 | `HUB_DISCORD_ALERT_CHANNEL_ID`, `HUB_DISCORD_DBA_ROLE_ID` | Canal do sistema (aviso de DM fechada). Na primeira subida, canal e cargo também são copiados para a regra de fábrica do lembrete da Fila do DBA; depois, quem manda é a regra | — |
+| `HUB_JIRA_BASE_URL`, `HUB_JIRA_CLIENT_ID`, `HUB_JIRA_CLIENT_SECRET`, `HUB_JIRA_REDIRECT_URI` | Jira da FENG (ex.: `https://atendimento-feng.atlassian.net`) e o app OAuth da Atlassian com que cada pessoa conecta a própria conta (Integrações → Jira). Com o Jira ligado, toda requisição nova precisa da demanda. Callback no mesmo host do login do GitHub (local: `http://127.0.0.1:8080/api/v1/me/jira/callback`); em outro host a volta chega sem sessão e dá `jira=state` | — |
+| `HUB_JIRA_EMAIL`, `HUB_JIRA_API_TOKEN` | Opcional: conta de serviço que confere a demanda colada por quem ainda não conectou o Jira | — |
 | `HUB_BUSINESS_HOURS`, `HUB_BUSINESS_DAYS`, `HUB_BUSINESS_TZ` | Horário útil do lembrete: horas, dias (1 = segunda) e fuso | `09:00-18:00`, `1-5`, `America/Sao_Paulo` |
 | `HUB_DBA_STALE_BUSINESS_HOURS` | Horas úteis na Fila do DBA para a requisição entrar no lembrete. Só copiado uma vez para a regra de fábrica do lembrete; depois, vale o que está na regra (Gestão → Alertas) | `6` |
 | `HUB_DBA_REMINDER_CHECK_MINUTES`, `HUB_NOTIFIER_POLL_SECONDS` | De quanto em quanto tempo o notifier confere a fila do DBA (minutos) e a fila de avisos (segundos) | `30`, `5` |

@@ -325,6 +325,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/jira/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conectar minha conta do Jira
+         * @description Redireciona para a autorização da Atlassian (OAuth 2.0, `read:jira-work read:jira-user offline_access`) e
+         *     grava o cookie `hub_jira_state` (Lax), com quem está conectando assinado. 404 se o hub não tem o app OAuth
+         *     (`HUB_JIRA_CLIENT_ID`, `HUB_JIRA_CLIENT_SECRET`, `HUB_JIRA_REDIRECT_URI`). Não funciona "como outra pessoa" (409).
+         *
+         */
+        get: operations["startJiraLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/jira/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Retorno da Atlassian depois de conectar o Jira
+         * @description Confere o `state` contra o cookie `hub_jira_state`, troca o `code`, acha o site do Jira da FENG entre os
+         *     autorizados e grava a conta em `hub.jira_accounts` (tokens cifrados). Sempre redireciona para
+         *     `/integrar?aba=jira&jira=<ok|cancelado|state|sem_acesso|erro>` (`sem_acesso`: a conta não tem o Jira da FENG).
+         *
+         */
+        get: operations["finishJiraLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/jira": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Desconectar minha conta do Jira
+         * @description O hub apaga os tokens. Não funciona "como outra pessoa" (409).
+         */
+        delete: operations["unlinkMyJira"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tokens": {
         parameters: {
             query?: never;
@@ -532,6 +598,126 @@ export interface paths {
          *
          */
         post: operations["sendAlertTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jira": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * O Jira no hub e a conta de quem chama
+         * @description `configured`: o Jira está ligado (`HUB_JIRA_BASE_URL` com o app OAuth ou a conta de serviço); aí `required` é verdadeiro e toda requisição nova precisa da demanda. `can_connect`: dá para conectar a conta em Integrações → Jira. `can_paste`: quem não conectou ainda pode colar a chave ou o link (a conta de serviço confere).
+         */
+        get: operations["getJiraStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jira/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Buscar demandas do Jira (conta da pessoa)
+         * @description Uma página (20) de demandas, com a conta do Jira de quem chama: só aparece o que ela já enxerga no Jira. `mine=true` é a aba "Suas demandas" (responsável, relator ou observador; sem as concluídas). Sem `mine` e sem texto: as que a pessoa abriu por último no Jira. Texto: cada palavra como prefixo no título (sem resultado, no texto todo); `COB-` é só o projeto COB, `COB` traz o projeto e os títulos. Ordem: vistas por último, depois as que mudaram por último. Chave digitada: ela vem primeiro; link colado: só ela. 409 se a pessoa não conectou o Jira; 502 se o Jira recusou ou não respondeu.
+         */
+        get: operations["searchJiraIssues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jira/issues/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Uma demanda do Jira, com o status de agora
+         * @description Para os detalhes da requisição, com a conta da pessoa (ou a do hub, se ela não conectou). Cache de 60 s.
+         */
+        get: operations["getJiraIssue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jira/issues/{key}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A demanda inteira, para a gaveta dos detalhes da requisição
+         * @description Campos, descrição (ADF, o formato de documento do Jira), os últimos 20 comentários (do mais novo), o épico de que ela faz parte (o pai que agrupa ou a primeira demanda ligada acima na hierarquia, como "Atende / Atendido por") e, se ela agrupa (épico), as demandas dele (filhas e ligadas, até 100). Conta da pessoa ou a do hub; cache de 60 s.
+         */
+        get: operations["getJiraIssueDetails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jira/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A foto de perfil de quem aparece numa demanda
+         * @description `url` é o `avatar` da pessoa. Só endereços de foto da Atlassian e do Gravatar, por https; sem foto no Gravatar, a imagem padrão da Atlassian (as iniciais). Cache de um dia.
+         */
+        get: operations["getJiraAvatar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jira/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * O ícone do tipo da demanda, como o Jira mostra
+         * @description `path` é o `type_icon` da demanda. Só ícones de tipo de demanda do próprio Jira; cache de um dia.
+         */
+        get: operations["getJiraIcon"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1660,6 +1846,67 @@ export interface components {
             scope: components["schemas"]["Scope"];
             /** @description `GuidedInput` quando `mode` = `guided`; `SqlInput` quando `mode` = `sql`. */
             input: components["schemas"]["GuidedInput"] | components["schemas"]["SqlInput"];
+            jira_issue?: components["schemas"]["JiraKey"];
+        };
+        /** @description Demanda do Jira: a chave (ex.:DB-312) ou o link dela. Obrigatória quando o Jira está ligado no hub (`GET /jira` → `required`): sem ela, 400. O hub confere no Jira que ela existe, com a conta de quem chama (ou a do hub, se a pessoa não conectou), 400 se não existe, 502 se o Jira não respondeu, e guarda o título. */
+        JiraKey: string;
+        JiraIssue: {
+            key: string;
+            summary: string;
+            /** @description Tipo da demanda (Tarefa, TECH Bug...). */
+            type: string | null;
+            status: string | null;
+            /** @description `new` (a fazer), `indeterminate` (em andamento) ou `done`. */
+            status_category: string | null;
+            /** @description O ícone do tipo, para `GET /jira/icon?path=`. */
+            type_icon: string | null;
+            project: string | null;
+            project_key: string | null;
+            updated: string | null;
+            url: string;
+        };
+        JiraPerson: {
+            name: string;
+            /** @description A foto (48 px), para `GET /jira/avatar?url=`. */
+            avatar: string | null;
+        };
+        /** @description Documento no formato do Jira (Atlassian Document Format), como o Jira devolve. A tela desenha os nós que conhece e nunca usa o texto como HTML. */
+        JiraAdf: {
+            [key: string]: unknown;
+        };
+        JiraIssueDetails: components["schemas"]["JiraIssue"] & {
+            description: components["schemas"]["JiraAdf"] | null;
+            priority: string | null;
+            assignee: components["schemas"]["JiraPerson"] | null;
+            reporter: components["schemas"]["JiraPerson"] | null;
+            labels: string[];
+            created: string | null;
+            /** @description O épico de que a demanda faz parte. Nulo se não faz parte de nenhum. */
+            epic: components["schemas"]["JiraIssue"] | null;
+            /** @description Só quando a demanda agrupa outras (épico); nulo nas demais. */
+            children: components["schemas"]["JiraChildren"] | null;
+            comments: components["schemas"]["JiraComment"][];
+        };
+        JiraChildren: {
+            items: (components["schemas"]["JiraIssue"] & {
+                assignee: components["schemas"]["JiraPerson"] | null;
+            })[];
+            total: number;
+            done: number;
+            in_progress: number;
+            todo: number;
+            /** @description O épico tem mais demandas que as que vieram. */
+            more: boolean;
+        };
+        JiraComment: {
+            author: components["schemas"]["JiraPerson"] | null;
+            created: string | null;
+            body: components["schemas"]["JiraAdf"] | null;
+        };
+        /** @description A demanda do Jira vinculada, com o título de quando foi vinculada. */
+        RequestJira: {
+            key: string;
+            summary: string;
         };
         /** @description Um escopo cadastrado, com a v0 (fixa) e quantos bancos ativos ele tem. */
         ScopeAdmin: {
@@ -1777,6 +2024,8 @@ export interface components {
              * @enum {string}
              */
             created_via: "web" | "mcp";
+            /** @description A demanda do Jira vinculada. Nulo sem demanda. O status de agora vem de `GET /jira/issues/{key}`. */
+            jira: components["schemas"]["RequestJira"] | null;
             created_at: components["schemas"]["Timestamp"];
             updated_at: components["schemas"]["Timestamp"];
         };
@@ -1786,6 +2035,8 @@ export interface components {
             scope?: components["schemas"]["Scope"];
             /** @description Precisa combinar com o `mode` da requisição. */
             input?: components["schemas"]["GuidedInput"] | components["schemas"]["SqlInput"];
+            /** @description Demanda do Jira: uma chave (ou link) vincula ou troca, ausente mantém; `null` tira, só com o Jira desligado no hub (com ele, 400). Mudar só a demanda não gera o arquivo de novo e a aprovação continua. */
+            jira_issue?: components["schemas"]["JiraKey"] | null;
         };
         RequestDetail: components["schemas"]["Request"] & {
             /** @description Nulo quando a geração falhou. */
@@ -2241,6 +2492,24 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Um serviço externo (Jira) recusou ou não respondeu (o `detail` diz o motivo). */
+        BadGateway: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description A integração não está configurada neste hub. */
+        Unavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         RequestId: number;
@@ -2685,6 +2954,72 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    startJiraLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Para a autorização da Atlassian. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    finishJiraLink: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description De volta para a página Integrações. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    unlinkMyJira: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Desconectada (ou já não havia conta). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listTokens: {
         parameters: {
             query?: never;
@@ -3097,6 +3432,186 @@ export interface operations {
             };
         };
     };
+    getJiraStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A configuração e a conta conectada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        configured: boolean;
+                        required: boolean;
+                        /** @description Endereço do Jira (ex.:https://empresa.atlassian.net); o link da demanda é `<base_url>/browse/<chave>`. */
+                        base_url: string | null;
+                        can_connect: boolean;
+                        can_paste: boolean;
+                        connected: boolean;
+                        account: null | {
+                            name: string;
+                            email: string | null;
+                            /** Format: date-time */
+                            linked_at: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    searchJiraIssues: {
+        parameters: {
+            query?: {
+                q?: string;
+                mine?: boolean;
+                /** @description O `next` da página anterior. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Uma página de demandas. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["JiraIssue"][];
+                        /** @description Para a próxima página, em `cursor`. Nulo na última. */
+                        next: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getJiraIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A demanda. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JiraIssue"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getJiraIssueDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A demanda. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JiraIssueDetails"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getJiraAvatar: {
+        parameters: {
+            query: {
+                url: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A imagem. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                    "image/jpeg": unknown;
+                    "image/svg+xml": unknown;
+                    "image/gif": unknown;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
+    getJiraIcon: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A imagem. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                    "image/gif": unknown;
+                    "image/jpeg": unknown;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
     previewRequest: {
         parameters: {
             query?: never;
@@ -3183,6 +3698,8 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getRequest: {
@@ -3247,6 +3764,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["Unavailable"];
         };
     };
     mergeRequest: {

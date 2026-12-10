@@ -5,6 +5,7 @@ import { batchesOf, fmtTime, pickRun, resultOf } from "../components/CheckRunVie
 import { DiffBlock, SqlBlock } from "../components/Code";
 import { DecisionForm } from "../components/DecisionForm";
 import { HoldButton } from "../components/HoldButton";
+import { JiraCard } from "../components/jira/JiraCard";
 import { RequestTimeline } from "../components/RequestTimeline";
 import { StatusBadge } from "../components/StatusBadge";
 import { StepsLog } from "../components/StepsLog";
@@ -22,7 +23,8 @@ const inProgress = (r: Detail) =>
 
 /**
  * Detalhe da requisição: a linha do tempo à esquerda (commits, checks, decisões, merge; clicar num check o
- * escolhe); no centro, o SQL/diff/arquivo e os passos e o log do check escolhido; ações e decisão à direita.
+ * escolhe); no centro, o SQL/diff/arquivo numa caixa de altura fixa (rola por dentro) e, embaixo, os passos e o log
+ * do check escolhido, recolhidos numa barra com o resumo; ações, a demanda do Jira e a decisão à direita.
  */
 export function RequestDetail() {
   const id = Number(useParams().id);
@@ -34,6 +36,12 @@ export function RequestDetail() {
 
   const load = useCallback(() => api.getRequest(id).then(setReq).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
+  // Endereço do Jira, para o link da demanda (só quando a requisição tem uma).
+  const [jiraBase, setJiraBase] = useState<string | null>(null);
+  const hasJira = !!req?.jira;
+  useEffect(() => {
+    if (hasJira) api.jiraStatus().then((s) => setJiraBase(s.base_url)).catch(() => setJiraBase(null));
+  }, [hasJira]);
   useEffect(() => {
     if (!req || !inProgress(req)) return;
     const t = setTimeout(load, POLL_MS);
@@ -103,6 +111,9 @@ export function RequestDetail() {
         </div>
         <span className="muted small">
           {req.requester.github_login} · {req.mode === "guided" ? "guiado" : "SQL"}
+          {req.jira && <> · jira {jiraBase
+            ? <a className="mono" href={`${jiraBase}/browse/${req.jira.key}`} target="_blank" rel="noopener noreferrer">{req.jira.key}</a>
+            : <code>{req.jira.key}</code>}</>}
           {req.branch && <> · branch <code>{req.branch}</code></>}
           {latest && <> · commit <code>{latest.commit_sha.slice(0, 10)}</code></>} · atualizada {fmtTime(req.updated_at)}
         </span>
@@ -125,7 +136,7 @@ export function RequestDetail() {
           )}
           {inProgress(req) && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
           <div className="req-center">
-            <section className="panel"><Tabs label="Conteúdo da requisição" tabs={tabs} /></section>
+            <section className="panel"><Tabs label="Conteúdo da requisição" tabs={tabs} panelClassName="req-tab-body" /></section>
             <StepsLog run={run} />
           </div>
         </div>
@@ -133,6 +144,7 @@ export function RequestDetail() {
         <aside className="actions" aria-label="Ações">
           {me?.can_merge && req.status === "approved" && <HoldButton label="Segure para fazer merge" onConfirm={merge} />}
           {canEdit && <Link className="button block" to={`/requests/${req.id}/edit`}>Corrigir</Link>}
+          {req.jira && <JiraCard jira={req.jira} baseUrl={jiraBase} />}
 
           {canDecide && latest && (
             <section className="panel">
