@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../../api";
 import { CodeEditor } from "../CodeEditor";
-import type { GuidedOp, RequestCreate, RequestPreview, ScopeItem, ScopeSchema, SqlInput, TargetDatabase } from "../../types";
+import type { GuidedOp, RequestCreate, RequestJira, RequestPreview, ScopeItem, ScopeSchema, SqlInput, TargetDatabase } from "../../types";
+import { JiraField } from "../jira/JiraField";
+import { useJiraStatus } from "../jira/JiraBits";
 import { cleanOp, opDef } from "./catalog";
 import { OpEditor } from "./OpEditor";
 import { SchemaBrowser } from "./SchemaBrowser";
@@ -9,15 +11,19 @@ import { describeScope, SCOPE_RE } from "../../scope";
 import { ScopePicker } from "./ScopePicker";
 import { effective } from "./schema";
 
-export type FormValue = { title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput };
-export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided", input: { operations: [] } };
+export type FormValue = {
+  title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput;
+  jira: RequestJira | null;  // a demanda do Jira vinculada (obrigatória com o Jira ligado no hub)
+};
+export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided", input: { operations: [] }, jira: null };
 
 const PREVIEW_DELAY_MS = 400;
 const SCHEMA_RETRY_MS = 3000;
 
 function toBody(v: FormValue): RequestCreate {
   const input = v.mode === "sql" ? v.input as SqlInput : { operations: (v.input as { operations: GuidedOp[] }).operations.map(cleanOp) };
-  return { title: v.title, scope: v.scope, mode: v.mode, input } as RequestCreate;
+  const body = { title: v.title, scope: v.scope, mode: v.mode, input } as RequestCreate;
+  return v.jira ? { ...body, jira_issue: v.jira.key } : body;
 }
 
 /**
@@ -29,7 +35,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   initial: FormValue;
   editing?: boolean;
   submitLabel: string;
-  onSubmit: (body: RequestCreate) => Promise<void>;
+  onSubmit: (body: RequestCreate, jira: RequestJira | null) => Promise<void>;
 }) {
   const [v, setV] = useState<FormValue>(initial);
   const [active, setActive] = useState<number | null>(null);
@@ -40,13 +46,16 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   const [scopes, setScopes] = useState<ScopeItem[] | null>(null);
   const [schema, setSchema] = useState<{ scope: string; data: ScopeSchema | null; error: string | null } | null>(null);
 
+  const jira = useJiraStatus();
+  const needsJira = !!jira.status?.required && !v.jira;
   const guided = v.mode === "guided" ? (v.input as { operations: GuidedOp[] }).operations : null;
   const sql = v.mode === "sql" ? (v.input as SqlInput) : null;
   const setOps = (operations: GuidedOp[]) => setV({ ...v, input: { operations } });
 
   // Validação: pede ao backend a geração (POST /requests/preview) um pouco depois da última mudança e mostra
   // os erros antes de enviar. O arquivo gerado fica só no detalhe da requisição.
-  const bodyKey = useMemo(() => JSON.stringify(toBody({ ...v, title: v.title.trim() || "prévia" })), [v]);
+  // A demanda do Jira não entra na prévia: não muda o arquivo gerado.
+  const bodyKey = useMemo(() => JSON.stringify(toBody({ ...v, title: v.title.trim() || "prévia", jira: null })), [v]);
   useEffect(() => {
     if (guided && !guided.length) { setPreview(null); setPreviewError(null); return; }
     const t = setTimeout(() => {
@@ -105,7 +114,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     e.preventDefault();
     setBusy(true);
     setError(null);
-    try { await onSubmit(toBody(v)); }
+    try { await onSubmit(toBody(v), v.jira); }
     catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -188,6 +197,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
               Schema da <code>main</code> v{ready.main_version} · v0 {ready.baseline}
             </span>
           )}
+          <JiraField value={v.jira} onChange={(jira) => setV({ ...v, jira })} status={jira.status} reloadStatus={jira.reload} />
         </section>
         {guided && eff && (
           <section className="panel ops-aside" aria-label="Nesta requisição">
@@ -201,7 +211,8 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
         )}
         {previewError && <div className="alert warn small">{previewError}</div>}
         {error && <div className="alert bad" role="alert">{error}</div>}
-        <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length)}>{busy ? "Enviando…" : submitLabel}</button>
+        {needsJira && <span className="muted small">Vincule a demanda do Jira para enviar.</span>}
+        <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length) || needsJira}>{busy ? "Enviando…" : submitLabel}</button>
       </aside>
     </form>
   );

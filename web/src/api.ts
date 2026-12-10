@@ -1,5 +1,5 @@
 import type {
-  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
+  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
   AlertCatalog, AlertDiscord, AlertPerson, AlertRule, AlertRuleIn, AlertTestResult, AlertTestTarget,
@@ -90,6 +90,17 @@ export const api = {
   createRequest: (body: RequestCreate) => call<RequestDetail>("/requests", { method: "POST", body: JSON.stringify(body) }),
   updateRequest: (id: number, body: RequestUpdate) =>
     call<RequestDetail>(`/requests/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+
+  jiraStatus: () => call<JiraStatus>("/jira"),
+  searchJira: (q: string, opts: { mine?: boolean; cursor?: string | null } = {}) =>
+    call<{ items: JiraIssue[]; next: string | null }>(
+      `/jira/issues${qs({ q, mine: opts.mine ? "true" : undefined, cursor: opts.cursor ?? undefined })}`),
+  jiraIconUrl: (path: string) => `${API}/jira/icon?path=${encodeURIComponent(path)}`,
+  jiraLinkUrl: `${API}/me/jira/link`,
+  unlinkJira: () => call<void>("/me/jira", { method: "DELETE" }),
+  jiraIssue: (key: string) => call<JiraIssue>(`/jira/issues/${encodeURIComponent(key)}`),
+  jiraIssueDetails: (key: string) => call<JiraIssueDetails>(`/jira/issues/${encodeURIComponent(key)}/details`),
+  jiraAvatarUrl: (url: string) => `${API}/jira/avatar?url=${encodeURIComponent(url)}`,
 
   reviewQueue: (cursor?: string | null) => call<Page<ReviewQueueItem>>(`/review-queue${qs({ cursor, limit: 50 })}`),
   decide: (migrationId: number, body: DecisionCreate) =>

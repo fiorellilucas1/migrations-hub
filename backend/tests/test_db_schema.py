@@ -99,6 +99,10 @@ def test_requests(db, base):
              "INSERT INTO requests (requester_id, title, mode, input) VALUES (%s, 't', 'sql', '{}')", (base["dev"],))
     violates(db, errors.CheckViolation, "ck_requests_status",
              "UPDATE requests SET status = 'cancelled' WHERE id = %s", (base["req"],))
+    violates(db, errors.CheckViolation, "ck_requests_jira_key",
+             "UPDATE requests SET jira_issue_key = 'db-1', jira_issue_summary = 's' WHERE id = %s", (base["req"],))
+    violates(db, errors.CheckViolation, "ck_requests_jira_pair",
+             "UPDATE requests SET jira_issue_key = 'DB-1' WHERE id = %s", (base["req"],))
 
 
 # --- migrations e versão ---------------------------------------------------

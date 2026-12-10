@@ -85,6 +85,13 @@ services:
       # Gestão > Alertas: o bot (o mesmo do hub-notifier) lista canais, cargos e emojis do servidor e manda o teste.
       HUB_DISCORD_BOT_TOKEN: ${HUB_DISCORD_BOT_TOKEN:-}
       HUB_DISCORD_GUILD_ID: ${HUB_DISCORD_GUILD_ID:-}
+      # Jira da FENG: buscar e vincular a demanda à requisição (conta de serviço, só leitura).
+      HUB_JIRA_BASE_URL: ${HUB_JIRA_BASE_URL:-}
+      HUB_JIRA_EMAIL: ${HUB_JIRA_EMAIL:-}
+      HUB_JIRA_API_TOKEN: ${HUB_JIRA_API_TOKEN:-}
+      HUB_JIRA_CLIENT_ID: ${HUB_JIRA_CLIENT_ID:-}
+      HUB_JIRA_CLIENT_SECRET: ${HUB_JIRA_CLIENT_SECRET:-}
+      HUB_JIRA_REDIRECT_URI: ${HUB_JIRA_REDIRECT_URI:-}
       # O merge (POST /requests/{id}/merge) escreve na main do repositório de changelogs.
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git

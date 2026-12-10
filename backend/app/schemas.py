@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from .generation import title_has_slug
+from .jira_api import parse_ref
 
 ScopeStr = Annotated[str, Field(pattern=r"^[a-z0-9_-]+(:(dev|stg|prod))?$")]
 
@@ -17,6 +18,9 @@ def _check_title(title: str) -> str:
 
 
 TitleStr = Annotated[str, Field(min_length=1, pattern=r"\S"), AfterValidator(_check_title)]
+# Demanda do Jira: a chave (DB-312) ou o link dela, colado do Jira. Vira a chave, em maiúsculas.
+JiraKey = Annotated[str, BeforeValidator(lambda v: (parse_ref(v) or v) if isinstance(v, str) else v),
+                    Field(pattern=r"^[A-Za-z][A-Za-z0-9_]+-[0-9]+$", max_length=64), AfterValidator(str.upper)]
 
 
 class Strict(BaseModel):
@@ -150,6 +154,8 @@ class RequestCreate(Strict):
     mode: Literal["guided", "sql"]
     scope: ScopeStr
     input: Input
+    # demanda do Jira: obrigatória quando o Jira está ligado no hub (a rota confere); o hub confere que existe
+    jira_issue: JiraKey | None = None
 
     @model_validator(mode="after")
     def _mode_matches(self):
@@ -161,12 +167,17 @@ class RequestUpdate(Strict):
     title: TitleStr | None = None
     scope: ScopeStr | None = None
     input: Input | None = None
+    jira_issue: JiraKey | None = None  # troca a demanda; ausente mantém; null só tira com o Jira desligado
 
     @model_validator(mode="after")
     def _not_empty(self):
-        if self.title is None and self.scope is None and self.input is None:
+        if self.title is None and self.scope is None and self.input is None and "jira_issue" not in self.model_fields_set:
             raise ValueError("envie pelo menos um campo")
         return self
+
+    def changes_file(self) -> bool:
+        """Se a correção muda o arquivo gerado (título, escopo ou entrada). Só trocar a demanda não muda."""
+        return self.title is not None or self.scope is not None or self.input is not None
 
 
 class DecisionCreate(Strict):

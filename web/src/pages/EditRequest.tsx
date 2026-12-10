@@ -22,9 +22,14 @@ export function EditRequest() {
         <span className="muted small">A correção gera um commit novo na mesma branch e invalida a aprovação anterior.</span>
       </div>
       <RequestBuilder editing submitLabel="Salvar correção"
-        initial={{ title: req.title, scope: req.scope, mode: req.mode, input: req.input } as FormValue}
-        onSubmit={async (b) => {
-          await api.updateRequest(req.id, { title: b.title, scope: b.scope, input: b.input });
+        initial={{ title: req.title, scope: req.scope, mode: req.mode, input: req.input, jira: req.jira } as FormValue}
+        onSubmit={async (b, jira) => {
+          const jiraChanged = (jira?.key ?? null) !== (req.jira?.key ?? null);
+          const rest = { title: b.title, scope: b.scope, input: b.input };
+          // Só a demanda mudou: manda só ela (não gera commit novo e a aprovação continua valendo).
+          const same = JSON.stringify(rest) === JSON.stringify({ title: req.title, scope: req.scope, input: req.input });
+          await api.updateRequest(req.id, same && jiraChanged ? { jira_issue: jira?.key ?? null }
+            : { ...rest, ...(jiraChanged ? { jira_issue: jira?.key ?? null } : {}) });
           navigate(`/requests/${req.id}`);
         }} />
     </>

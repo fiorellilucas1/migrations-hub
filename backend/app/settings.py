@@ -33,6 +33,14 @@ class Settings:
     # cargos e emojis do servidor e o "Enviar teste" manda direto. Vazio: a tela mostra que não está configurado.
     discord_bot_token: str = ""
     discord_guild_id: str = ""
+    # Jira da FENG (a demanda de cada requisição). Com o site e o app OAuth (ou a conta de serviço), a demanda é
+    # obrigatória. A conta de serviço (e-mail e token) só confere a demanda colada por quem não conectou a conta.
+    jira_base_url: str = ""
+    jira_email: str = ""
+    jira_api_token: str = ""
+    jira_client_id: str = ""  # app OAuth da Atlassian: cada pessoa conecta a própria conta
+    jira_client_secret: str = ""
+    jira_redirect_uri: str = ""
 
 
 GITHUB_VARS = ("HUB_GITHUB_CLIENT_ID", "HUB_GITHUB_CLIENT_SECRET", "HUB_GITHUB_ORG", "HUB_GITHUB_REDIRECT_URI",
@@ -81,4 +89,10 @@ def load_settings() -> Settings:
         discord_redirect_uri=os.environ.get("HUB_DISCORD_REDIRECT_URI", ""),
         discord_bot_token=os.environ.get("HUB_DISCORD_BOT_TOKEN", ""),
         discord_guild_id=os.environ.get("HUB_DISCORD_GUILD_ID", "").strip(),
+        jira_base_url=os.environ.get("HUB_JIRA_BASE_URL", "").strip().rstrip("/"),
+        jira_email=os.environ.get("HUB_JIRA_EMAIL", "").strip(),
+        jira_api_token=os.environ.get("HUB_JIRA_API_TOKEN", "").strip(),
+        jira_client_id=os.environ.get("HUB_JIRA_CLIENT_ID", "").strip(),
+        jira_client_secret=os.environ.get("HUB_JIRA_CLIENT_SECRET", "").strip(),
+        jira_redirect_uri=os.environ.get("HUB_JIRA_REDIRECT_URI", "").strip(),
     )

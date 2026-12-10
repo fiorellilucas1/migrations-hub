@@ -57,7 +57,8 @@ MENTION_VARS = (Var("cargos", "Cargos marcados", "<@&100000000000000009>"),
 _REQ = (Var("requisicao.id", "Nº da requisição", "482"),
         Var("requisicao.titulo", "Título da requisição", "Índice em pedidos.cliente_id"),
         Var("escopo", "Escopo", "vendas"),
-        Var("quem_pediu", "Quem pediu", f"<@{SAMPLE_REQUESTER}>"))
+        Var("quem_pediu", "Quem pediu", f"<@{SAMPLE_REQUESTER}>"),
+        Var("demanda", "Demanda do Jira", "DB-312"))
 _ACTOR = Var("quem_fez", "Quem fez", f"<@{SAMPLE_ACTOR}>")
 _REQ_LINKS = ("requisicao", "corrigir", "fila", "versoes")
 _REQ_FILTERS = ("scopes", "skip_self", "requester_without_merge")
@@ -206,7 +207,7 @@ def _tail(text: str | None, n: int = 900) -> str:
 
 def _request_vars(r: dict, requester: dict | None) -> dict[str, str]:
     return {"requisicao.id": str(r["id"]), "requisicao.titulo": r["title"], "escopo": r["scope"] or "—",
-            "quem_pediu": mention(requester)}
+            "quem_pediu": mention(requester), "demanda": r.get("jira_issue_key") or "—"}
 
 
 def context(conn: Connection, ev: dict) -> Context | None:
@@ -215,7 +216,7 @@ def context(conn: Connection, ev: dict) -> Context | None:
     payload = ev["payload"] or {}
     actor = _user(conn, ev["actor_user_id"])
     if group == "request":
-        r = conn.execute("""SELECT r.id, r.title, r.scope, r.requester_id, r.reverts_version,
+        r = conn.execute("""SELECT r.id, r.title, r.scope, r.requester_id, r.reverts_version, r.jira_issue_key,
                                    (SELECT max(version_number) FROM migrations m WHERE m.request_id = r.id) AS version
                             FROM requests r WHERE r.id = %s""", (ev["request_id"],)).fetchone()
         if r is None:
@@ -233,6 +234,7 @@ def context(conn: Connection, ev: dict) -> Context | None:
     if group == "deploy":
         d = conn.execute("""SELECT d.id, d.kind, d.executed_by, d.started_at, d.finished_at, d.log, d.override_reason,
                                    m.version_number, r.id AS request_id, r.title, r.scope, r.requester_id,
+                                   r.jira_issue_key,
                                    t.id AS target_database_id, t.client, t.environment
                             FROM deployments d JOIN migrations m ON m.id = d.migration_id
                             JOIN requests r ON r.id = m.request_id
@@ -242,7 +244,8 @@ def context(conn: Connection, ev: dict) -> Context | None:
             return None
         requester = _user(conn, d["requester_id"])
         actor = actor or _user(conn, d["executed_by"])
-        v = _request_vars({"id": d["request_id"], "title": d["title"], "scope": d["scope"]}, requester) | {
+        v = _request_vars({"id": d["request_id"], "title": d["title"], "scope": d["scope"],
+                           "jira_issue_key": d["jira_issue_key"]}, requester) | {
             "quem_fez": mention(actor), "versao": str(d["version_number"]), "ambiente": d["environment"],
             "banco": f"{d['client']} · {d['environment']}", "tipo": "rollback" if d["kind"] == "rollback" else "deploy",
             "duracao": _duration(d["started_at"], d["finished_at"]), "erro": _tail(d["log"]),

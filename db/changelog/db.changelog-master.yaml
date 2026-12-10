@@ -89,3 +89,9 @@ databaseChangeLog:
   - include:
       file: changes/0029_alertas_configuraveis.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0030_requests_jira.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0031_jira_accounts.sql
+      relativeToChangelogFile: true

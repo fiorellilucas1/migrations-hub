@@ -64,7 +64,7 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
   );
 }
 
-function StepBar({ runs, mini = false }: { runs: CheckRun[]; mini?: boolean }) {
+export function StepBar({ runs, mini = false }: { runs: CheckRun[]; mini?: boolean }) {
   const segs = runs.flatMap((r) => (resultOf(r).steps ?? []).map((st, i) => ({ r, st, i })));
   return (
     <span className={`step-bar ${mini ? "mini" : ""}`} aria-hidden="true">

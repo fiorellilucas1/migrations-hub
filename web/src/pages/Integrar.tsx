@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../session";
 import type { ApiToken, ApiTokenCreated, DiscordLink } from "../types";
+import { useJiraStatus } from "../components/jira/JiraBits";
 
 type Client = "claude" | "cursor" | "vscode";
 const CLIENTS: { id: Client; label: string }[] = [
@@ -56,22 +57,26 @@ const DISCORD_RESULT: Record<string, { ok: boolean; text: string }> = {
   erro: { ok: false, text: "O Discord não respondeu. Tente de novo." },
 };
 
-type Tab = "discord" | "ia";
+type Tab = "discord" | "jira" | "ia";
 
 /**
- * Integrações em abas, como a Gestão: Discord (todo mundo) e Integrar a IA (quem pode criar requisições).
- * A aba aberta fica na URL (?aba=ia) para dar para mandar o link direto; a volta do Discord cai na aba Discord.
+ * Integrações em abas, como a Gestão: Discord e Jira (todo mundo) e Integrar a IA (quem pode criar requisições).
+ * A aba aberta fica na URL (?aba=jira, ?aba=ia) para dar para mandar o link direto; a volta do Discord cai na aba Discord e a do Jira na aba Jira.
  */
 export function Integrar() {
   const { me } = useSession();
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get("aba") === "ia" && me?.can_create ? "ia" : "discord";
-  const pick = (t: Tab) => setParams(t === "ia" ? { aba: "ia" } : {}, { replace: true });
+  const aba = params.get("aba");
+  const tab: Tab = aba === "ia" && me?.can_create ? "ia" : aba === "jira" ? "jira" : "discord";
+  const pick = (t: Tab) => setParams(t === "discord" ? {} : { aba: t }, { replace: true });
   return (
     <div className="integrar">
       <div className="page-tabs" role="tablist" aria-label="Integrações">
         <button type="button" role="tab" aria-selected={tab === "discord"} onClick={() => pick("discord")}>
           <img className="tab-icon" src="/discord.png" alt="" />Discord
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "jira"} onClick={() => pick("jira")}>
+          <img className="tab-icon" src="/jira.svg" alt="" />Jira
         </button>
         {me?.can_create && (
           <button type="button" role="tab" aria-selected={tab === "ia"} onClick={() => pick("ia")}>
@@ -84,9 +89,70 @@ export function Integrar() {
           <h1>Integrações</h1>
           <span className="muted">Conecte o hub às ferramentas que você já usa.</span>
         </div>
-        {tab === "ia" ? <ClaudeIntegration /> : <DiscordIntegration />}
+        {tab === "ia" ? <ClaudeIntegration /> : tab === "jira" ? <JiraIntegration /> : <DiscordIntegration />}
       </div>
     </div>
+  );
+}
+
+const JIRA_RESULT: Record<string, { ok: boolean; text: string }> = {
+  ok: { ok: true, text: "Jira conectado. Já dá para buscar as suas demandas na Nova requisição." },
+  cancelado: { ok: false, text: "Conexão cancelada na Atlassian." },
+  sem_acesso: { ok: false, text: "Essa conta da Atlassian não tem acesso ao Jira da FENG. Entre com a conta da empresa." },
+  state: { ok: false, text: "A conexão expirou ou não começou por aqui. Tente de novo." },
+  erro: { ok: false, text: "A Atlassian não respondeu. Tente de novo." },
+};
+
+/** Jira: conecta a conta da pessoa, para buscar e vincular a demanda de cada requisição. */
+function JiraIntegration() {
+  const { me } = useSession();
+  const [params, setParams] = useSearchParams();
+  const { status, reload } = useJiraStatus();
+  const [error, setError] = useState<string | null>(null);
+  const result = JIRA_RESULT[params.get("jira") ?? ""];
+
+  async function unlink() {
+    if (!window.confirm("Desconectar o Jira? Para vincular demandas, você vai precisar conectar de novo.")) return;
+    setError(null); setParams({ aba: "jira" }, { replace: true });
+    try { await api.unlinkJira(); reload(); }
+    catch (e) { setError((e as Error).message); }
+  }
+
+  return (
+    <section className="panel integration-card" aria-label="Jira">
+      <img src="/jira.svg" alt="" />
+      <div className="stack" style={{ minWidth: 0 }}>
+        <div className="stack" style={{ gap: 4 }}>
+          <h2 style={{ margin: 0 }}>Demandas do Jira</h2>
+          <span className="muted">
+            Toda requisição nova vem de uma demanda do Jira. Com a sua conta conectada, você busca pelo título e vê as
+            demandas que estão com você na hora de criar a requisição. O hub só lê o Jira, com o que a sua conta enxerga.
+          </span>
+        </div>
+        {result && <div className={`alert ${result.ok ? "ok" : "bad"}`} role="status">{result.text}</div>}
+        {error && <div className="alert bad" role="alert">{error}</div>}
+        {status === null ? <span className="muted">Carregando…</span> : !status.can_connect ? (
+          <span className="muted small">A conexão com o Jira ainda não está configurada neste hub. Fale com quem administra o hub.</span>
+        ) : me?.impersonated_by ? (
+          <span className="muted small">Volte a ser você mesmo para conectar ou desconectar o Jira.</span>
+        ) : status.connected && status.account ? (
+          <>
+            <div className="row" style={{ alignItems: "center" }}>
+              <span className="badge ok" role="status">
+                ✓ Conectado como {status.account.name}{status.account.email ? ` (${status.account.email})` : ""}
+              </span>
+              <button type="button" className="danger" onClick={() => void unlink()}>Desconectar</button>
+            </div>
+            <span className="muted small">Conectado em {fmt(status.account.linked_at)}.</span>
+          </>
+        ) : (
+          <>
+            <div><a className="button primary" href={api.jiraLinkUrl}>Conectar Jira</a></div>
+            <span className="muted small">Você entra com a conta da Atlassian da empresa e volta para cá.</span>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 

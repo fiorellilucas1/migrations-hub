@@ -439,7 +439,11 @@ describe("linha do tempo e passos e log", () => {
     renderAt("/requests/7");
     const box = await screen.findByRole("region", { name: "Passos e log" });
     expect(within(box).getByText(/teste-dev\.dump/)).toBeInTheDocument();
-    const [prep, lint] = box.querySelectorAll("details");
+    // recolhido por padrão, com o resumo na barra
+    const panel = box.querySelector("details.steps-panel")!;
+    expect(panel).not.toHaveAttribute("open");
+    expect(panel.querySelector("summary")).toHaveTextContent(/Passos e log/);
+    const [prep, lint] = box.querySelectorAll(".steps-log details");
     expect(prep).not.toHaveAttribute("open");
     expect(lint).toHaveAttribute("open");
     expect(lint.querySelector(".cell-mark")).toHaveTextContent("!");
@@ -453,7 +457,8 @@ describe("linha do tempo e passos e log", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Check #2" }));
     const box = screen.getByRole("region", { name: "Passos e log" });
     expect(within(box).getByText(/check #2/)).toBeInTheDocument();
-    const lint = box.querySelectorAll("details")[1];
+    const lint = box.querySelectorAll(".steps-log details")[1];
+    expect(box.querySelector("summary")).toHaveTextContent(/falhou/);
     expect(lint).toHaveAttribute("open");
     expect(lint.querySelector(".cell-mark")).toHaveTextContent("✗");
     expect(within(lint as HTMLElement).getByText("NOT NULL sem default")).toBeInTheDocument();
