@@ -17,10 +17,10 @@ async function entrarComoGestor(page: Page) {
 async function abrirGestao(page: Page) {
   await page.getByRole("link", { name: "Gestão" }).click();
   await expect(page.getByRole("heading", { name: "Gestão" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: /^Perfil de / }).first()).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /^Cargo de / }).first()).toBeVisible();
 }
 
-const linhas = (page: Page) => page.getByRole("combobox", { name: /^Perfil de / });
+const linhas = (page: Page) => page.getByRole("combobox", { name: /^Cargo de / });
 
 test.beforeEach(async ({ page }) => {
   await entrarComoGestor(page);
@@ -54,7 +54,7 @@ test("a busca filtra por login ou nome", async ({ page }) => {
   await abrirGestao(page);
   await page.getByRole("searchbox", { name: /Buscar usuário/ }).fill("igor");
   await expect(linhas(page)).toHaveCount(1);
-  await expect(page.getByRole("combobox", { name: `Perfil de ${ALVO}` })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: `Cargo de ${ALVO}` })).toBeVisible();
 
   await page.getByRole("searchbox", { name: /Buscar usuário/ }).fill("ninguem-com-esse-nome");
   await expect(page.getByText(/Nenhum usuário com/)).toBeVisible();
@@ -88,7 +88,7 @@ test("descartar volta o que não foi salvo; leitor fica sem permissões", async 
   await abrirGestao(page);
   await page.getByRole("searchbox", { name: /Buscar usuário/ }).fill(ALVO);
   await expect(linhas(page)).toHaveCount(1);
-  const perfil = page.getByRole("combobox", { name: `Perfil de ${ALVO}` });
+  const perfil = page.getByRole("combobox", { name: `Cargo de ${ALVO}` });
   const original = await perfil.inputValue();
 
   await perfil.selectOption("viewer");
@@ -106,6 +106,8 @@ test("o gestor não tira o próprio acesso", async ({ page }) => {
   await page.getByRole("searchbox", { name: /Buscar usuário/ }).fill("hub-inicial");
   await expect(page.getByRole("switch", { name: "Gestor — hub-inicial" })).toBeDisabled();
   await expect(page.getByRole("switch", { name: "Ativo — hub-inicial" })).toBeDisabled();
+  await expect(page.getByRole("switch", { name: "Criar — hub-inicial" })).toBeDisabled();
+  await expect(page.getByRole("combobox", { name: "Cargo de hub-inicial" })).toBeDisabled();
 });
 
 test("quem não é gestor não vê a aba e /gestao volta para Requisições", async ({ page }) => {

@@ -127,6 +127,18 @@ def test_quem_pediu_nao_aprova_mas_pode_reprovar(client):
     assert status(client, req) == "rejected"
 
 
+def test_quem_tem_auto_aprovar_aprova_a_propria(client):
+    req, mig = ready(client, requester=1002)
+    with client.app.state.pool.connection() as conn:
+        conn.execute("UPDATE users SET can_self_approve = true WHERE github_id = 1002")
+    try:
+        assert decide(client_as(client, 1002), mig).status_code == 201
+        assert status(client, req) == "approved"
+    finally:
+        with client.app.state.pool.connection() as conn:
+            conn.execute("UPDATE users SET can_self_approve = false WHERE github_id = 1002")
+
+
 def test_irreversivel_exige_confirmacao(client):
     req, mig = ready(client, warnings=[IRREVERSIBLE])
     dba = client_as(client, 1002)

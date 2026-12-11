@@ -93,9 +93,11 @@ STEPS = [
     ]),
     ("10. Gestão (só gestor: can_manage_users)", "#e67700", [
         ("Pessoa / front", "hub-api", "GET /users?q&page (8 por página, busca por login ou nome)"),
-        ("Pessoa / front", "hub-api", "PATCH /users {changes} (as chaves acumuladas, em lote)"),
-        ("hub-api", "hub-api", "regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca"),
+        ("Pessoa / front", "hub-api", "PATCH /users {changes} (cargo e chaves acumuladas, em lote)"),
+        ("hub-api", "hub-api", "regras: cargo aplica as permissões dele, leitor sem escrita, aprovar só dba, gestor não mexe em si"),
         ("hub-api", "hub-db", "UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)"),
+        ("Pessoa / front", "hub-api", "Gestão → Cargos: GET/POST /cargos, PATCH|DELETE /cargos/{key}"),
+        ("hub-api", "hub-db", "UPDATE cargos + todos que têm o cargo (cada campo em user_permission_changes)"),
     ]),
     ("11. Escopos e bancos (só gestor: Gestão → Escopos)", "#e67700", [
         ("Pessoa / front", "hub-api", "POST /admin/scopes {name, sql}: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)"),

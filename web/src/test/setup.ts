@@ -9,4 +9,5 @@ holdConfig.scale = 0.005;
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  localStorage.clear();   // rascunho da requisição nova e outras escolhas do navegador não passam de um teste a outro
 });

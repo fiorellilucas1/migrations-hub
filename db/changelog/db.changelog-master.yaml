@@ -104,3 +104,9 @@ databaseChangeLog:
   - include:
       file: changes/0034_drift_keep.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0035_users_can_self_approve.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0036_cargos.sql
+      relativeToChangelogFile: true

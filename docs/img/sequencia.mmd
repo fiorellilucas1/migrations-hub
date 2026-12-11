@@ -103,9 +103,11 @@ sequenceDiagram
     rect rgba(230, 119, 0, 0.12)
         Note over P,DC: 10. Gestão (só gestor: can_manage_users)
         P->>API: GET /users?q&page (8 por página, busca por login ou nome)
-        P->>API: PATCH /users #123;changes#125; (as chaves acumuladas, em lote)
-        API->>API: regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca
+        P->>API: PATCH /users #123;changes#125; (cargo e chaves acumuladas, em lote)
+        API->>API: regras: cargo aplica as permissões dele, leitor sem escrita, aprovar só dba, gestor não mexe em si
         API->>DB: UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)
+        P->>API: Gestão → Cargos: GET/POST /cargos, PATCH|DELETE /cargos/#123;key#125;
+        API->>DB: UPDATE cargos + todos que têm o cargo (cada campo em user_permission_changes)
     end
     rect rgba(230, 119, 0, 0.12)
         Note over P,DC: 11. Escopos e bancos (só gestor: Gestão → Escopos)

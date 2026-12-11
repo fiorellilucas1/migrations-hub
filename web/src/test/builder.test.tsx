@@ -131,6 +131,35 @@ describe("modo SQL", () => {
       .toMatchObject({ mode: "sql", input: { rollback_sql: "DROP TABLE a;" } }));
   });
 
+  it("SQL vazio não pede prévia nem avisa; só cobra ao clicar em Criar", async () => {
+    const calls = fakeApi([...base, PREVIEW]);
+    renderAt("/requests/new");
+    await userEvent.click(await screen.findByRole("radio", { name: "SQL" }));
+    await userEvent.type(screen.getByLabelText("Título"), "Teste");
+    await new Promise((r) => setTimeout(r, 500));
+    expect(calls.some((c) => c.path === "/requests/preview")).toBe(false);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Criar requisição" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Falta o SQL e o rollback da migration.");
+    expect(calls.some((c) => c.method === "POST" && c.path === "/requests")).toBe(false);
+  });
+
+  it("o que foi preenchido volta ao sair e voltar para a tela; Limpar apaga", async () => {
+    fakeApi([...base, PREVIEW]);
+    const first = renderAt("/requests/new");
+    await userEvent.click(await screen.findByRole("radio", { name: "SQL" }));
+    await userEvent.type(screen.getByLabelText("Título"), "Rascunho");
+    await userEvent.type(screen.getByRole("textbox", { name: "SQL" }), "SELECT 1;");
+    first.unmount();
+    renderAt("/requests/new");
+    expect(await screen.findByRole("textbox", { name: "SQL" })).toHaveValue("SELECT 1;");
+    expect(screen.getByLabelText("Título")).toHaveValue("Rascunho");
+    expect(screen.getByText(/Rascunho recuperado/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Limpar" }));
+    expect(screen.getByLabelText("Título")).toHaveValue("");
+    expect(localStorage.getItem(`hub:rascunho-requisicao:${ANA.id}`)).toBeNull();
+  });
+
   it("a coluna da direita tem o formulário e o botão, sem a prévia do arquivo", async () => {
     fakeApi([...base, PREVIEW]);
     renderAt("/requests/new");

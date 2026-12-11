@@ -3,7 +3,7 @@
  * muda com o tipo: texto, número, data, data e hora ou sim/não. O que vai para a API continua sendo o tipo e o
  * default como SQL (`varchar(20)`, `'texto'`, `now()`), então o formato da requisição não muda.
  */
-type Kind = "text" | "number" | "bool" | "date" | "datetime" | "time" | "raw";
+type Kind = "text" | "number" | "serial" | "bool" | "date" | "datetime" | "time" | "raw";
 type TypeDef = { base: string; label: string; kind: Kind; arg?: "length" | "precision" };
 
 export const TYPES: TypeDef[] = [
@@ -13,6 +13,9 @@ export const TYPES: TypeDef[] = [
   { base: "smallint", label: "smallint", kind: "number" },
   { base: "integer", label: "integer", kind: "number" },
   { base: "bigint", label: "bigint", kind: "number" },
+  { base: "smallserial", label: "smallserial", kind: "serial" },
+  { base: "serial", label: "serial", kind: "serial" },
+  { base: "bigserial", label: "bigserial", kind: "serial" },
   { base: "numeric", label: "numeric(p,s)", kind: "number", arg: "precision" },
   { base: "boolean", label: "boolean", kind: "bool" },
   { base: "date", label: "date", kind: "date" },
@@ -27,7 +30,8 @@ const OTHER = "outro";
 const ALIASES: Record<string, string> = {
   "character varying": "varchar", character: "char", "timestamp with time zone": "timestamptz",
   "timestamp without time zone": "timestamp", int: "integer", int4: "integer", int8: "bigint", int2: "smallint",
-  bool: "boolean", decimal: "numeric", "time without time zone": "time",
+  bool: "boolean", decimal: "numeric", "time without time zone": "time", serial2: "smallserial", serial4: "serial",
+  serial8: "bigserial",
 };
 
 /** "varchar(20)" -> { base: "varchar", arg: "20" }; tipo fora da lista -> { base: "outro", arg: o texto todo }. */
@@ -46,6 +50,8 @@ export function composeType(base: string, arg: string): string {
   return def?.arg && arg.trim() ? `${base}(${arg.trim()})` : base;
 }
 
+/** serial/bigserial: número que a sequência preenche. Sempre obrigatório e sem default (o default é a sequência). */
+export const isSerial = (type: string | null | undefined) => kindOf(type) === "serial";
 const kindOf = (type: string | null | undefined): Kind => TYPES.find((x) => x.base === parseType(type).base)?.kind ?? "raw";
 const unquote = (v: string) => (/^'.*'$/s.test(v) ? v.slice(1, -1).replace(/''/g, "'") : null);
 const quote = (v: string) => `'${v.replace(/'/g, "''")}'`;
@@ -86,6 +92,7 @@ export function DefaultInput({ type, value, onChange, label = "Default da coluna
   const kind = kindOf(type);
   const v = value ?? "";
   const literal = unquote(v);
+  if (kind === "serial") return <span className="muted small" aria-label={label}>{bare ? "automático" : "Default: automático (sequência)"}</span>;
   if (kind === "bool") {
     const cur = v === "true" || v === "false" ? v : "";
     return (

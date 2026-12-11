@@ -1,31 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { GestaoCargos } from "../components/GestaoCargos";
 import { GestaoEscopos } from "../components/GestaoEscopos";
 import { GestaoAlertas } from "./GestaoAlertas";
 import { Switch } from "../components/Switch";
 import { useSession } from "../session";
-import type { UserAdmin, UserChange } from "../types";
+import type { Cargo, UserAdmin, UserChange } from "../types";
 
 const PER_PAGE = 8;
-type Role = UserAdmin["role"];
-type RoleFlag = "can_create" | "can_approve" | "can_merge" | "can_deploy_dev" | "can_deploy_stg" | "can_deploy_prod";
+type RoleFlag = "can_create" | "can_approve" | "can_self_approve" | "can_merge" | "can_deploy_dev" | "can_deploy_stg" | "can_deploy_prod";
 type Flag = RoleFlag | "can_manage_users" | "is_active";
-type Field = Flag | "role";
-const FIELDS: Field[] = ["role", "can_create", "can_approve", "can_merge", "can_deploy_dev", "can_deploy_stg",
+type Field = Flag | "role" | "cargo";
+const FIELDS: Field[] = ["role", "cargo", "can_create", "can_approve", "can_self_approve", "can_merge", "can_deploy_dev", "can_deploy_stg",
   "can_deploy_prod", "can_manage_users", "is_active"];
-const ROLE_FLAGS: RoleFlag[] = ["can_create", "can_approve", "can_merge", "can_deploy_dev", "can_deploy_stg", "can_deploy_prod"];
+const ROLE_FLAGS: RoleFlag[] = ["can_create", "can_approve", "can_self_approve", "can_merge", "can_deploy_dev", "can_deploy_stg", "can_deploy_prod"];
 
-/** Permissões padrão de cada papel: as mesmas de ROLE_DEFAULTS em backend/app/routes/users.py. */
-const ROLE_DEFAULTS: Record<Role, Record<RoleFlag, boolean>> = {
-  viewer: { can_create: false, can_approve: false, can_merge: false, can_deploy_dev: false, can_deploy_stg: false, can_deploy_prod: false },
-  dev: { can_create: true, can_approve: false, can_merge: false, can_deploy_dev: false, can_deploy_stg: false, can_deploy_prod: false },
-  dba: { can_create: true, can_approve: true, can_merge: true, can_deploy_dev: true, can_deploy_stg: true, can_deploy_prod: true },
-};
-const ROLE_LABEL: Record<Role, string> = { viewer: "leitor", dev: "dev", dba: "dba" };
 
 const COLUMNS: { flag: Flag; label: string; group?: boolean; tone?: "bad" }[] = [
   { flag: "can_create", label: "Criar" },
   { flag: "can_approve", label: "Aprovar" },
+  { flag: "can_self_approve", label: "Auto-aprovar" },
   { flag: "can_merge", label: "Mergear" },
   { flag: "can_deploy_dev", label: "dev", group: true },
   { flag: "can_deploy_stg", label: "stg" },
@@ -34,7 +28,7 @@ const COLUMNS: { flag: Flag; label: string; group?: boolean; tone?: "bad" }[] = 
   { flag: "is_active", label: "Ativo" },
 ];
 const LONG: Record<Flag, string> = {
-  can_create: "Criar", can_approve: "Aprovar", can_merge: "Mergear", can_deploy_dev: "Deploy em dev",
+  can_create: "Criar", can_approve: "Aprovar", can_self_approve: "Aprovar a própria requisição", can_merge: "Mergear", can_deploy_dev: "Deploy em dev",
   can_deploy_stg: "Deploy em stg", can_deploy_prod: "Deploy em prod", can_manage_users: "Gestor", is_active: "Ativo",
 };
 
@@ -42,20 +36,21 @@ type Draft = Partial<Pick<UserAdmin, Field>>;
 
 /** Por que a chave está travada, ou null se dá para mudar. Espelha as regras do PATCH /users. */
 function lockReason(u: UserAdmin, flag: Flag, isSelf: boolean): string | null {
-  if (u.role === "viewer" && (ROLE_FLAGS as Flag[]).includes(flag)) return "Leitor só vê. Troque o perfil para dar permissões.";
-  if (flag === "can_approve" && u.role !== "dba") return "Só DBA aprova.";
-  if (isSelf && flag === "can_manage_users") return "Você não pode tirar o seu próprio acesso de gestor.";
-  if (isSelf && flag === "is_active") return "Você não pode desativar a si mesmo.";
+  if (isSelf) return flag === "can_manage_users" ? "Você não pode tirar o seu próprio acesso de gestor."
+    : flag === "is_active" ? "Você não pode desativar a si mesmo." : "Você não muda as suas próprias permissões. Peça a outro gestor.";
+  if (u.role === "viewer" && (ROLE_FLAGS as Flag[]).includes(flag)) return "Leitor só vê. Troque o cargo para dar permissões.";
+  if ((flag === "can_approve" || flag === "can_self_approve") && u.role !== "dba") return "Só DBA aprova.";
+  if (flag === "can_self_approve" && !u.can_approve) return "Auto-aprovar só com Aprovar ligado.";
   return null;
 }
 
 const initials = (u: UserAdmin) =>
   (u.name || u.github_login).split(/[\s-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
-/** Gestão: três abas, Usuários (permissões), Escopos (cada escopo com a v0 e os bancos dele) e Alertas (regras do Discord). Só gestor. */
-type Tab = "users" | "targets" | "alerts";
-const TAB_HASH: Record<Tab, string | null> = { users: null, targets: "#escopos", alerts: "#alertas" };
-const tabFromHash = (): Tab => (window.location.hash === "#escopos" ? "targets" : window.location.hash === "#alertas" ? "alerts" : "users");
+/** Gestão: quatro abas, Usuários (permissões), Cargos (pacotes de permissão), Escopos (cada escopo com a v0 e os bancos dele) e Alertas (regras do Discord). Só gestor. */
+type Tab = "users" | "cargos" | "targets" | "alerts";
+const TAB_HASH: Record<Tab, string | null> = { users: null, cargos: "#cargos", targets: "#escopos", alerts: "#alertas" };
+const tabFromHash = (): Tab => (Object.keys(TAB_HASH) as Tab[]).find((t) => TAB_HASH[t] === window.location.hash) ?? "users";
 
 export function Gestao() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
@@ -67,10 +62,11 @@ export function Gestao() {
     <>
       <div className="page-tabs" role="tablist" aria-label="Gestão">
         <button type="button" role="tab" aria-selected={tab === "users"} onClick={() => pick("users")}>Usuários</button>
+        <button type="button" role="tab" aria-selected={tab === "cargos"} onClick={() => pick("cargos")}>Cargos</button>
         <button type="button" role="tab" aria-selected={tab === "targets"} onClick={() => pick("targets")}>Escopos</button>
         <button type="button" role="tab" aria-selected={tab === "alerts"} onClick={() => pick("alerts")}>Alertas</button>
       </div>
-      {tab === "users" ? <GestaoUsuarios /> : tab === "targets" ? <GestaoEscopos /> : <GestaoAlertas />}
+      {tab === "users" ? <GestaoUsuarios /> : tab === "cargos" ? <GestaoCargos /> : tab === "targets" ? <GestaoEscopos /> : <GestaoAlertas />}
     </>
   );
 }
@@ -89,6 +85,8 @@ function GestaoUsuarios() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cargos, setCargos] = useState<Cargo[]>([]);
+  useEffect(() => { api.listCargos().then((r) => setCargos(r.items)).catch((e) => setError(e.message)); }, []);
 
   // A busca espera a pessoa parar de digitar e volta para a página 1. Só quando o texto muda: sem isso, o timer
   // da montagem voltava para a página 1 quem trocava de página nos primeiros 250 ms.
@@ -126,9 +124,16 @@ function GestaoUsuarios() {
 
   const edit = (u: UserAdmin, next: Draft) => {
     setNotice(null);
-    setDrafts((cur) => ({ ...cur, [u.id]: { ...cur[u.id], ...next } }));
+    // Sem Aprovar não há auto-aprovar: desligar um desliga o outro (como o CHECK do banco).
+    const fixed = next.can_approve === false ? { ...next, can_self_approve: false } : next;
+    setDrafts((cur) => ({ ...cur, [u.id]: { ...cur[u.id], ...fixed } }));
   };
-  const setRole = (u: UserAdmin, role: Role) => edit(u, { role, ...ROLE_DEFAULTS[role] });
+  // Dar um cargo aplica o acesso de base e as permissões dele (o mesmo que o PATCH /users faz).
+  const setCargo = (u: UserAdmin, key: string) => {
+    const c = cargos.find((x) => x.key === key);
+    if (!c) return;
+    edit(u, { cargo: key, role: c.base, ...Object.fromEntries(ROLE_FLAGS.map((f) => [f, c[f]])) });
+  };
 
   const save = () => {
     if (!changes.length) return;
@@ -171,13 +176,13 @@ function GestaoUsuarios() {
             <thead>
               <tr className="groups">
                 <th colSpan={2} />
-                <th colSpan={4} className="group">Requisições</th>
+                <th colSpan={5} className="group">Requisições</th>
                 <th colSpan={3} className="group">Deploy</th>
                 <th colSpan={2} className="group">Conta</th>
               </tr>
               <tr>
                 <th scope="col">Usuário</th>
-                <th scope="col">Perfil</th>
+                <th scope="col">Cargo</th>
                 <th scope="col" className="group c">Ler</th>
                 {COLUMNS.map((c) => (
                   <th key={c.flag} scope="col" className={`c${c.group ? " group" : ""}${c.tone ? " prod" : ""}`}>{c.label}</th>
@@ -201,10 +206,12 @@ function GestaoUsuarios() {
                       </div>
                     </td>
                     <td>
-                      <select aria-label={`Perfil de ${u.github_login}`} value={u.role}
-                        className={`role ${u.role}${u.role !== orig.role ? " changed" : ""}`}
-                        onChange={(e) => setRole(raw, e.target.value as Role)}>
-                        {(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                      <select aria-label={`Cargo de ${u.github_login}`} value={u.cargo}
+                        className={`role ${u.role}${u.cargo !== orig.cargo ? " changed" : ""}`}
+                        disabled={isSelf} title={isSelf ? "Você não muda o seu próprio cargo. Peça a outro gestor." : undefined}
+                        onChange={(e) => setCargo(raw, e.target.value)}>
+                        {!cargos.some((c) => c.key === u.cargo) && <option value={u.cargo}>{u.cargo}</option>}
+                        {cargos.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
                       </select>
                     </td>
                     <td className="group c">

@@ -213,13 +213,16 @@ class RollbackCreate(Strict):
 class UserChange(Strict):
     """Mudança de um usuário na tela Gestão. Só os campos enviados mudam.
 
-    Trocar `role` aplica as permissões padrão do papel; os campos enviados junto valem por cima delas.
+    Trocar o `cargo` (ou o `role`, que vale como o cargo fixo dele) aplica as permissões do cargo; os campos
+    enviados junto valem por cima delas.
     """
     id: int
     role: Literal["viewer", "dev", "dba"] | None = None
+    cargo: str | None = Field(default=None, max_length=40)
     can_create: bool | None = None
     can_merge: bool | None = None
     can_approve: bool | None = None
+    can_self_approve: bool | None = None
     can_deploy_dev: bool | None = None
     can_deploy_stg: bool | None = None
     can_deploy_prod: bool | None = None
@@ -229,3 +232,27 @@ class UserChange(Strict):
 
 class UsersPatch(Strict):
     changes: list[UserChange] = Field(min_length=1, max_length=200)
+
+
+class CargoFlags(Strict):
+    can_create: bool | None = None
+    can_approve: bool | None = None
+    can_self_approve: bool | None = None
+    can_merge: bool | None = None
+    can_deploy_dev: bool | None = None
+    can_deploy_stg: bool | None = None
+    can_deploy_prod: bool | None = None
+
+
+CargoName = Annotated[str, Field(min_length=1, max_length=40, pattern=r"\S")]
+
+
+class CargoCreate(CargoFlags):
+    """Cargo novo. Sem as permissões, parte das do cargo fixo do mesmo acesso (`base`)."""
+    name: CargoName
+    base: Literal["viewer", "dev", "dba"]
+
+
+class CargoPatch(CargoFlags):
+    """Mudar um cargo: o nome (só dos criados) e as permissões. Vale para todo mundo que tem o cargo."""
+    name: CargoName | None = None
