@@ -42,7 +42,7 @@ Só pelo GitHub, sem usuário e senha nem cadastro pelo login ([`backend/app/aut
 
 **Entrar como:** quem tem `hub.users.can_impersonate` (quem mantém o hub; dado por SQL) tem no topo o seletor "Entrar como" e usa o hub como outra pessoa, com as permissões dela, com uma faixa "Você está como X · Voltar". O cookie `hub_as` é assinado para a sessão de quem está por trás e só vale enquanto essa pessoa tiver a permissão. Cada troca vai para o log da API.
 
-**Permissões:** cada pessoa tem um papel (`viewer` leitor, `dev` ou `dba`) e permissões próprias em `hub.users`: `can_create` (criar e corrigir requisição), `can_approve` (aprovar, só dba), `can_merge`, `can_deploy_dev`, `can_deploy_stg`, `can_deploy_prod` (deploy e rollback por ambiente do banco), `can_manage_users` (gestor) e `is_active`. O papel ainda decide a Fila do DBA e a reversão de versão, e serve de ponto de partida: trocar o papel aplica as permissões padrão dele. Quem muda tudo isso é o gestor, na tela **Gestão** (`GET`/`PATCH /users`, [`backend/app/routes/users.py`](../backend/app/routes/users.py)); cada mudança fica em `hub.user_permission_changes`. No banco, leitor não pode ter permissão de escrita (`ck_users_viewer_read_only`).
+**Permissões:** cada pessoa tem um cargo (`hub.cargos`, em `users.cargo`), um papel (`viewer` leitor, `dev` ou `dba`) e permissões próprias em `hub.users`: `can_create` (criar e corrigir requisição), `can_approve` (aprovar, só dba), `can_self_approve` (aprovar a própria requisição, só com `can_approve`), `can_merge`, `can_deploy_dev`, `can_deploy_stg`, `can_deploy_prod` (deploy e rollback por ambiente do banco), `can_manage_users` (gestor) e `is_active`. O papel decide a Fila do DBA e a reversão de versão. O cargo é o pacote: tem um acesso de base (que vira o papel) e as permissões; dar um cargo a alguém aplica as dele, e mudar um cargo muda todos que o têm. Leitor, dev e dba são cargos fixos (só as permissões mudam); o gestor cria outros ("dba sênior", "dev deploy"). Quem muda tudo isso é o gestor, na tela **Gestão** (`GET`/`PATCH /users` e `/cargos`, [`backend/app/routes/users.py`](../backend/app/routes/users.py)); cada mudança fica em `hub.user_permission_changes`, e o gestor não muda as próprias permissões. No banco, leitor não pode ter permissão de escrita (`ck_users_viewer_read_only`, `ck_cargos_viewer_read_only`), o papel de quem tem um cargo é o acesso dele (`fk_users_cargo`) e auto-aprovar exige aprovar.
 
 Precisa de um **GitHub App** instalado na org com a permissão *Members: read* (o passo 5 usa a credencial da instalação). Em `HUB_AUTH_MODE=dev` (local e testes) não há GitHub: o login entra direto e o front mostra o seletor de usuário, que não existe no modo github.
 
@@ -157,9 +157,11 @@ sequenceDiagram
     rect rgba(230, 119, 0, 0.12)
         Note over P,DC: 10. Gestão (só gestor: can_manage_users)
         P->>API: GET /users?q&page (8 por página, busca por login ou nome)
-        P->>API: PATCH /users #123;changes#125; (as chaves acumuladas, em lote)
-        API->>API: regras: papel aplica os padrões, leitor sem escrita, aprovar só dba, gestor não se tranca
+        P->>API: PATCH /users #123;changes#125; (cargo e chaves acumuladas, em lote)
+        API->>API: regras: cargo aplica as permissões dele, leitor sem escrita, aprovar só dba, gestor não mexe em si
         API->>DB: UPDATE users + INSERT user_permission_changes (uma transação: tudo ou nada)
+        P->>API: Gestão → Cargos: GET/POST /cargos, PATCH|DELETE /cargos/#123;key#125;
+        API->>DB: UPDATE cargos + todos que têm o cargo (cada campo em user_permission_changes)
     end
     rect rgba(230, 119, 0, 0.12)
         Note over P,DC: 11. Escopos e bancos (só gestor: Gestão → Escopos)

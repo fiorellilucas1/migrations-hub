@@ -576,6 +576,88 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /cargos:
+    get:
+      tags: [users]
+      operationId: listCargos
+      summary: Cargos (tela Gestão)
+      description: Só gestor. Os fixos primeiro (leitor, dev, dba), depois os criados, pelo nome.
+      responses:
+        "200":
+          description: Todos os cargos, com quantas pessoas têm cada um.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Cargo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [users]
+      operationId: createCargo
+      summary: Criar cargo
+      description: |
+        Só gestor. As permissões não enviadas vêm do cargo fixo do mesmo acesso (`base`). A chave sai do nome.
+        Recusa: nome repetido (409), permissão que o acesso não permite (400).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CargoCreate" }
+      responses:
+        "201":
+          description: O cargo criado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cargo" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /cargos/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [users]
+      operationId: patchCargo
+      summary: Mudar cargo
+      description: |
+        Só gestor. Muda o nome (só dos criados) e as permissões. As permissões novas valem na hora para todo mundo
+        que tem o cargo, cada campo no histórico de cada pessoa (`hub.user_permission_changes`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CargoPatch" }
+      responses:
+        "200":
+          description: O cargo como ficou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cargo" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [users]
+      operationId: deleteCargo
+      summary: Apagar cargo
+      description: Só gestor. Os fixos não são apagados (400); um cargo com gente também não (409).
+      responses:
+        "204": { description: Apagado. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /alerts/catalog:
     get:
       tags: [alerts]
@@ -1258,7 +1340,7 @@ paths:
       description: |
         Registra uma decisão do DBA (`origin` = `dba`). As decisões automáticas são registradas pelo
         runner e não passam por aqui. Só DBA com `can_approve`, e quem pediu não aprova a própria
-        requisição (pode reprovar). O motivo é obrigatório nos dois casos. Se o último check tem aviso de
+        requisição (pode reprovar), a não ser com `can_self_approve`. O motivo é obrigatório nos dois casos. Se o último check tem aviso de
         operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
         commit: um commit novo na requisição volta para a fila.
       requestBody:
@@ -2219,7 +2301,7 @@ components:
         - $ref: "#/components/schemas/UserSummary"
         - type: object
           required: [github_id, role, can_approve, is_active, can_impersonate, impersonated_by, can_manage_users,
-                     can_create, can_merge, can_deploy_dev, can_deploy_stg, can_deploy_prod]
+                     can_create, can_merge, can_deploy_dev, can_deploy_stg, can_deploy_prod, can_self_approve]
           properties:
             github_id: { type: integer, format: int64 }
             role: { $ref: "#/components/schemas/Role" }
@@ -2236,6 +2318,9 @@ components:
             can_deploy_dev: { type: boolean, description: Pode fazer deploy e rollback nos bancos de dev. }
             can_deploy_stg: { type: boolean, description: Pode fazer deploy e rollback nos bancos de stg. }
             can_deploy_prod: { type: boolean, description: Pode fazer deploy e rollback nos bancos de prod. }
+            can_self_approve:
+              type: boolean
+              description: Pode aprovar a própria requisição (só junto com `can_approve`).
             impersonated_by:
               type: [string, "null"]
               description: |
@@ -2247,14 +2332,16 @@ components:
         - $ref: "#/components/schemas/UserSummary"
         - type: object
           description: Usuário como a tela Gestão mostra, com todas as permissões.
-          required: [github_id, role, can_create, can_merge, can_approve, can_deploy_dev, can_deploy_stg,
-                     can_deploy_prod, can_manage_users, can_impersonate, is_active, is_bootstrap]
+          required: [github_id, role, cargo, can_create, can_merge, can_approve, can_self_approve, can_deploy_dev,
+                     can_deploy_stg, can_deploy_prod, can_manage_users, can_impersonate, is_active, is_bootstrap]
           properties:
             github_id: { type: integer, format: int64 }
             role: { $ref: "#/components/schemas/Role" }
+            cargo: { type: string, description: Chave do cargo (`hub.cargos`). }
             can_create: { type: boolean }
             can_merge: { type: boolean }
             can_approve: { type: boolean }
+            can_self_approve: { type: boolean }
             can_deploy_dev: { type: boolean }
             can_deploy_stg: { type: boolean }
             can_deploy_prod: { type: boolean }
@@ -2270,19 +2357,70 @@ components:
       additionalProperties: false
       description: |
         Mudança de um usuário. Só os campos enviados mudam. Trocar `role` aplica as permissões padrão do papel
-        (leitor: nenhuma; dev: `can_create`; dba: todas menos gestor) e os campos enviados junto valem por cima.
+        (leitor: nenhuma; dev: `can_create`; dba: todas menos auto-aprovar e gestor) e os campos enviados junto
+        valem por cima. `can_self_approve` só com `can_approve`. O gestor não muda as próprias permissões.
       required: [id]
       properties:
         id: { $ref: "#/components/schemas/Id" }
-        role: { $ref: "#/components/schemas/Role" }
+        role:
+          allOf: [{ $ref: "#/components/schemas/Role" }]
+          description: O cargo fixo do papel. Prefira `cargo`.
+        cargo:
+          type: string
+          maxLength: 40
+          description: Chave do cargo. Aplica as permissões dele e o acesso de base (`role`).
         can_create: { type: boolean }
         can_merge: { type: boolean }
         can_approve: { type: boolean }
+        can_self_approve: { type: boolean }
         can_deploy_dev: { type: boolean }
         can_deploy_stg: { type: boolean }
         can_deploy_prod: { type: boolean }
         can_manage_users: { type: boolean }
         is_active: { type: boolean }
+
+    CargoFlags:
+      type: object
+      properties:
+        can_create: { type: boolean }
+        can_approve: { type: boolean, description: Só com acesso dba. }
+        can_self_approve: { type: boolean, description: Aprovar a própria requisição; só com can_approve. }
+        can_merge: { type: boolean }
+        can_deploy_dev: { type: boolean }
+        can_deploy_stg: { type: boolean }
+        can_deploy_prod: { type: boolean }
+
+    Cargo:
+      description: Pacote de permissões que a pessoa recebe. O acesso de base (`base`) vira o `role` dela.
+      allOf:
+        - $ref: "#/components/schemas/CargoFlags"
+        - type: object
+          required: [key, name, base, builtin, users, can_create, can_approve, can_self_approve, can_merge,
+                     can_deploy_dev, can_deploy_stg, can_deploy_prod]
+          properties:
+            key: { type: string }
+            name: { type: string }
+            base: { $ref: "#/components/schemas/Role" }
+            builtin: { type: boolean, description: "Fixo (leitor, dev, dba): não muda de nome nem é apagado." }
+            users: { type: integer, description: Quantas pessoas têm o cargo. }
+
+    CargoCreate:
+      allOf:
+        - $ref: "#/components/schemas/CargoFlags"
+        - type: object
+          required: [name, base]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 40 }
+            base: { $ref: "#/components/schemas/Role" }
+      unevaluatedProperties: false
+
+    CargoPatch:
+      allOf:
+        - $ref: "#/components/schemas/CargoFlags"
+        - type: object
+          properties:
+            name: { type: string, minLength: 1, maxLength: 40 }
+      unevaluatedProperties: false
 
     AlertVar:
       type: object

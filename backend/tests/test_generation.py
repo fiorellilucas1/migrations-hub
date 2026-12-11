@@ -396,3 +396,17 @@ def test_sem_estado_lido_recusa_so_quem_precisa():
     generate(request_id=1, title="x", mode="guided", scope="whitelabel", author="dev-ana", facts=None,
              input={"operations": [{"type": "add_column", "table": "iam.member",
                                     "column": {"name": "email", "data_type": "text"}}]})
+
+
+def test_serial_e_obrigatorio_e_sem_default():
+    f = gen("guided", {"operations": [{"type": "create_table", "table": "iam.ticket", "columns": [
+        {"name": "id", "data_type": "bigserial", "primary_key": True},
+        {"name": "codigo", "data_type": "serial"},
+    ]}]}, title="Criar ticket")
+    cols = {c["column"]["name"]: c["column"] for c in
+            yaml.safe_load(f.content)["databaseChangeLog"][0]["changeSet"]["changes"][0]["createTable"]["columns"]}
+    assert (cols["id"]["type"], cols["id"]["autoIncrement"]) == ("bigint", True)
+    assert cols["codigo"] == {"name": "codigo", "type": "integer", "autoIncrement": True, "constraints": {"nullable": False}}
+    with pytest.raises(GenerationError, match="numeração é automática"):
+        gen("guided", {"operations": [{"type": "add_column", "table": "iam.member",
+                                       "column": {"name": "n", "data_type": "serial", "default": "1"}}]})

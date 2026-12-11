@@ -1,5 +1,5 @@
 import type {
-  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, User, UserAdmin, UserChange, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
+  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
   AlertCatalog, AlertDiscord, AlertPerson, AlertRule, AlertRuleIn, AlertTestResult, AlertTestTarget,
@@ -65,6 +65,11 @@ export const api = {
       `/users${qs({ q: f.q, page: f.page ?? 1, per_page: f.perPage ?? 8 })}`),
   patchUsers: (changes: UserChange[]) =>
     call<{ items: UserAdmin[] }>("/users", { method: "PATCH", body: JSON.stringify({ changes }) }),
+  listCargos: () => call<{ items: Cargo[] }>("/cargos"),
+  createCargo: (body: CargoCreate) => call<Cargo>("/cargos", { method: "POST", body: JSON.stringify(body) }),
+  patchCargo: (key: string, body: CargoPatch) =>
+    call<Cargo>(`/cargos/${encodeURIComponent(key)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteCargo: (key: string) => call<void>(`/cargos/${encodeURIComponent(key)}`, { method: "DELETE" }),
 
   // Gestão > Alertas (só gestor).
   alertCatalog: () => call<AlertCatalog>("/alerts/catalog"),

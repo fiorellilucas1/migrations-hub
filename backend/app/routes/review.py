@@ -4,7 +4,7 @@ Regras:
 - a fila e o "testar agora" são de DBA; aprovar ou reprovar exige DBA com `can_approve`;
 - só o commit mais recente da requisição, com o último check `succeeded`, em `awaiting_dba` e sem
   decisão de DBA pode ser decidido (a decisão fica presa ao commit: um commit novo invalida);
-- quem pediu não aprova a própria requisição (pode reprovar);
+- quem pediu não aprova a própria requisição (pode reprovar), a não ser com `can_self_approve`;
 - aprovar com aviso de operação irreversível exige `acknowledge_irreversible: true`.
 """
 from __future__ import annotations
@@ -83,7 +83,7 @@ def create_decision(migration_id: int, body: DecisionCreate, user=Depends(requir
     m = _migration_or_404(conn, migration_id)
     req = conn.execute("SELECT id, requester_id, status FROM requests WHERE id = %s FOR UPDATE",
                        (m["request_id"],)).fetchone()
-    if body.decision == "approved" and req["requester_id"] == user["id"]:
+    if body.decision == "approved" and req["requester_id"] == user["id"] and not user["can_self_approve"]:
         raise HTTPException(403, "Você não pode aprovar sua própria requisição. Peça a outro DBA.")
     if not m["is_latest_commit"]:
         raise HTTPException(409, "Esta migration não é o commit mais recente da requisição.")

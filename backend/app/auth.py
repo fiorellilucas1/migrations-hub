@@ -80,7 +80,7 @@ def read_as(secret: str, value: str | None) -> tuple[int, int] | None:
 
 
 USER_COLS = ("id, github_id, github_login, name, role, can_approve, is_active, can_impersonate, can_manage_users, "
-             "is_bootstrap, can_create, can_merge, can_deploy_dev, can_deploy_stg, can_deploy_prod")
+             "is_bootstrap, can_create, can_merge, can_deploy_dev, can_deploy_stg, can_deploy_prod, can_self_approve")
 
 
 def session_user(request: Request, conn: Connection) -> dict[str, Any]:
@@ -202,7 +202,8 @@ def finish_login(request: Request, code: str | None = None, state: str | None = 
                         (gh_user["id"],)).fetchone()
     if user is None:
         # Primeiro login de quem é da org: entra como leitor (só vê) e pede permissão a um DBA ou gestor.
-        user = conn.execute("""INSERT INTO users (github_id, github_login, name, role) VALUES (%s, %s, %s, 'viewer')
+        user = conn.execute("""INSERT INTO users (github_id, github_login, name, role, cargo)
+                               VALUES (%s, %s, %s, 'viewer', 'viewer')
                                RETURNING id, github_login, name, is_active""",
                             (gh_user["id"], gh_user["login"], gh_user["name"])).fetchone()
         log.warning("novo usuário (leitor): %s (github_id %s)", gh_user["login"], gh_user["id"])

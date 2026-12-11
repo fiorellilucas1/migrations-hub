@@ -20,6 +20,19 @@ export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided"
 const PREVIEW_DELAY_MS = 400;
 const SCHEMA_RETRY_MS = 3000;
 
+/** Rascunho da requisição nova no navegador (localStorage: cookie não cabe um SQL grande), por pessoa. */
+export const draftKey = (userId: number) => `hub:rascunho-requisicao:${userId}`;
+export function loadDraft(key: string | undefined): FormValue | null {
+  if (!key) return null;
+  try {
+    const d = JSON.parse(localStorage.getItem(key) ?? "null");
+    return d && typeof d === "object" && (d.mode === "guided" || d.mode === "sql") && d.input ? { ...EMPTY, ...d } : null;
+  } catch { return null; }
+}
+const isBlank = (v: FormValue) => !v.title.trim() && !v.jira && (v.mode === "sql"
+  ? !(v.input as SqlInput).sql.trim() && !(v.input as SqlInput).rollback_sql.trim()
+  : !(v.input as { operations: GuidedOp[] }).operations.length);
+
 function toBody(v: FormValue): RequestCreate {
   const input = v.mode === "sql" ? v.input as SqlInput : { operations: (v.input as { operations: GuidedOp[] }).operations.map(cleanOp) };
   const body = { title: v.title, scope: v.scope, mode: v.mode, input } as RequestCreate;
@@ -31,13 +44,20 @@ function toBody(v: FormValue): RequestCreate {
  * editar (centro), título, escopo, problemas da geração e envio (direita). No modo SQL, o centro tem o SQL e o
  * rollback. O mesmo para criar e para corrigir (no corrigir, o modo não muda).
  */
-export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit }: {
+export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit, draft }: {
   initial: FormValue;
   editing?: boolean;
+  draft?: string;  // chave do rascunho: o que foi preenchido sobrevive a trocar de tela (só na requisição nova)
   submitLabel: string;
   onSubmit: (body: RequestCreate, jira: RequestJira | null) => Promise<void>;
 }) {
-  const [v, setV] = useState<FormValue>(initial);
+  const [v, setV] = useState<FormValue>(() => loadDraft(draft) ?? initial);
+  const [restored] = useState(() => !!loadDraft(draft) && !isBlank(loadDraft(draft)!));
+  useEffect(() => {
+    if (!draft) return;
+    try { if (isBlank(v)) localStorage.removeItem(draft); else localStorage.setItem(draft, JSON.stringify(v)); } catch { /* cheio ou bloqueado */ }
+  }, [v, draft]);
+  const discardDraft = () => { setActive(null); setError(null); setV(initial); };
   const [active, setActive] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +77,10 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   // A demanda do Jira não entra na prévia: não muda o arquivo gerado.
   const bodyKey = useMemo(() => JSON.stringify(toBody({ ...v, title: v.title.trim() || "prévia", jira: null })), [v]);
   useEffect(() => {
-    if (guided && !guided.length) { setPreview(null); setPreviewError(null); return; }
+    // Nada para validar ainda (sem operação, ou SQL/rollback em branco): sem aviso. O vazio só é cobrado no envio.
+    if ((guided && !guided.length) || (sql && (!sql.sql.trim() || !sql.rollback_sql.trim()))) {
+      setPreview(null); setPreviewError(null); return;
+    }
     const t = setTimeout(() => {
       api.previewRequest(JSON.parse(bodyKey))
         .then((p) => { setPreview(p); setPreviewError(null); })
@@ -112,9 +135,16 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (sql) {
+      const missing = [!sql.sql.trim() && "o SQL", !sql.rollback_sql.trim() && "o rollback"].filter(Boolean);
+      if (missing.length) { setError(`Falta ${missing.join(" e ")} da migration.`); return; }
+    }
     setBusy(true);
     setError(null);
-    try { await onSubmit(toBody(v), v.jira); }
+    try {
+      await onSubmit(toBody(v), v.jira);
+      if (draft) localStorage.removeItem(draft);
+    }
     catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -179,7 +209,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           </section>
         )}
 
-        {sql && <SqlEditors sql={sql} onChange={(input) => setV({ ...v, input })} />}
+        {sql && <SqlEditors sql={sql} onChange={(input) => { setV({ ...v, input }); setError(null); }} />}
       </section>
 
       <aside className="actions">
@@ -212,6 +242,12 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
         {previewError && <div className="alert warn small">{previewError}</div>}
         {error && <div className="alert bad" role="alert">{error}</div>}
         {needsJira && <span className="muted small">Vincule a demanda do Jira para enviar.</span>}
+        {draft && !isBlank(v) && (
+          <span className="muted small">
+            {restored ? "Rascunho recuperado" : "Rascunho guardado"} neste navegador.{" "}
+            <button type="button" className="linklike" onClick={discardDraft}>Limpar</button>
+          </span>
+        )}
         <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length) || needsJira}>{busy ? "Enviando…" : submitLabel}</button>
       </aside>
     </form>

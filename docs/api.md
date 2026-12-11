@@ -22,7 +22,7 @@ A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse co
 | `POST /auth/impersonate/stop` | Apaga o `hub_as`: volta a ser você. |
 | `POST /auth/logout` | Apaga os cookies `hub_session` e `hub_as`. Responde 204. |
 
-**Quem entra:** no modo github, quem é **membro ativo da org** `HUB_GITHUB_ORG` e não está desativado em `hub.users`. No primeiro login a pessoa é criada como **leitor** (`viewer`): vê tudo, mas criar ou corrigir requisição responde 403 ("acesso só de leitura") e o resto já pede DBA. Permissão a mais é dada por um gestor (`can_manage_users`) na tela Gestão (`GET`/`PATCH /users`). Não há usuário e senha. A sessão dura 8 h.
+**Quem entra:** no modo github, quem é **membro ativo da org** `HUB_GITHUB_ORG` e não está desativado em `hub.users`. No primeiro login a pessoa é criada como **leitor** (`viewer`): vê tudo, mas criar ou corrigir requisição responde 403 ("acesso só de leitura") e o resto já pede DBA. Permissão a mais é dada por um gestor (`can_manage_users`) na tela Gestão (`GET`/`PATCH /users` e os cargos em `/cargos`). Não há usuário e senha. A sessão dura 8 h.
 
 **Usuário inicial:** `hub-inicial` (`is_bootstrap`, todas as permissões), criado pela migration `0015`, para configurar o pessoal numa instalação nova. Não tem conta no GitHub: entra por `GET /auth/bootstrap` e não passa pela checagem da org. Enquanto existir, quem conhece o caminho entra como ele: depois de configurar o pessoal, **exclua**.
 

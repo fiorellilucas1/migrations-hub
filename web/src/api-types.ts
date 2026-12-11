@@ -452,6 +452,60 @@ export interface paths {
         patch: operations["patchUsers"];
         trace?: never;
     };
+    "/cargos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cargos (tela Gestão)
+         * @description Só gestor. Os fixos primeiro (leitor, dev, dba), depois os criados, pelo nome.
+         */
+        get: operations["listCargos"];
+        put?: never;
+        /**
+         * Criar cargo
+         * @description Só gestor. As permissões não enviadas vêm do cargo fixo do mesmo acesso (`base`). A chave sai do nome.
+         *     Recusa: nome repetido (409), permissão que o acesso não permite (400).
+         *
+         */
+        post: operations["createCargo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cargos/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Apagar cargo
+         * @description Só gestor. Os fixos não são apagados (400); um cargo com gente também não (409).
+         */
+        delete: operations["deleteCargo"];
+        options?: never;
+        head?: never;
+        /**
+         * Mudar cargo
+         * @description Só gestor. Muda o nome (só dos criados) e as permissões. As permissões novas valem na hora para todo mundo
+         *     que tem o cargo, cada campo no histórico de cada pessoa (`hub.user_permission_changes`).
+         *
+         */
+        patch: operations["patchCargo"];
+        trace?: never;
+    };
     "/alerts/catalog": {
         parameters: {
             query?: never;
@@ -909,7 +963,7 @@ export interface paths {
          * Aprovar ou reprovar
          * @description Registra uma decisão do DBA (`origin` = `dba`). As decisões automáticas são registradas pelo
          *     runner e não passam por aqui. Só DBA com `can_approve`, e quem pediu não aprova a própria
-         *     requisição (pode reprovar). O motivo é obrigatório nos dois casos. Se o último check tem aviso de
+         *     requisição (pode reprovar), a não ser com `can_self_approve`. O motivo é obrigatório nos dois casos. Se o último check tem aviso de
          *     operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
          *     commit: um commit novo na requisição volta para a fila.
          *
@@ -1581,6 +1635,8 @@ export interface components {
             can_deploy_stg: boolean;
             /** @description Pode fazer deploy e rollback nos bancos de prod. */
             can_deploy_prod: boolean;
+            /** @description Pode aprovar a própria requisição (só junto com `can_approve`). */
+            can_self_approve: boolean;
             /** @description Com "entrar como": o login de quem está por trás. Os outros campos são da pessoa simulada,
              *     que age com as permissões dela. Sem "entrar como", null.
              *      */
@@ -1590,9 +1646,12 @@ export interface components {
             /** Format: int64 */
             github_id: number;
             role: components["schemas"]["Role"];
+            /** @description Chave do cargo (`hub.cargos`). */
+            cargo: string;
             can_create: boolean;
             can_merge: boolean;
             can_approve: boolean;
+            can_self_approve: boolean;
             can_deploy_dev: boolean;
             can_deploy_stg: boolean;
             can_deploy_prod: boolean;
@@ -1603,19 +1662,52 @@ export interface components {
             is_bootstrap: boolean;
         };
         /** @description Mudança de um usuário. Só os campos enviados mudam. Trocar `role` aplica as permissões padrão do papel
-         *     (leitor: nenhuma; dev: `can_create`; dba: todas menos gestor) e os campos enviados junto valem por cima.
+         *     (leitor: nenhuma; dev: `can_create`; dba: todas menos auto-aprovar e gestor) e os campos enviados junto
+         *     valem por cima. `can_self_approve` só com `can_approve`. O gestor não muda as próprias permissões.
          *      */
         UserChange: {
             id: components["schemas"]["Id"];
+            /** @description O cargo fixo do papel. Prefira `cargo`. */
             role?: components["schemas"]["Role"];
+            /** @description Chave do cargo. Aplica as permissões dele e o acesso de base (`role`). */
+            cargo?: string;
             can_create?: boolean;
             can_merge?: boolean;
             can_approve?: boolean;
+            can_self_approve?: boolean;
             can_deploy_dev?: boolean;
             can_deploy_stg?: boolean;
             can_deploy_prod?: boolean;
             can_manage_users?: boolean;
             is_active?: boolean;
+        };
+        CargoFlags: {
+            can_create?: boolean;
+            /** @description Só com acesso dba. */
+            can_approve?: boolean;
+            /** @description Aprovar a própria requisição; só com can_approve. */
+            can_self_approve?: boolean;
+            can_merge?: boolean;
+            can_deploy_dev?: boolean;
+            can_deploy_stg?: boolean;
+            can_deploy_prod?: boolean;
+        };
+        /** @description Pacote de permissões que a pessoa recebe. O acesso de base (`base`) vira o `role` dela. */
+        Cargo: components["schemas"]["CargoFlags"] & {
+            key: string;
+            name: string;
+            base: components["schemas"]["Role"];
+            /** @description Fixo (leitor, dev, dba): não muda de nome nem é apagado. */
+            builtin: boolean;
+            /** @description Quantas pessoas têm o cargo. */
+            users: number;
+        };
+        CargoCreate: components["schemas"]["CargoFlags"] & {
+            name: string;
+            base: components["schemas"]["Role"];
+        };
+        CargoPatch: components["schemas"]["CargoFlags"] & {
+            name?: string;
         };
         AlertVar: {
             /** @description Usada na mensagem como `{{key}}`. */
@@ -3370,6 +3462,114 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listCargos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Todos os cargos, com quantas pessoas têm cada um. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Cargo"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createCargo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CargoCreate"];
+            };
+        };
+        responses: {
+            /** @description O cargo criado. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cargo"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteCargo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Apagado. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    patchCargo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CargoPatch"];
+            };
+        };
+        responses: {
+            /** @description O cargo como ficou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cargo"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getAlertCatalog: {

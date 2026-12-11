@@ -23,10 +23,10 @@ export function fakeApi(routes: Route[]) {
   return calls;
 }
 
-const NO_WRITE = { can_create: false, can_merge: false, can_deploy_dev: false, can_deploy_stg: false, can_deploy_prod: false };
+const NO_WRITE = { can_create: false, can_self_approve: false, can_merge: false, can_deploy_dev: false, can_deploy_stg: false, can_deploy_prod: false };
 export const ANA: User = { id: 1, github_id: 1001, github_login: "dev-ana", name: "Ana", role: "dev", can_approve: false, is_active: true, can_impersonate: false, impersonated_by: null, can_manage_users: false, ...NO_WRITE, can_create: true };
 export const BIA: User = { id: 2, github_id: 1002, github_login: "dba-bia", name: "Bia", role: "dba", can_approve: true, is_active: true, can_impersonate: false, impersonated_by: null, can_manage_users: false,
-  can_create: true, can_merge: true, can_deploy_dev: true, can_deploy_stg: true, can_deploy_prod: true };
+  can_create: true, can_self_approve: false, can_merge: true, can_deploy_dev: true, can_deploy_stg: true, can_deploy_prod: true };
 /** Um leitor: só vê. */
 export const VIEWER: User = { ...ANA, id: 3, github_id: 1003, github_login: "leitor-leo", name: "Léo", role: "viewer", ...NO_WRITE };
 export const DEV_USERS = { items: [ANA, BIA].map(({ github_id, github_login, name, role, can_approve }) => ({ github_id, github_login, name, role, can_approve })) };

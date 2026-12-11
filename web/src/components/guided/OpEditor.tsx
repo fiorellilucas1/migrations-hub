@@ -1,6 +1,6 @@
 import type { ColumnDef, GuidedOp } from "../../types";
 import { newColumn, opDef, type Field } from "./catalog";
-import { DefaultInput, TypeSelect } from "./ColumnType";
+import { DefaultInput, isSerial, TypeSelect } from "./ColumnType";
 
 /** Opções vindas do schema do escopo: as colunas da tabela e as tabelas (para a chave estrangeira). */
 export type SchemaOptions = { columns?: string[]; tables?: string[]; columnsOf?: (table: string) => string[]; columnType?: string | null };
@@ -53,9 +53,11 @@ export function OpEditor({ op, index, onChange, hide = [], options, schemaLock }
             {columns.map((c, i) => (
               <tr key={i}>
                 <td><input aria-label="Nome da coluna" value={c.name} placeholder="nome" onChange={(e) => setCol(i, { name: e.target.value })} /></td>
-                <td><TypeSelect bare value={c.data_type} onChange={(t) => setCol(i, { data_type: t })} /></td>
-                <td className="center"><input type="checkbox" aria-label="Obrigatória (NOT NULL)" checked={!c.nullable || c.primary_key}
-                  disabled={c.primary_key} title={c.primary_key ? "chave primária é sempre obrigatória" : undefined}
+                <td><TypeSelect bare value={c.data_type}
+                  onChange={(t) => setCol(i, isSerial(t) ? { data_type: t, default: null, nullable: false } : { data_type: t })} /></td>
+                <td className="center"><input type="checkbox" aria-label="Obrigatória (NOT NULL)" checked={!c.nullable || c.primary_key || isSerial(c.data_type)}
+                  disabled={c.primary_key || isSerial(c.data_type)}
+                  title={c.primary_key ? "chave primária é sempre obrigatória" : isSerial(c.data_type) ? "serial é sempre obrigatória" : undefined}
                   onChange={(e) => setCol(i, { nullable: !e.target.checked })} /></td>
                 {isTable && <td className="center"><input type="checkbox" aria-label="Chave primária" checked={c.primary_key}
                   onChange={(e) => setCol(i, { primary_key: e.target.checked, ...(e.target.checked ? { nullable: false } : {}) })} /></td>}

@@ -152,7 +152,7 @@ export function RequestDetail() {
           {canDecide && latest && (
             <section className="panel">
               <p className="eyebrow">Decisão do DBA</p>
-              <DecisionForm migrationId={latest.id} warnings={latest.warnings ?? []} onDone={load} ownRequest={isRequester} />
+              <DecisionForm migrationId={latest.id} warnings={latest.warnings ?? []} onDone={load} ownRequest={isRequester && !me?.can_self_approve} />
             </section>
           )}
 

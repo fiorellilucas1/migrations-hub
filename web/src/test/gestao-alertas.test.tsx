@@ -95,12 +95,12 @@ describe("Gestão > Alertas", () => {
     expect(screen.queryByRole("tab", { name: "Alertas" })).not.toBeInTheDocument();
   });
 
-  it("é a terceira aba da Gestão e abre direto pelo #alertas", async () => {
+  it("é a última aba da Gestão e abre direto pelo #alertas", async () => {
     window.history.replaceState(null, "", "/#alertas");
     fakeApi(alertRoutes(many(3)));
     renderAt("/gestao");
     expect(await screen.findByRole("tab", { name: "Alertas", selected: true })).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Usuários", "Escopos", "Alertas"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Usuários", "Cargos", "Escopos", "Alertas"]);
     expect(await screen.findByText("Regra 01")).toBeInTheDocument();
   });
 
