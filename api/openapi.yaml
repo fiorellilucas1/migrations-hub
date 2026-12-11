@@ -1715,8 +1715,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [latest, history, fix]
+                required: [latest, history, fix, keep_request]
                 properties:
+                  keep_request:
+                    description: |
+                      Requisição que mantém o drift deste banco ("Manter no banco") e ainda não foi aplicada nele.
+                      Nula se não há.
+                    type: [object, "null"]
+                    required: [id, title, status]
+                    properties:
+                      id: { type: integer, format: int64 }
+                      title: { type: string }
+                      status: { $ref: "#/components/schemas/RequestStatus" }
                   latest:
                     oneOf:
                       - $ref: "#/components/schemas/DriftCheck"
@@ -1745,6 +1755,36 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DriftCheck" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /target-databases/{target_database_id}/drift/keep:
+    parameters:
+      - { name: target_database_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    post:
+      tags: [drift]
+      operationId: keepDrift
+      summary: Manter o drift no banco
+      description: |
+        Cria uma requisição no modo SQL com o que leva o esperado até o banco (o que mudou fora do hub) e, como rollback,
+        o que volta ao esperado. Escopo: o cliente do banco. Vira versão normal, aplicada nos bancos do escopo; no banco
+        do drift, o deploy só registra o changeset (`changelog-sync`). A correção que esperava o DBA é recusada com o
+        número da requisição. Só DBA (`can_approve`). 409 sem drift, com SQL que o hub não gera ou com outra
+        requisição de manter ainda não aplicada no banco.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DriftKeep" }
+      responses:
+        "201":
+          description: A requisição criada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2961,6 +3001,14 @@ components:
         reverts_version:
           type: [integer, "null"]
           description: Requisição (ordem interna) que esta desfaz, pelo `POST /versions/{n}/revert` antigo. Nulo nas comuns.
+        keeps_drift:
+          type: [object, "null"]
+          description: O drift que esta requisição mantém ("Manter no banco"). Nulo nas comuns.
+          required: [target_database_id, target, drift_check_id]
+          properties:
+            target_database_id: { type: integer, format: int64 }
+            target: { type: string, description: "cliente/ambiente do banco" }
+            drift_check_id: { type: integer, format: int64 }
         reverts_release:
           type: [object, "null"]
           description: Versão inteira que esta requisição desfaz (`POST /releases/{id}/revert`). Nulo nas comuns.
@@ -3599,6 +3647,15 @@ components:
         release_label:
           type: [string, "null"]
           description: Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta.
+
+    DriftKeep:
+      type: object
+      additionalProperties: false
+      properties:
+        jira_issue:
+          type: [string, "null"]
+          maxLength: 64
+          description: Demanda do Jira (chave ou link), opcional. Sem ela, a requisição vira versão própria no merge.
 
     DeploymentCreate:
       type: object

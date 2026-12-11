@@ -135,7 +135,10 @@ export const api = {
   rollback: (targetId: number, toVersion: number) =>
     call<{ items: Deployment[] }>(`/target-databases/${targetId}/rollback`, { method: "POST", body: JSON.stringify({ to_version: toVersion }) }),
   getDrift: (targetId: number) =>
-    call<{ latest: DriftCheck | null; history: DriftCheckSummary[]; fix: DriftFix | null }>(`/target-databases/${targetId}/drift`),
+    call<{ latest: DriftCheck | null; history: DriftCheckSummary[]; fix: DriftFix | null;
+      keep_request: { id: number; title: string; status: Request["status"] } | null }>(`/target-databases/${targetId}/drift`),
+  keepDrift: (targetId: number, jiraIssue?: string) =>
+    call<RequestDetail>(`/target-databases/${targetId}/drift/keep`, { method: "POST", body: JSON.stringify(jiraIssue ? { jira_issue: jiraIssue } : {}) }),
   listDriftFixes: () => call<{ items: DriftFix[] }>("/drift-fixes"),
   decideDriftFix: (fixId: number, decision: "approved" | "rejected", reason?: string) =>
     call<DriftFix>(`/drift-fixes/${fixId}/decision`, { method: "POST", body: JSON.stringify({ decision, reason: reason ?? null }) }),

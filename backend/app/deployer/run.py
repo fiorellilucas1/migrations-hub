@@ -173,7 +173,12 @@ def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: 
                        "fora do hub ou num deploy interrompido. O Liquibase não rodou.")
         return
 
-    if not _liquibase(cfg, provider, job, target, ["update"], out):
+    # Drift mantido: a mudança já está neste banco (foi daqui que ela saiu). Só registra o changeset.
+    kept = job.get("keeps_drift_target_id") == job["target_database_id"]
+    if kept:
+        out.log.append("Drift mantido neste banco: a mudança já está aqui. O Liquibase só registra o changeset na "
+                       "databasechangelog (changelog-sync), sem rodar o SQL.")
+    if not _liquibase(cfg, provider, job, target, ["changelog-sync" if kept else "update"], out):
         return
 
     row = changelog_row(target, job["changeset_id"], job["file_path"])
@@ -189,6 +194,7 @@ def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: 
 PICK = """
     SELECT d.id, d.kind, d.target_database_id, m.id AS migration_id, m.version_number, m.file_path, m.changeset_id,
            m.request_id, release_label(m.release_id) AS release_label,
+           (SELECT r.keeps_drift_target_id FROM requests r WHERE r.id = m.request_id) AS keeps_drift_target_id,
            m.scope, m.merge_commit_sha, t.client, t.environment, t.connection_ref, t.host, t.port, t.dbname,
            t.username, t.password_enc,
            coalesce((SELECT c.result->'warnings' @> jsonb_build_array(jsonb_build_object('rule', 'irreversible')) FROM check_runs c

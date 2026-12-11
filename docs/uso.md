@@ -721,12 +721,20 @@ curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift" | json        # 20
 curl -s -b dba.txt "$API/target-databases/$DEV/drift" | json                # latest (cor, itens, SQL de volta, motivos) e history
 ```
 
-**Correção (amarelo).** Quando a comparação dá amarelo, o deployer abre sozinho uma correção só para aquele banco (não vira versão nem entra no changelog). Ela aparece na **Fila do DBA** (Correções de drift) e no painel à direita da aba Drift do banco: **Desfazer no banco?**, com o que vai rodar em frases tiradas do SQL ("apagar o índice …", "apagar a coluna …"), as conferências (testado numa cópia, sem perda de dados, avisos do lint) e duas escolhas para um DBA com `can_approve`:
+**Correção (amarelo).** Quando a comparação dá amarelo, o deployer abre sozinho uma correção só para aquele banco (não vira versão nem entra no changelog). Ela aparece na **Fila do DBA** (Correções de drift) e no painel à direita da aba Drift do banco: **Desfazer no banco?**, com o que vai rodar em frases tiradas do SQL ("apagar o índice …", "apagar a coluna …"), as conferências (testado numa cópia, sem perda de dados, avisos do lint) e três escolhas para um DBA com `can_approve`:
 
 - **Segure para desfazer no banco** (`decision: approved` na API);
-- **Não desfazer…** com motivo (`decision: rejected`): nada muda no banco e o drift continua aparecendo; para manter a mudança, abra uma requisição com ela.
+- **Manter no banco…** (ver abaixo);
+- **Ignorar…** com motivo (`decision: rejected`): nada muda no banco e o drift continua aparecendo.
 
-No vermelho, o mesmo painel mostra por que um DBA precisa analisar.
+No vermelho, o mesmo painel mostra por que um DBA precisa analisar, e também oferece **Manter no banco…**.
+
+**Manter no banco.** O que mudou fora do hub vira uma requisição no modo SQL, no escopo do cliente do banco: `sql` = o que leva o esperado até o banco (o `accept_sql` de cada item) e `rollback_sql` = o que volta ao esperado. A demanda do Jira é opcional (sem ela, vira versão própria no merge). A correção que esperava o DBA fica recusada com "Mantido no banco: requisição #N", e a aba mostra **Drift mantido** com a requisição até ela chegar ao banco. A requisição segue o caminho normal (check, aprovação, merge, versão) e o deploy leva a mudança aos outros bancos do escopo; no banco de onde o drift veio, o deploy só registra o changeset (`liquibase changelog-sync`, sem rodar o SQL), e o drift some na comparação seguinte. Se o hub não gera o SQL de algum item, a API responde 409 e a requisição é feita à mão.
+
+```bash
+curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift/keep" -H 'Content-Type: application/json' \
+  -d '{"jira_issue": "DB-312"}' | campo id                       # a requisição "Mantém o drift de teste/dev: ..."
+```
 
 Aprovada, o deployer, com a fila de deploys do banco vazia:
 

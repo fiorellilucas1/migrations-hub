@@ -1299,6 +1299,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/target-databases/{target_database_id}/drift/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Manter o drift no banco
+         * @description Cria uma requisição no modo SQL com o que leva o esperado até o banco (o que mudou fora do hub) e, como rollback,
+         *     o que volta ao esperado. Escopo: o cliente do banco. Vira versão normal, aplicada nos bancos do escopo; no banco
+         *     do drift, o deploy só registra o changeset (`changelog-sync`). A correção que esperava o DBA é recusada com o
+         *     número da requisição. Só DBA (`can_approve`). 409 sem drift, com SQL que o hub não gera ou com outra
+         *     requisição de manter ainda não aplicada no banco.
+         *
+         */
+        post: operations["keepDrift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/drift-fixes": {
         parameters: {
             query?: never;
@@ -2103,6 +2130,15 @@ export interface components {
             publish_error?: string | null;
             /** @description Requisição (ordem interna) que esta desfaz, pelo `POST /versions/{n}/revert` antigo. Nulo nas comuns. */
             reverts_version?: number | null;
+            /** @description O drift que esta requisição mantém ("Manter no banco"). Nulo nas comuns. */
+            keeps_drift?: {
+                /** Format: int64 */
+                target_database_id: number;
+                /** @description cliente/ambiente do banco */
+                target: string;
+                /** Format: int64 */
+                drift_check_id: number;
+            } | null;
             /** @description Versão inteira que esta requisição desfaz (`POST /releases/{id}/revert`). Nulo nas comuns. */
             reverts_release?: {
                 /** Format: int64 */
@@ -2575,6 +2611,10 @@ export interface components {
             release_id?: number | null;
             /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
             release_label?: string | null;
+        };
+        DriftKeep: {
+            /** @description Demanda do Jira (chave ou link), opcional. Sem ela, a requisição vira versão própria no merge. */
+            jira_issue?: string | null;
         };
         DeploymentCreate: {
             /** Format: int64 */
@@ -4635,6 +4675,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Requisição que mantém o drift deste banco ("Manter no banco") e ainda não foi aplicada nele.
+                         *     Nula se não há.
+                         *      */
+                        keep_request: {
+                            /** Format: int64 */
+                            id: number;
+                            title: string;
+                            status: components["schemas"]["RequestStatus"];
+                        } | null;
                         latest: components["schemas"]["DriftCheck"] | null;
                         history: components["schemas"]["DriftCheckSummary"][];
                         /** @description A correção mais recente do banco (qualquer status). Nula se nunca abriu. */
@@ -4667,6 +4716,37 @@ export interface operations {
                     "application/json": components["schemas"]["DriftCheck"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    keepDrift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriftKeep"];
+            };
+        };
+        responses: {
+            /** @description A requisição criada. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

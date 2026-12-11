@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { SqlBlock } from "./Code";
 import { fmtTime } from "./CheckRunView";
@@ -91,11 +92,12 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
   const [latest, setLatest] = useState<DriftCheck | null>(null);
   const [history, setHistory] = useState<DriftCheckSummary[]>([]);
   const [fix, setFix] = useState<DriftFix | null>(null);
+  const [kept, setKept] = useState<{ id: number; title: string } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => api.getDrift(targetId)
-    .then((r) => { setLatest(r.latest); setHistory(r.history); setFix(r.fix); setLoaded(true); })
+    .then((r) => { setLatest(r.latest); setHistory(r.history); setFix(r.fix); setKept(r.keep_request); setLoaded(true); })
     .catch((e) => setError(e.message)), [targetId]);
 
   useEffect(() => { load(); }, [load]);
@@ -115,8 +117,11 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
   }
 
   const red = latest?.color === "red";
-  const aside = fix ? <DecisionPanel fix={fix} onDecided={load} />
-    : red && latest ? <RedPanel reasons={latest.reasons ?? []} /> : null;
+  const drifted = latest?.status === "done" && !!latest.items?.length;
+  const keep = drifted ? <KeepDrift targetId={targetId} /> : null;
+  const aside = kept ? <KeptPanel request={kept} />
+    : fix ? <DecisionPanel fix={fix} onDecided={load} keep={fix.status === "awaiting_dba" ? keep : null} />
+    : red && latest ? <RedPanel reasons={latest.reasons ?? []} keep={keep} /> : null;
   return (
     <section className={`drift-layout ${aside ? "with-aside" : ""}`} aria-label="Drift">
       <div className="panel stack">
@@ -233,13 +238,64 @@ function DdlLines({ ddl, other, mark }: { ddl: string | null; other: string | nu
   );
 }
 
-function RedPanel({ reasons }: { reasons: string[] }) {
+/**
+ * "Manter no banco": o que mudou fora do hub vira uma requisição (o SQL que leva o esperado até o banco). Ela segue o
+ * caminho normal e vira versão para os bancos do escopo; neste banco, o deploy só registra, porque a mudança já está.
+ */
+function KeepDrift({ targetId }: { targetId: number }) {
+  const { me } = useSession();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [jira, setJira] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (!me?.can_approve) return null;
+  async function create() {
+    setError(null);
+    try { const r = await api.keepDrift(targetId, jira.trim() || undefined); navigate(`/requests/${r.id}`); }
+    catch (e) { setError((e as Error).message); }
+  }
+  if (!open) return <button type="button" onClick={() => setOpen(true)}>Manter no banco…</button>;
+  return (
+    <div className="stack" style={{ gap: 6 }} aria-label="Manter no banco">
+      <span className="small">
+        Vira uma requisição com o SQL que leva o esperado até o banco. Ela passa pelo check e pela aprovação e vira
+        versão para os bancos do escopo; neste banco, o deploy só registra, porque a mudança já está aqui.
+      </span>
+      <label className="small">Demanda do Jira (opcional)
+        <input aria-label="Demanda do Jira" className="mono" placeholder="DB-312 ou o link" value={jira}
+          onChange={(e) => setJira(e.target.value)} /></label>
+      {error && <div className="alert bad">{error}</div>}
+      <div className="row" style={{ gap: 8 }}>
+        <button type="button" className="outline" onClick={create}>Criar requisição</button>
+        <button type="button" onClick={() => setOpen(false)}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+/** O drift está sendo mantido: a requisição ainda não chegou a este banco. */
+function KeptPanel({ request }: { request: { id: number; title: string } }) {
+  return (
+    <aside className="panel stack drift-aside" aria-label="Drift mantido">
+      <span className="badge ok">mantido no banco</span>
+      <h3 style={{ margin: 0 }}>Vai virar versão</h3>
+      <Link to={`/requests/${request.id}`}>#{request.id} {request.title}</Link>
+      <span className="small muted">
+        Depois do merge, o deploy leva a mudança aos bancos do escopo. Quando chegar a este, ele só registra (a mudança
+        já está aqui) e o drift some na próxima comparação.
+      </span>
+    </aside>
+  );
+}
+
+function RedPanel({ reasons, keep }: { reasons: string[]; keep?: ReactNode }) {
   return (
     <aside className="panel stack drift-aside" aria-label="Motivos do vermelho">
       <span className="badge bad" style={{ alignSelf: "flex-start" }}>DBA analisa</span>
       <h3 style={{ margin: 0 }}>Desfazer sozinho não é seguro</h3>
       <ul className="drift-reasons">{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
       <span className="small muted">O hub não abre correção: um DBA decide o que fazer com este banco.</span>
+      {keep}
     </aside>
   );
 }
@@ -258,7 +314,7 @@ const FIX_TITLE: Record<DriftFix["status"], string> = {
 };
 
 /** A correção aberta sozinha no amarelo: o DBA desfaz no banco (o deployer roda o SQL) ou não desfaz. */
-function DecisionPanel({ fix, onDecided }: { fix: DriftFix; onDecided: () => void }) {
+function DecisionPanel({ fix, onDecided, keep }: { fix: DriftFix; onDecided: () => void; keep?: ReactNode }) {
   const { me } = useSession();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
@@ -299,12 +355,13 @@ function DecisionPanel({ fix, onDecided }: { fix: DriftFix; onDecided: () => voi
       {canDecide && !rejecting && (
         <>
           <HoldButton tone="danger" label="Segure para desfazer no banco" onConfirm={() => decide("approved")} />
-          <button type="button" onClick={() => setRejecting(true)}>Não desfazer…</button>
+          {keep}
+          <button type="button" onClick={() => setRejecting(true)}>Ignorar…</button>
         </>
       )}
       {canDecide && rejecting && (
         <div className="stack" style={{ gap: 6 }}>
-          <label className="small">Por que não desfazer
+          <label className="small">Por que ignorar
             <textarea aria-label="Motivo da recusa" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
           <span className="small muted">Nada muda no banco e o drift continua aparecendo.</span>
           <div className="row" style={{ gap: 8 }}>

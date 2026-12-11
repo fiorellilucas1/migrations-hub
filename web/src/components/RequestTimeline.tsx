@@ -17,7 +17,8 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
   events.push({ key: "created", at: req.created_at, order: order++, dot: "start", body: (
     <><span><strong>Criada</strong> por {req.requester.github_login}</span>
       <span className="tl-meta">{req.mode === "guided" ? "modo guiado" : "modo SQL"}
-        {req.reverts_release && <> · reverte a versão {req.reverts_release.label}</>} · {fmtTime(req.created_at)}</span></>
+        {req.reverts_release && <> · reverte a versão {req.reverts_release.label}</>}
+        {req.keeps_drift && <> · mantém o drift de {req.keeps_drift.target}</>} · {fmtTime(req.created_at)}</span></>
   ) });
   [...req.migrations].reverse().forEach((m, idx) => {   // a API manda do commit mais novo para o mais antigo
     events.push({ key: `commit-${m.id}`, at: m.created_at, order: order++, dot: "commit", body: (
