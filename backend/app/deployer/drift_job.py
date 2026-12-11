@@ -402,8 +402,9 @@ def data_loss(items: list[drift.Item], target: targets.Target) -> list[str]:
 
 def _item(it: drift.Item) -> dict[str, Any]:
     d = asdict(it)
+    # accept_sql: o que leva o esperado até o banco, usado no "Manter no banco".
     return {k: d[k] for k in ("object_key", "object_type", "kind", "photo_ddl", "expected_ddl", "revert_sql",
-                              "renamed", "cascade")}
+                              "accept_sql", "renamed", "cascade")}
 
 
 def run(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, job: dict, target: targets.Target,

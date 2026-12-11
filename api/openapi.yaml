@@ -3317,6 +3317,11 @@ components:
         photo_ddl: { type: [string, "null"], description: DDL do objeto no banco. }
         expected_ddl: { type: [string, "null"], description: DDL do objeto no esperado. }
         revert_sql: { type: [string, "null"], description: SQL que volta este item ao esperado. Nulo sem suporte. }
+        accept_sql:
+          type: [string, "null"]
+          description: |
+            SQL que leva o esperado até o banco (usado no "Manter no banco"). Nulo sem suporte; ausente nas comparações
+            feitas antes de o hub guardar.
         renamed: { type: array, items: { type: string }, description: 'Renomeações ("antigo → novo").' }
         cascade: { type: array, items: { type: string }, description: "O que mudou junto, por causa deste item." }
 
