@@ -235,8 +235,8 @@ SEEDED = [
     ("request.generation_failed", {"error": "a coluna ```x``` já existe"}, 15548997, "❌",
      "Não deu pra gerar a migration a partir do seu pedido.",
      "**Erro**\n```\na coluna '''x''' já existe\n```", "Corrigir requisição", "/requests/{id}/edit"),
-    ("request.merged", {"version": 3}, 5793266, "ℹ️",
-     "<@222> fez o merge da sua requisição. Ela já pode ir para o deploy.", "**Versão** 3", "Abrir requisição",
+    ("request.merged", {"version": 3, "release": "1.2"}, 5793266, "ℹ️",
+     "<@222> fez o merge da sua requisição. Ela já pode ir para o deploy.", "**Versão** 1.2", "Abrir requisição",
      "/requests/{id}"),
 ]
 
@@ -266,7 +266,7 @@ def test_merge_so_avisa_quem_pediu_sem_can_merge(linked):
     ana, _ = ready(linked)
     bia, _ = ready(linked, requester=1002)
     for req in (ana, bia):
-        do_emit(linked, "request.merged", request_id=req, actor_id=user_id(linked, 1002), version=3)
+        do_emit(linked, "request.merged", request_id=req, actor_id=user_id(linked, 1002), version=3, release="1.2")
     fan()
     assert delivered(linked, seed_id(linked, "request.merged"), bia) == []
     [n] = delivered(linked, seed_id(linked, "request.merged"), ana)

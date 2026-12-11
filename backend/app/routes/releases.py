@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg import Connection
+from psycopg.types.json import Jsonb
 
 from .. import releases
 from ..auth import current_user
@@ -12,6 +13,9 @@ from ..db import get_conn
 from ..git import GitError
 from ..schemas import ScopeStr
 from ..versions import CHANGELOG_PATH
+from .requests import _apply_generation, _detail as _req_detail, _load as _req_load
+from .review import require_dba
+from .versions import undo_sql
 
 router = APIRouter(prefix="/releases", tags=["releases"])
 
@@ -101,3 +105,39 @@ def close_release(release_id: int, request: Request, user=Depends(current_user),
     except GitError as e:
         raise HTTPException(502, f"Falha no Git; nada foi gravado. Tente de novo. ({e})")
     return _detail(conn, rel)
+
+
+@router.post("/{release_id}/revert", status_code=201)
+def revert_release(release_id: int, user=Depends(require_dba), conn: Connection = Depends(get_conn, scope="function")):
+    """Reverter para a frente a versão inteira: uma requisição no modo SQL que desfaz todas as requisições dela, da
+    última para a primeira (`rollback_sql` refaz, na ordem). Vai com a demanda da versão, então no merge entra como
+    patch dela (1.2 → 1.2.1). Segue o caminho normal: check, aprovação, merge e deploy em todos os bancos."""
+    rel = _load(conn, release_id)
+    if rel["status"] != "closed":
+        raise HTTPException(409, "Só dá para reverter uma versão fechada.")
+    label = releases.label(rel)
+    open_ = conn.execute("""SELECT id FROM requests WHERE reverts_release_id = %s AND status <> 'rejected'
+                            ORDER BY id DESC LIMIT 1""", (release_id,)).fetchone()
+    if open_:
+        raise HTTPException(409, f"A versão {label} já tem a reversão #{open_['id']}.")
+    migs = conn.execute(
+        """SELECT m.id AS migration_id, r.id AS request_id, r.title, r.mode, r.input
+           FROM migrations m JOIN requests r ON r.id = m.request_id
+           WHERE m.release_id = %s AND m.version_number IS NOT NULL ORDER BY m.version_number""",
+        (release_id,)).fetchall()
+    if not migs:
+        raise HTTPException(409, f"A versão {label} não tem requisição mergeada.")
+    pairs = [undo_sql(conn, m, f"A requisição #{m['request_id']}") for m in migs]
+    sql_ = "\n\n".join(f"-- desfaz #{m['request_id']}: {m['title']}\n{undo}"
+                        for m, (undo, _) in reversed(list(zip(migs, pairs))))
+    rollback = "\n\n".join(f"-- refaz #{m['request_id']}: {m['title']}\n{redo}" for m, (_, redo) in zip(migs, pairs))
+    title = f"Reverte {label}" + (f" ({rel['jira_key']})" if rel["jira_key"] else "") + ": " + \
+        ", ".join(f"#{m['request_id']}" for m in migs)
+    new_id = conn.execute(
+        """INSERT INTO requests (requester_id, title, mode, scope, input, reverts_release_id, jira_issue_key,
+                                 jira_issue_summary)
+           VALUES (%s, %s, 'sql', %s, %s, %s, %s, %s) RETURNING id""",
+        (user["id"], title, rel["scope"], Jsonb({"sql": sql_, "rollback_sql": rollback}), release_id,
+         rel["jira_key"], rel["jira_summary"] if rel["jira_key"] else None),
+    ).fetchone()["id"]
+    return _req_detail(conn, _apply_generation(conn, _req_load(conn, new_id), "request.created", user["id"]))

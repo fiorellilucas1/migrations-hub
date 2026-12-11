@@ -999,6 +999,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/releases/{release_id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverter a versão inteira
+         * @description Cria uma requisição no modo SQL que desfaz todas as requisições da versão, da última para a primeira, com a
+         *     demanda da versão: no merge, entra como patch dela. Só DBA. 409 se a versão não está fechada ou já tem
+         *     reversão.
+         *
+         */
+        post: operations["revertRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/version-matrix": {
         parameters: {
             query?: never;
@@ -2078,8 +2101,14 @@ export interface components {
             branch?: string | null;
             /** @description Último erro ao publicar no Git. O hub tenta de novo sozinho; nulo quando a última tentativa deu certo. */
             publish_error?: string | null;
-            /** @description Versão que esta requisição desfaz (criada por `POST /versions/{n}/revert`). Nulo nas comuns. */
+            /** @description Requisição (ordem interna) que esta desfaz, pelo `POST /versions/{n}/revert` antigo. Nulo nas comuns. */
             reverts_version?: number | null;
+            /** @description Versão inteira que esta requisição desfaz (`POST /releases/{id}/revert`). Nulo nas comuns. */
+            reverts_release?: {
+                /** Format: int64 */
+                id: number;
+                label: string | null;
+            } | null;
             /**
              * @description Por onde nasceu, pela tela (web) ou por um cliente de IA pelo MCP (mcp).
              * @enum {string}
@@ -2120,8 +2149,20 @@ export interface components {
             commit_sha: string;
             /** @description Se é o commit mais recente da requisição. Só ele pode ser aprovado. */
             is_latest_commit: boolean;
-            /** @description Nulo até o merge. */
+            /** @description Ordem interna de aplicação. Nula até a versão da demanda fechar. */
             version_number: number | null;
+            /**
+             * Format: date-time
+             * @description Quando a versão fechou. Nulo antes do merge e enquanto a versão está aberta.
+             */
+            release_closed_at?: string | null;
+            /**
+             * Format: int64
+             * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+             */
+            release_id?: number | null;
+            /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+            release_label?: string | null;
             merged_at?: components["schemas"]["Timestamp"] | null;
             merge_commit_sha?: string | null;
             /** @description SQL do último dry-run (`update-sql`), tirado do `result` do check. */
@@ -2255,9 +2296,11 @@ export interface components {
             environment: components["schemas"]["Environment"];
             wave: number;
             is_active: boolean;
-            /** @description Maior versão aplicada. Nulo se nada foi aplicado pelo hub. */
+            /** @description Ordem interna da última requisição aplicada. Nulo se nada foi aplicado pelo hub. */
             current_version: number | null;
-            /** @description Versões mergeadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas. */
+            /** @description Versão (rótulo) da última requisição aplicada. Nulo se nada foi aplicado ou ela não tem versão. */
+            current_release?: string | null;
+            /** @description Versões fechadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas. */
             pending_count: number;
             /** @description Estado da última comparação de drift. Nulo se nunca comparou. */
             drift_status?: components["schemas"]["DriftStatus"] | null;
@@ -2350,8 +2393,10 @@ export interface components {
             target_database_id: components["schemas"]["Id"];
             status: components["schemas"]["DriftStatus"];
             color: components["schemas"]["DriftColor"] | null;
-            /** @description Versões aplicadas no banco usadas no esperado (sobre a v0). */
+            /** @description Requisições aplicadas no banco (ordem interna) usadas no esperado (sobre a v0). */
             expected_versions: number[] | null;
+            /** @description As mesmas, como versões (rótulo; `#id` da requisição quando não tem versão), na ordem. */
+            expected_releases?: string[];
             items: components["schemas"]["DriftItem"][] | null;
             /** @description SQL que volta o banco ao esperado (testado na cópia). */
             script_sql: string | null;
@@ -2410,8 +2455,10 @@ export interface components {
             }[];
         };
         GitTree: {
-            /** @description Maior versão mergeada. Nulo se nada foi mergeado. */
+            /** @description Ordem interna da última requisição numa versão fechada. Nulo se não há. */
             main_version: number | null;
+            /** @description A última versão fechada (rótulo). Nulo se não há. */
+            main_release?: string | null;
             targets: components["schemas"]["TargetDatabase"][];
             branches: {
                 request_id: components["schemas"]["Id"];
@@ -2422,8 +2469,26 @@ export interface components {
                 requester_login: string;
                 /** @description Versão que esta requisição desfaz. */
                 reverts_version: number | null;
-                /** @description Versão (mergeada) que desfaz esta. */
+                /** @description Requisição (ordem interna) que desfaz esta, pela reversão antiga. */
                 reverted_by_version: number | null;
+                /**
+                 * Format: int64
+                 * @description Versão inteira que esta requisição desfaz.
+                 */
+                reverts_release_id?: number | null;
+                /** @description Rótulo da versão que esta requisição desfaz. */
+                reverts_release_label?: string | null;
+                /** @description Versão (rótulo) da reversão mergeada que desfaz a versão desta requisição. */
+                reverted_by_release?: string | null;
+                /** @description Demanda da versão em que a requisição entrou. */
+                release_jira_key?: string | null;
+                /**
+                 * Format: int64
+                 * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+                 */
+                release_id?: number | null;
+                /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+                release_label?: string | null;
                 /** @description Login do DBA da última aprovação. */
                 approved_by: string | null;
                 version_number: number | null;
@@ -2458,6 +2523,14 @@ export interface components {
                 request_id: number;
                 title: string;
                 scope: components["schemas"]["Scope"];
+                jira_key: string | null;
+                /**
+                 * Format: int64
+                 * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+                 */
+                release_id: number | null;
+                /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+                release_label: string | null;
             }[];
             targets: (components["schemas"]["TargetDatabase"] & {
                 /** @description Uma por versão, na mesma ordem de `versions`. */
@@ -2488,13 +2561,27 @@ export interface components {
             title: string;
             /** @description Versão que reverte esta (reversão já mergeada). Nulo se não foi revertida. */
             reverted_by: number | null;
-            /** @description Requisição de reversão desta versão (aberta ou mergeada). Nulo se não há. */
+            /** @description Requisição de reversão desta, pela reversão antiga (aberta ou mergeada). Nulo se não há. */
             revert_request_id: number | null;
+            jira_key?: string | null;
+            /** @description Versão (rótulo) da reversão mergeada que desfaz a versão inteira. Nulo se não há. */
+            reverted_by_release?: string | null;
+            /** @description Requisição que reverte a versão inteira (aberta ou mergeada). Nulo se não há. */
+            release_revert_request_id?: number | null;
+            /**
+             * Format: int64
+             * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+             */
+            release_id?: number | null;
+            /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+            release_label?: string | null;
         };
         DeploymentCreate: {
             /** Format: int64 */
             target_database_id: number;
-            /** @description Aplica tudo o que vale para o banco até esta versão, inclusive. */
+            /** @description Ordem interna (`version_number`) da última requisição a aplicar, inclusive. O corte não pode partir uma
+             *     versão: 409 se sobra requisição da mesma versão depois dele.
+             *      */
             to_version: number;
             /** @description Só DBA: aplica mesmo fora da ordem de promoção (ambiente anterior ainda sem a versão). Fica
              *     gravado nos deploys das versões que estavam travadas.
@@ -2511,6 +2598,14 @@ export interface components {
             scope: components["schemas"]["Scope"];
             file_path: string;
             changeset_id: string;
+            jira_key?: string | null;
+            /**
+             * Format: int64
+             * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+             */
+            release_id?: number | null;
+            /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+            release_label?: string | null;
             /** @description SQL do último check que o gerou. Nulo se nenhum check gerou SQL. */
             generated_sql: string | null;
             /** @description Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod). Nulo se pode.
@@ -2526,6 +2621,7 @@ export interface components {
             /** Format: int64 */
             migration_id: number;
             version_number: number;
+            release_label?: string | null;
             /** Format: int64 */
             target_database_id: number;
             /** @enum {string} */
@@ -4145,6 +4241,32 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             502: components["responses"]["BadGateway"];
+        };
+    };
+    revertRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A requisição de reversão. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getVersionMatrix: {

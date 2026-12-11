@@ -122,16 +122,19 @@ sequenceDiagram
     rect rgba(201, 42, 42, 0.12)
         Note over P,DC: 6. Merge
         P->>API: POST /requests/#123;id#125;/merge (pede can_merge)
-        API->>DB: nextval(migration_version_seq) → versão N
-        API->>GIT: push main: merge --no-ff + changelogs/changelog.yaml
-        API->>DB: version_number, merge_commit_sha, status merged
+        API->>DB: versão da demanda (releases): aberta da demanda e escopo, patch se já fechada, própria sem demanda
+        API->>GIT: push main: merge --no-ff (+ changelogs/changelog.yaml quando a versão fecha no merge)
+        API->>DB: release_id, merge_commit_sha, status merged (version_number só quando a versão fecha)
+        P->>API: POST /releases/#123;id#125;/close (pede can_merge)
+        API->>DB: versão 1.N e um version_number por requisição, na ordem do merge
+        API->>GIT: commit na main: changelogs/changelog.yaml
     end
     rect rgba(12, 133, 153, 0.12)
-        Note over P,DC: 7. Deploy (linear: até a versão N)
+        Note over P,DC: 7. Deploy (linear: até a versão 1.N, sempre inteira)
         P->>API: GET /target-databases/#123;id#125;/pending (prévia: SQL do check e o motivo se fora da ordem)
         P->>API: POST /deployments #123;target_database_id, to_version, override_reason?#125;
         API->>DB: regras: can_deploy_#lt;env#gt;, ordem dev → stg → prod (409 com o motivo, DBA fura com motivo)
-        API->>DB: INSERT deployments queued, um por versão (override_reason quando furou a ordem)
+        API->>DB: INSERT deployments queued, um por requisição (409 se partir uma versão; override_reason quando furou a ordem)
         D->>DB: pega deployments queued (SKIP LOCKED + lock do banco), running, decifra a senha
         D->>TDB: databasechangelog: já aplicada?
         D->>GIT: git show #lt;merge_commit_sha#gt;:#lt;arquivo#gt;

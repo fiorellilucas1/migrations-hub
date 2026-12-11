@@ -118,7 +118,7 @@ def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection 
     if m["merged_at"] is not None:
         # Depois do merge, o arquivo já está na main: o runner o incluiria duas vezes (changeset duplicado), e o
         # check (pode entrar na main?) não tem mais o que responder.
-        raise HTTPException(409, "Esta migration já foi mergeada" + (f" (versão {m['version_number']})" if m["version_number"] else "") + "; os checks valem até "
+        raise HTTPException(409, "Esta migration já foi mergeada" + (f" (versão {m['release_label']})" if m.get("release_label") else "") + "; os checks valem até "
                                  "o merge. Para mudar algo, reverta a versão ou crie uma requisição nova.")
     if conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s AND status IN ('queued', 'running')",
                     (migration_id,)).fetchone():

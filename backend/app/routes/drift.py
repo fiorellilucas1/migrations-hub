@@ -25,6 +25,9 @@ from .deployments import _target_or_404
 router = APIRouter(tags=["drift"])
 
 COLS = """c.id, c.target_database_id, c.status, c.color, c.expected_versions, c.items, c.script_sql, c.reasons,
+          (SELECT coalesce(jsonb_agg(x.l ORDER BY x.o), '[]') FROM
+             (SELECT coalesce(release_label(m.release_id), '#' || m.request_id) AS l, min(m.version_number) AS o
+              FROM migrations m WHERE m.version_number = ANY(c.expected_versions) GROUP BY 1) x) AS expected_releases,
           c.log, c.created_at, c.started_at, c.finished_at,
           u.id AS user_id, u.github_login AS user_login, u.name AS user_name"""
 HISTORY = 20

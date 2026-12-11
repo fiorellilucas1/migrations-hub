@@ -6,7 +6,9 @@ from typing import Any
 from psycopg import Connection
 
 MIGRATION_COLUMNS = """m.id, m.request_id, m.changeset_id, m.file_path, m.scope, m.pr_url, m.commit_sha,
-    m.version_number, m.merged_at, m.merge_commit_sha, m.created_at,
+    m.version_number, m.merged_at, m.merge_commit_sha, m.created_at, m.release_id,
+    release_label(m.release_id) AS release_label,
+    (SELECT rl.closed_at FROM releases rl WHERE rl.id = m.release_id) AS release_closed_at,
     m.id = (SELECT max(id) FROM migrations l WHERE l.request_id = m.request_id) AS is_latest_commit"""
 
 

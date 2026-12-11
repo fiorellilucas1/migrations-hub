@@ -54,18 +54,7 @@ def revert_version(version_number: int, user=Depends(require_dba), conn: Connect
                             ORDER BY id DESC LIMIT 1""", (version_number,)).fetchone()
     if open_:
         raise HTTPException(409, f"A versão {version_number} já tem a reversão #{open_['id']}.")
-    if v["mode"] == "sql":
-        sql_, rollback = v["input"]["rollback_sql"], v["input"]["sql"]
-    else:
-        run = conn.execute(
-            """SELECT result->>'rollback_sql' AS rollback_sql, result->>'generated_sql' AS generated_sql
-               FROM check_runs WHERE migration_id = %s AND result->>'rollback_sql' IS NOT NULL
-               ORDER BY id DESC LIMIT 1""", (v["migration_id"],)).fetchone()
-        if run is None or not run["generated_sql"]:
-            raise HTTPException(409, f"A versão {version_number} é do modo guiado e não tem o SQL de rollback guardado "
-                                     "(foi checada antes de o runner guardar). Crie a reversão à mão, no modo SQL, "
-                                     "com o rollback da versão como SQL.")
-        sql_, rollback = run["rollback_sql"], run["generated_sql"]
+    sql_, rollback = undo_sql(conn, v, f"A versão {version_number}")
     title = f"Reverte v{version_number}: {v['title']}"
     new_id = conn.execute(
         """INSERT INTO requests (requester_id, title, mode, scope, input, reverts_version)
@@ -73,3 +62,21 @@ def revert_version(version_number: int, user=Depends(require_dba), conn: Connect
         (user["id"], title, v["scope"], Jsonb({"sql": sql_, "rollback_sql": rollback}), version_number),
     ).fetchone()["id"]
     return _detail(conn, _apply_generation(conn, _load(conn, new_id), "request.created", user["id"]))
+
+
+def undo_sql(conn: Connection, v: dict, what: str) -> tuple[str, str]:
+    """(SQL que desfaz, SQL que refaz) de uma migration mergeada. `v`: migration_id, mode, input.
+
+    No modo SQL, os dois vêm da própria requisição. No modo guiado, vêm do último check que gerou o rollback
+    (`result.rollback_sql`, guardado pelo runner)."""
+    if v["mode"] == "sql":
+        return v["input"]["rollback_sql"], v["input"]["sql"]
+    run = conn.execute(
+        """SELECT result->>'rollback_sql' AS rollback_sql, result->>'generated_sql' AS generated_sql
+           FROM check_runs WHERE migration_id = %s AND result->>'rollback_sql' IS NOT NULL
+           ORDER BY id DESC LIMIT 1""", (v["migration_id"],)).fetchone()
+    if run is None or not run["generated_sql"]:
+        raise HTTPException(409, f"{what} é do modo guiado e não tem o SQL de rollback guardado "
+                                 "(foi checada antes de o runner guardar). Crie a reversão à mão, no modo SQL, "
+                                 "com o rollback como SQL.")
+    return run["rollback_sql"], run["generated_sql"]

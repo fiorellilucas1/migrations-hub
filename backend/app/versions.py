@@ -16,14 +16,14 @@ def changelog_yaml(versions: Iterable[tuple[int, int, str]]) -> str:
     """
     lines = [
         "# Gerado pelo hub a cada merge. Não editar à mão.",
-        "# A ordem de aplicação é a do número da versão.",
+        "# A ordem de aplicação é a deste arquivo (ordem interna do hub; a versão é a da demanda).",
         "databaseChangeLog:",
     ]
     for number, request_id, file_path in sorted(versions):
         if not file_path.startswith(_FOLDER):
             raise ValueError(f"arquivo fora de {_FOLDER}: {file_path}")
         lines += [
-            f"  # versão {number} (requisição {request_id})",
+            f"  # ordem {number} (requisição {request_id})",
             "  - include:",
             f"      file: {file_path[len(_FOLDER):]}",
             "      relativeToChangelogFile: true",

@@ -121,15 +121,18 @@ export function RequestDetail() {
 
       <div className="req-layout">
         <RequestTimeline req={req} selected={run} onSelect={(c) => setRunId(c.id)}
-          action={isDba && latest && latest.version_number == null &&
+          action={isDba && latest && latest.merged_at == null &&
             <button className="block outline" onClick={() => testNow(latest)}>Rodar checks</button>} />
 
         <div className="stack" style={{ gap: 14 }}>
           {notice && <div className="alert warn">{notice}</div>}
           {req.generation_error && <div className="alert bad"><strong>Falha na geração:</strong> {req.generation_error}</div>}
           {req.publish_error && <div className="alert warn"><strong>Erro ao publicar (o hub tenta de novo):</strong> {req.publish_error}</div>}
-          {latest?.version_number != null && (
-            <div className="alert ok">Mergeada como <strong>versão {latest.version_number}</strong> (commit <code>{latest.merge_commit_sha?.slice(0, 10)}</code>).</div>
+          {latest?.merged_at && (
+            <div className="alert ok">
+              {latest.release_label ? <>Mergeada na <strong>versão {latest.release_label}</strong></>
+                : <>Mergeada na <strong>versão aberta{req.jira ? ` da ${req.jira.key}` : ""}</strong></>}
+              {" "}(commit <code>{latest.merge_commit_sha?.slice(0, 10)}</code>).</div>
           )}
           {latest?.check_outdated && (
             <div className="alert warn">Check desatualizado: houve merge depois do último check. Use "Rodar checks" antes de decidir.</div>
@@ -169,13 +172,19 @@ export function RequestDetail() {
             </section>
           )}
 
-          {(req.status === "approved" || latest?.version_number != null) && (
+          {(req.status === "approved" || latest?.merged_at) && (
             <section className="panel">
-              <p className="eyebrow">Depois do merge</p>
+              <p className="eyebrow">Versão</p>
               <span className="muted">
-                {latest?.version_number != null
-                  ? <>É a <strong>versão {latest.version_number}</strong>. O deploy é feito na tela de <Link to="/databases">Bancos</Link>.</>
-                  : <>Ganha o próximo número de versão e fica pendente nos bancos do escopo <code>{req.scope}</code>.</>}
+                {latest?.release_label
+                  ? <>Está na <strong>versão {latest.release_label}</strong>. O deploy é feito na tela de <Link to="/databases">Bancos</Link>.</>
+                  : latest?.merged_at
+                    ? <>Na versão aberta{req.jira ? <> da <strong>{req.jira.key}</strong></> : ""}, junto com as outras requisições
+                      da demanda. Vai para os bancos depois que alguém fechar a versão em <Link to="/versions">Versões</Link>.</>
+                    : req.jira
+                      ? <>No merge, entra na versão da demanda <strong>{req.jira.key}</strong> no escopo <code>{req.scope}</code>:
+                        com a versão aberta, junta-se às outras requisições dela; se já foi fechada, vira um patch (1.2.1).</>
+                      : <>Sem demanda do Jira: no merge vira uma versão própria, já fechada, pendente nos bancos do escopo <code>{req.scope}</code>.</>}
               </span>
             </section>
           )}

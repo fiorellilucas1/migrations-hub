@@ -17,7 +17,7 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
   events.push({ key: "created", at: req.created_at, order: order++, dot: "start", body: (
     <><span><strong>Criada</strong> por {req.requester.github_login}</span>
       <span className="tl-meta">{req.mode === "guided" ? "modo guiado" : "modo SQL"}
-        {req.reverts_version != null && <> · reverte a v{req.reverts_version}</>} · {fmtTime(req.created_at)}</span></>
+        {req.reverts_release && <> · reverte a versão {req.reverts_release.label}</>} · {fmtTime(req.created_at)}</span></>
   ) });
   [...req.migrations].reverse().forEach((m, idx) => {   // a API manda do commit mais novo para o mais antigo
     events.push({ key: `commit-${m.id}`, at: m.created_at, order: order++, dot: "commit", body: (
@@ -39,11 +39,20 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
           <span className="tl-meta">{fmtHour(d.created_at)} · {d.reason.split("\n")[0].slice(0, 120)}</span></>
       ) });
     }
-    if (m.version_number != null && m.merged_at) {
+    if (m.merged_at) {
+      // Fechada no merge (patch ou sem demanda): um evento só. Fechada depois: o merge e o fechamento.
+      const closedLater = !!m.release_closed_at && Date.parse(m.release_closed_at) - Date.parse(m.merged_at) > 1000;
       events.push({ key: `merge-${m.id}`, at: m.merged_at, order: order++, dot: "merge", body: (
-        <><strong>Mergeada como v{m.version_number}</strong>
+        <><strong>{m.release_label && !closedLater ? <>Mergeada na versão {m.release_label}</>
+          : <>Mergeada na versão aberta{req.jira ? ` da ${req.jira.key}` : ""}</>}</strong>
           <span className="tl-meta">commit <code className="tl-sha">{m.merge_commit_sha?.slice(0, 7)}</code> · {fmtTime(m.merged_at)}</span></>
       ) });
+      if (closedLater && m.release_closed_at) {
+        events.push({ key: `release-${m.id}`, at: m.release_closed_at, order: order++, dot: "merge", body: (
+          <><strong>Versão {m.release_label} fechada</strong>
+            <span className="tl-meta">vai para os bancos pelo deploy · {fmtTime(m.release_closed_at)}</span></>
+        ) });
+      }
     }
   });
   events.sort((a, b) => (b.at === a.at ? b.order - a.order : b.at.localeCompare(a.at)));

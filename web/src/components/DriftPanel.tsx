@@ -160,9 +160,9 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
 function meta(d: DriftCheck) {
   const when = fmtTime(d.finished_at ?? d.started_at ?? d.created_at);
   const who = d.requested_by ? `pedida por ${d.requested_by.github_login}` : "comparação diária";
-  const versions = d.expected_versions ?? [];
+  const versions = d.expected_releases ?? [];
   const expected = d.status === "done"
-    ? ` · esperado v0 + ${versions.length ? versions.map((v) => `v${v}`).join(", ") : "nenhuma versão"}` : "";
+    ? ` · esperado v0 + ${versions.length ? versions.join(", ") : "nenhuma versão"}` : "";
   return `#${d.id} · ${who} · ${when}${expected}`;
 }
 

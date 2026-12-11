@@ -114,15 +114,15 @@ Quem pode: `can_merge`, por enquanto.
 
 ### 4.4 Deploy
 
-Continua por requisição (`deployments.migration_id`). O deploy "até a versão 1.41" vira `to_version = max(version_number)` da versão. A promoção (dev → stg → prod) não muda.
+Continua por requisição (`deployments.migration_id`). O deploy "até a versão 1.41" vira `to_version = max(version_number)` da versão; um corte no meio de uma versão dá 409 (decisão de 11/12: a versão vai inteira). A promoção (dev → stg → prod) não muda.
 
-Na tela, os pendentes e aplicados ficam agrupados por versão: 1.41, com as requisições dentro.
+Na tela, os pendentes e aplicados ficam agrupados por versão: 1.41, com as requisições dentro. Feito em 11/12: as telas só mostram a versão (1.41, 1.41.1, "aberta · DB-xxx"); o `version_number` é ordem interna.
 
 ### 4.5 Rollback e reversão
 
-O rollback de deploy continua por requisição. Desfazer a 1.41 inteira é desfazer as requisições dela, em ordem inversa.
+O rollback de deploy continua por requisição por dentro, mas não parte uma versão (409): a emergência desfaz a versão mais recente inteira.
 
-A reversão (`reverts_version`) fica para depois. No protótipo, só por requisição, como hoje.
+A reversão é da versão inteira (decisão de 11/12): `POST /releases/{id}/revert` cria uma requisição no modo SQL com o rollback de cada requisição, da última para a primeira, e a demanda da versão; no merge, ela vira patch (1.41 → 1.41.1). `requests.reverts_release_id` (changeset 0033) guarda qual versão ela desfaz.
 
 ## 5. API e front (mínimo do protótipo)
 

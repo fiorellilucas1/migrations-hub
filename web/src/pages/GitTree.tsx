@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ReleasesPanel } from "../components/ReleasesPanel";
 import { StatusBadge } from "../components/StatusBadge";
+import { releaseName } from "../release";
 import type { GitBranch, GitCommit, GitTree as Tree, TargetDatabase } from "../types";
 
 /** Quantos commits de uma branch aparecem antes do "+ N commits". */
@@ -21,6 +22,9 @@ const short = (sha: string | null | undefined) => (sha ?? "").slice(0, 7);
 const when = (s?: string | null) =>
   s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 const appliesTo = (b: GitBranch, t: TargetDatabase) => covers(b.scope, t.client);
+const isMerged = (b: GitBranch) => b.merged_at != null;
+/** A versão da requisição mergeada: 1.2, ou "aberta · DB-290" enquanto a versão não fecha. */
+const relOf = (b: GitBranch) => releaseName(b.release_label, b.release_jira_key, b.release_id);
 
 function CheckChip({ c }: { c: GitCommit }) {
   if (!c.check_status) return <span className="badge">sem check</span>;
@@ -40,8 +44,10 @@ function Graph({ row, open }: { row: Row; open: boolean }) {
   const parts: JSX.Element[] = [<line key="main" x1={X_MAIN} y1={0} x2={X_MAIN} y2={ROW} stroke="var(--accent)" strokeWidth={3} />];
   if (row.kind === "merge") {
     if (row.withCommits) parts.push(<path key="out" d={`M${X_MAIN} ${mid} C ${X_MAIN} ${ROW}, ${X_BRANCH} ${mid}, ${X_BRANCH} ${ROW}`} fill="none" stroke={color} strokeWidth={2.5} />);
-    parts.push(<circle key="v" cx={X_MAIN} cy={mid} r={10} fill="var(--accent)" />);
-    parts.push(<text key="t" x={X_MAIN} y={mid + 3.5} fill="var(--accent-fg)" fontSize={row.branch.version_number! >= 100 ? 7.5 : 9} fontWeight={700} textAnchor="middle" fontFamily="var(--mono)">{row.branch.version_number}</text>);
+    // Versão fechada: ponto cheio; versão ainda aberta: ponto vazado.
+    parts.push(row.branch.release_label
+      ? <circle key="v" cx={X_MAIN} cy={mid} r={7} fill="var(--accent)" />
+      : <circle key="v" cx={X_MAIN} cy={mid} r={6} fill="var(--panel)" stroke="var(--accent)" strokeWidth={2.5} />);
   } else if (row.kind === "more") {
     parts.push(<line key="b" x1={X_BRANCH} y1={0} x2={X_BRANCH} y2={ROW} stroke={color} strokeWidth={2.5} strokeDasharray="3 4" />);
   } else {
@@ -59,7 +65,7 @@ function Graph({ row, open }: { row: Row; open: boolean }) {
 function rowsOf(branches: GitBranch[], showCommits: boolean, opened: Set<number>, expanded: Set<number>): Row[] {
   const rows: Row[] = [];
   for (const b of branches) {
-    const merged = b.version_number != null;
+    const merged = isMerged(b);
     const withCommits = showCommits || opened.has(b.request_id);
     if (merged) rows.push({ kind: "merge", branch: b, withCommits });
     if (merged && !withCommits) continue;
@@ -76,8 +82,9 @@ function rowsOf(branches: GitBranch[], showCommits: boolean, opened: Set<number>
 
 /**
  * Versões, como a árvore do Git do repositório de changelogs: a main na esquerda e cada requisição como uma branch
- * que sai dela, com os commits (e o check de cada um), e volta no merge, que dá a versão. Por padrão, só as versões
- * (e as branches abertas); cada versão abre os commits dela. Clicar numa linha mostra a requisição no painel.
+ * que sai dela, com os commits (e o check de cada um), e volta no merge. O merge mostra a versão da demanda em que
+ * a requisição entrou (1.2; "aberta · DB-290" até alguém fechar). Por padrão, só os merges (e as branches abertas);
+ * cada merge abre os commits dela. Clicar numa linha mostra a requisição no painel.
  * O estado de cada versão em cada banco fica na Matriz (aqui, só a contagem).
  */
 export function GitTree() {
@@ -97,7 +104,7 @@ export function GitTree() {
     const sc = scope.trim().toLowerCase();
     if (!data) return [];
     return data.branches.filter((b) => (!sc || b.scope.includes(sc)) && (!q || [`#${b.request_id}`,
-      b.version_number != null ? `v${b.version_number}` : "", b.title, b.requester_login].some((s) => s.toLowerCase().includes(q))));
+      isMerged(b) ? relOf(b) : "", b.release_jira_key ?? "", b.title, b.requester_login].some((s) => s.toLowerCase().includes(q))));
   }, [data, search, scope]);
 
   if (error) return <div className="alert bad">{error}</div>;
@@ -110,7 +117,7 @@ export function GitTree() {
     setOpened(next);
   };
   const current = branches.find((b) => b.request_id === selected) ?? branches[0];
-  const openCount = data.branches.filter((b) => b.version_number == null).length;
+  const openCount = data.branches.filter((b) => !isMerged(b)).length;
 
   return (
     <>
@@ -118,7 +125,7 @@ export function GitTree() {
         <div className="row" style={{ flexWrap: "wrap" }}>
           <h1 style={{ margin: 0 }}>Versões</h1>
           <span className="muted">
-            main em <strong className="mono">{data.main_version != null ? `v${data.main_version}` : "—"}</strong>
+            última versão fechada <strong className="mono">{data.main_release ?? "—"}</strong>
             {" "}· {openCount} {openCount === 1 ? "branch aberta" : "branches abertas"}
           </span>
           <span className="row" style={{ marginLeft: "auto", gap: 12 }}>
@@ -126,7 +133,7 @@ export function GitTree() {
               <input type="checkbox" checked={showCommits} onChange={(e) => setShowCommits(e.target.checked)} /> mostrar todos os commits
             </label>
             <input aria-label="Filtrar por escopo" className="mono" placeholder="whitelabel ou o cliente" value={scope} onChange={(e) => setScope(e.target.value)} />
-            <input aria-label="Buscar na árvore" placeholder="Buscar: #17, v15, autor…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input aria-label="Buscar na árvore" placeholder="Buscar: #17, 1.2, DB-290, autor…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </span>
         </div>
       </div>
@@ -141,7 +148,7 @@ export function GitTree() {
           {!rows.length && <p className="muted" style={{ padding: 14 }}>{data.branches.length ? "Nada encontrado." : "Nenhum commit ainda."}</p>}
           {rows.map((row) => {
             const b = row.branch;
-            const open = b.version_number == null;
+            const open = !isMerged(b);
             const key = row.kind === "commit" ? `c${row.commit.migration_id}` : `${row.kind}${b.request_id}`;
             const isSel = current?.request_id === b.request_id;
             let sha = "", msg: JSX.Element | string = "", tags: JSX.Element | null = null, author = "", time = "";
@@ -149,15 +156,15 @@ export function GitTree() {
               sha = short(b.merge_commit_sha);
               msg = <strong>#{b.request_id} {b.title}</strong>;
               tags = <>
-                <span className="badge brand">v{b.version_number}</span>
+                <span className={`badge ${b.release_label ? "brand" : ""}`}>{relOf(b)}</span>
                 {!showCommits && (
                   <button type="button" className="linklike" aria-expanded={row.withCommits}
                     onClick={(e) => { e.stopPropagation(); toggle(b.request_id); }}>
                     {row.withCommits ? "▾" : "▸"} {b.commits.length} {b.commits.length === 1 ? "commit" : "commits"}
                   </button>
                 )}
-                {b.reverts_version != null && <span className="badge warn">reverte v{b.reverts_version}</span>}
-                {b.reverted_by_version != null && <span className="badge">revertida em v{b.reverted_by_version}</span>}
+                {b.reverts_release_id != null && <span className="badge warn">reverte a {b.reverts_release_label}</span>}
+                {b.reverted_by_release && <span className="badge">revertida na {b.reverted_by_release}</span>}
               </>;
               author = "hub (merge)";
               time = when(b.merged_at);
@@ -198,15 +205,16 @@ export function GitTree() {
 }
 
 function BranchPanel({ b, targets }: { b: GitBranch; targets: TargetDatabase[] }) {
-  const merged = b.version_number != null;
+  const merged = isMerged(b);
+  const closed = !!b.release_label;
   const failed = b.commits.filter((c) => c.check_status === "failed").length;
   return (
     <aside className="stack" aria-label="Selecionado" style={{ gap: 12 }}>
       <section className="panel stack" style={{ gap: 8 }}>
         <p className="eyebrow">Selecionado</p>
         <div className="row" style={{ gap: 8 }}>
-          {merged ? <strong className="mono" style={{ fontSize: 18, color: "var(--accent)" }}>v{b.version_number}</strong> : <StatusBadge status={b.status} />}
-          {b.reverted_by_version != null && <span className="badge">revertida em v{b.reverted_by_version}</span>}
+          {merged ? <strong className="mono" style={{ fontSize: 18, color: "var(--accent)" }}>{relOf(b)}</strong> : <StatusBadge status={b.status} />}
+          {b.reverted_by_release && <span className="badge">revertida na {b.reverted_by_release}</span>}
         </div>
         <Link to={`/requests/${b.request_id}`}><strong>#{b.request_id} {b.title}</strong></Link>
         <dl className="tree-facts">
@@ -221,7 +229,8 @@ function BranchPanel({ b, targets }: { b: GitBranch; targets: TargetDatabase[] }
       </section>
       <section className="panel stack" style={{ gap: 6 }}>
         <p className="eyebrow">Bancos</p>
-        {!merged ? <span className="muted small">Ainda não mergeada: não vai para banco nenhum.</span> : (() => {
+        {!merged ? <span className="muted small">Ainda não mergeada: não vai para banco nenhum.</span>
+          : !closed ? <span className="muted small">Na versão aberta{b.release_jira_key ? ` da ${b.release_jira_key}` : ""}: só vai para os bancos depois que a versão fechar.</span> : (() => {
           const where = targets.filter((t) => appliesTo(b, t));
           const done = where.filter((t) => b.applied_on.includes(t.id)).length;
           return <>
@@ -230,11 +239,11 @@ function BranchPanel({ b, targets }: { b: GitBranch; targets: TargetDatabase[] }
           </>;
         })()}
       </section>
-      {(b.reverts_version != null || b.reverted_by_version != null) && (
+      {(b.reverts_release_id != null || b.reverted_by_release) && (
         <section className="panel stack" style={{ gap: 6 }}>
           <p className="eyebrow">Reversão</p>
-          {b.reverts_version != null && <span>Desfaz para a frente a <strong className="mono">v{b.reverts_version}</strong>.</span>}
-          {b.reverted_by_version != null && <span>Desfeita para a frente pela <strong className="mono">v{b.reverted_by_version}</strong>.</span>}
+          {b.reverts_release_id != null && <span>Desfaz para a frente a versão <strong className="mono">{b.reverts_release_label}</strong> inteira.</span>}
+          {b.reverted_by_release && <span>A versão foi desfeita para a frente pela <strong className="mono">{b.reverted_by_release}</strong>.</span>}
         </section>
       )}
     </aside>

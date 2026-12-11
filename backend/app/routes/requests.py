@@ -28,7 +28,8 @@ EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 REQUEST_SELECT = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
            r.reverts_version, r.schema_facts, r.schema_version, r.created_via, r.created_at, r.updated_at,
-           r.jira_issue_key, r.jira_issue_summary,
+           r.jira_issue_key, r.jira_issue_summary, r.reverts_release_id,
+           release_label(r.reverts_release_id) AS reverts_release_label,
            u.id AS requester_id, u.github_login AS requester_login, u.name AS requester_name
     FROM requests r
     JOIN users u ON u.id = r.requester_id
@@ -49,6 +50,9 @@ def _request_out(row: dict[str, Any]) -> dict[str, Any]:
         "branch": row["branch"],
         "publish_error": row["publish_error"],
         "reverts_version": row["reverts_version"],
+        # A versão inteira que esta requisição desfaz (Reverter… no banco).
+        "reverts_release": ({"id": row["reverts_release_id"], "label": row["reverts_release_label"]}
+                            if row["reverts_release_id"] else None),
         "created_via": row["created_via"],
         # A demanda do Jira (cópia do título de quando foi vinculada); o status de agora vem de GET /jira/issues/{key}.
         "jira": ({"key": row["jira_issue_key"], "summary": row["jira_issue_summary"]}
@@ -288,7 +292,7 @@ def merge_request(request_id: int, request: Request, user=Depends(current_user),
     try:
         sha = request.app.state.git.merge(
             branch=row["branch"],
-            message=(f"merge: versão {number} (requisição {request_id})" if close_now else
+            message=(f"merge: requisição {request_id} (versão fechada no merge)" if close_now else
                      f"merge: requisição {request_id} na versão aberta {rel['jira_key']} ({rel['scope']})"),
             changelog_path=CHANGELOG_PATH, changelog_content=releases.changelog_content(conn, extra))
     except GitError as e:

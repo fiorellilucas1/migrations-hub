@@ -66,10 +66,10 @@ def test_merge_da_versao_na_ordem_e_atualiza_o_changelog(client, provider):
 
     main = git(provider.repo, "rev-parse", "main")
     assert ra.json()["migrations"][0]["merge_commit_sha"] == main
-    assert git(provider.repo, "log", "-1", "--format=%s", main) == f"merge: versão {va} (requisição {a})"
+    assert git(provider.repo, "log", "-1", "--format=%s", main) == f"merge: requisição {a} (versão fechada no merge)"
     changelog = git(provider.repo, "show", "main:changelogs/changelog.yaml")
     assert changelog.index(f"file: clientea/r{b}_t.yaml") < changelog.index(f"file: whitelabel/r{a}_t.yaml")
-    assert f"# versão {vb} (requisição {b})" in changelog and "relativeToChangelogFile: true" in changelog
+    assert f"# ordem {vb} (requisição {b})" in changelog and "relativeToChangelogFile: true" in changelog
 
     versions = login(client).get(f"{API}/versions").json()["items"]
     assert [v["version_number"] for v in versions[:2]] == [va, vb]
@@ -147,7 +147,7 @@ def test_check_desatualizado_depois_de_um_merge(client, provider):
 def test_rodar_checks_depois_do_merge_e_recusado(client, provider):
     # O arquivo já está na main: o runner incluiria o changeset duas vezes ("duplicate identifiers").
     rid, mig = approved(client, provider, "C")
-    v = merge(client_as(client, 1002), rid).json()["migrations"][0]["version_number"]
+    v = merge(client_as(client, 1002), rid).json()["migrations"][0]["release_label"]
     r = client_as(client, 1002).post(f"{API}/migrations/{mig}/check-runs")
-    assert r.status_code == 409 and f"versão {v}" in r.json()["detail"]
+    assert v and r.status_code == 409 and f"(versão {v})" in r.json()["detail"]
     assert sql(client, "SELECT count(*) AS n FROM check_runs WHERE migration_id = %s AND status = 'queued'", (mig,))[0]["n"] == 0

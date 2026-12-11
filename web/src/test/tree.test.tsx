@@ -13,19 +13,25 @@ const commit = (id: number, over: Partial<GitCommit> = {}): GitCommit => ({
 const branch = (id: number, over: Partial<GitBranch> = {}): GitBranch => ({
   request_id: id, title: `Requisição ${id}`, status: "merged", scope: "whitelabel", branch: `migration/${id}-x`,
   requester_login: "dev-ana", reverts_version: null, reverted_by_version: null, approved_by: "dba-bia",
+  reverts_release_id: null, reverts_release_label: null, reverted_by_release: null,
+  release_id: null, release_label: null, release_jira_key: null,
   version_number: null, merge_commit_sha: null, merged_at: null, file_path: `changelogs/whitelabel-dev/r${id}_x.yaml`,
   commits: [commit(id * 10)], applied_on: [], ...over,
 });
-const merged = (id: number, v: number, over: Partial<GitBranch> = {}) =>
-  branch(id, { version_number: v, merge_commit_sha: "ab".repeat(20), merged_at: "2026-11-29T18:47:00Z", ...over });
+/** Mergeada numa versão fechada (`label`) ou, com `label` nulo, numa versão ainda aberta. */
+const merged = (id: number, label: string | null, over: Partial<GitBranch> = {}) =>
+  branch(id, { version_number: label ? id : null, release_id: id, release_label: label, release_jira_key: `DB-${id}`,
+    merge_commit_sha: "ab".repeat(20), merged_at: "2026-11-29T18:47:00Z", ...over });
 
 const TREE: GitTree = {
-  main_version: 3,
+  main_version: 8,
+  main_release: "1.2.1",
   targets: [{ ...TARGETS[0], current_version: 3, pending_count: 0 }, { ...TARGETS[1], current_version: 2, pending_count: 1 }],
   branches: [
     branch(9, { status: "awaiting_dba", commits: [commit(91, { check_status: "running" })] }),
-    merged(8, 3, { reverts_version: 2, applied_on: [1] }),
-    merged(7, 2, { reverted_by_version: 3, applied_on: [1, 2],
+    merged(6, null),
+    merged(8, "1.2.1", { reverts_release_id: 7, reverts_release_label: "1.2", applied_on: [1] }),
+    merged(7, "1.2", { reverted_by_release: "1.2.1", applied_on: [1, 2],
       commits: [commit(75), commit(74, { lint_findings: 1 }), commit(73), commit(72), commit(71, { check_status: "failed" })] }),
   ],
 };
@@ -38,8 +44,11 @@ describe("versões (árvore do Git)", () => {
     renderAt("/versions");
     expect(await screen.findByRole("heading", { name: "Versões" })).toBeInTheDocument();
     expect(tree().getByText("#8 Requisição 8")).toBeInTheDocument();
-    expect(tree().getByText("reverte v2")).toBeInTheDocument();
-    expect(tree().getByText("revertida em v3")).toBeInTheDocument();
+    expect(screen.getByText("1.2.1", { selector: "strong" })).toBeInTheDocument();   // última versão fechada
+    expect(tree().getByText("reverte a 1.2")).toBeInTheDocument();
+    expect(tree().getByText("revertida na 1.2.1")).toBeInTheDocument();
+    expect(tree().getByText("aberta · DB-6")).toBeInTheDocument();          // mergeada numa versão aberta
+    expect(tree().queryByText(/branch aberta/)).toHaveTextContent("· branch aberta");   // só a #9
     expect(tree().getByText("#9 Requisição 9")).toBeInTheDocument();       // aberta, com o último commit
     expect(tree().getByText("aguardando DBA")).toBeInTheDocument();
     expect(tree().queryByText("! lint")).not.toBeInTheDocument();          // commits das versões fechados
@@ -73,14 +82,23 @@ describe("versões (árvore do Git)", () => {
     const panel = screen.getByRole("complementary", { name: "Selecionado" });
     expect(within(panel).getByRole("link", { name: "#7 Requisição 7" })).toHaveAttribute("href", "/requests/7");
     expect(within(panel).getByText("5 (1 reprovado nos checks)")).toBeInTheDocument();
-    expect(within(panel).getByText(/Desfeita para a frente pela/)).toBeInTheDocument();
+    expect(within(panel).getByText(/A versão foi desfeita para a frente pela/)).toHaveTextContent("1.2.1");
     expect(within(panel).getByText(/Aplicada em/)).toHaveTextContent("Aplicada em 2 de 2 bancos (todos os clientes).");
     expect(within(panel).getByRole("link", { name: "Ver na Matriz →" })).toHaveAttribute("href", "/matrix");
-    await userEvent.type(screen.getByLabelText("Buscar na árvore"), "v3");
+    await userEvent.type(screen.getByLabelText("Buscar na árvore"), "1.2.1");
     expect(tree().queryByText("#7 Requisição 7")).not.toBeInTheDocument();
     expect(tree().getByText("#8 Requisição 8")).toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText("Buscar na árvore"));
     await userEvent.type(screen.getByLabelText("Filtrar por escopo"), "outrocliente");
     expect(await screen.findByText("Nada encontrado.")).toBeInTheDocument();
+  });
+
+  it("mergeada numa versão aberta não vai para os bancos até fechar", async () => {
+    fakeApi([...base, { path: "/git-tree", body: TREE }]);
+    renderAt("/versions");
+    await userEvent.click((await screen.findByText("#6 Requisição 6")).closest("[role=button]")!);
+    const panel = screen.getByRole("complementary", { name: "Selecionado" });
+    expect(within(panel).getByText("aberta · DB-6")).toBeInTheDocument();
+    expect(within(panel).getByText(/Na versão aberta da DB-6/)).toBeInTheDocument();
   });
 });
