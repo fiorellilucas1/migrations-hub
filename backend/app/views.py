@@ -82,7 +82,7 @@ def batch_status(runs: list[dict[str, Any]]) -> str | None:
 def check_outdated(conn: Connection, m: dict[str, Any], last: dict[str, Any] | None) -> bool:
     """O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
     automático fica para depois: por enquanto o hub só avisa, e o DBA usa o "testar agora"."""
-    if m["version_number"] is not None or last is None or last["started_at"] is None:
+    if m["merged_at"] is not None or last is None or last["started_at"] is None:
         return False
     newest_merge = conn.execute("SELECT max(merged_at) AS t FROM migrations").fetchone()["t"]
     return newest_merge is not None and last["started_at"] < newest_merge

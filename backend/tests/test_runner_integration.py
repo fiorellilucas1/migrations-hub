@@ -40,7 +40,7 @@ def cfg():
     return RunnerConfig.from_env()
 
 
-def checked(hub, provider, cfg, *, mode, inp, scope="clientea", title="Migration de teste"):
+def checked(hub, provider, cfg, *, mode, inp, scope="clientea", title="Migration de teste", jira=None):
     """Cria a requisição, publica no Git (worker) e roda o check. Devolve (requisição, check_run, decisões)."""
     dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
     facts, version = {}, None
@@ -52,6 +52,8 @@ def checked(hub, provider, cfg, *, mode, inp, scope="clientea", title="Migration
                          VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                       (dev, title, mode, scope, Jsonb(inp), Jsonb(facts) if version is not None else None,
                        version)).fetchone()["id"]
+    if jira:
+        hub.execute("UPDATE requests SET jira_issue_key = %s, jira_issue_summary = 'demanda' WHERE id = %s", (jira, rid))
     assert publish_one(hub, provider, only_request_id=rid)
     crs = [r["id"] for r in hub.execute("""SELECT cr.id FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
                                            WHERE m.request_id = %s ORDER BY cr.id""", (rid,)).fetchall()]
@@ -406,6 +408,32 @@ def test_modelo_da_main_e_reaproveitado_e_refeito_quando_entra_versao(hub, provi
     finally:
         hub.execute("UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL "
                     "WHERE id = %s", (mig["id"],))
+
+
+def test_check_na_versao_aberta_aplica_antes_as_requisicoes_dela(hub, provider, cfg):
+    # A (DB-501) cria a coluna e entra mergeada na versão aberta, sem número; B (DB-501) indexa a coluna e só passa se
+    # o check aplicar A antes. C, sem a demanda, não enxerga a coluna.
+    req_a, run_a, _ = checked(hub, provider, cfg, mode="sql", jira="DB-501",
+                              inp={"sql": "ALTER TABLE iam.member ADD COLUMN rel_tel text;",
+                                   "rollback_sql": "ALTER TABLE iam.member DROP COLUMN rel_tel;"})
+    assert run_a["status"] == "succeeded", run_a["result"]
+    rel = hub.execute("INSERT INTO releases (scope, jira_key, jira_summary) VALUES (%s, 'DB-501', 'demanda') "
+                      "RETURNING id", (req_a["scope"],)).fetchone()["id"]
+    mig = hub.execute("SELECT id FROM migrations WHERE request_id = %s", (req_a["id"],)).fetchone()["id"]
+    hub.execute("UPDATE migrations SET release_id = %s, merged_at = now(), merge_commit_sha = commit_sha WHERE id = %s",
+                (rel, mig))
+    index = {"sql": "CREATE INDEX ix_member_rel_tel ON iam.member (rel_tel);",
+             "rollback_sql": "DROP INDEX iam.ix_member_rel_tel;"}
+    try:
+        _, run_b, _ = checked(hub, provider, cfg, mode="sql", jira="DB-501", inp=index)
+        assert run_b["status"] == "succeeded", run_b["result"]
+        assert f"### versão aberta DB-501: aplica antes as requisições #{req_a['id']}" in run_b["log"]
+        _, run_c, _ = checked(hub, provider, cfg, mode="sql", inp=index)
+        assert run_c["status"] == "failed" and steps(run_c)["aplicar"] == "failed"
+    finally:
+        hub.execute("UPDATE migrations SET release_id = NULL, merged_at = NULL, merge_commit_sha = NULL WHERE id = %s",
+                    (mig,))
+        hub.execute("DELETE FROM releases WHERE id = %s", (rel,))
 
 
 def test_estado_do_escopo_e_lido_e_refeito_quando_a_main_muda(hub, provider, cfg):

@@ -31,8 +31,8 @@ BRANCHES = """
     FROM requests r
     JOIN users u ON u.id = r.requester_id
     JOIN LATERAL (SELECT * FROM migrations m WHERE m.request_id = r.id ORDER BY m.id DESC LIMIT 1) ml ON true
-    LEFT JOIN migrations mv ON mv.request_id = r.id AND mv.version_number IS NOT NULL
-    ORDER BY mv.version_number IS NOT NULL, mv.version_number DESC, ml.created_at DESC
+    LEFT JOIN migrations mv ON mv.request_id = r.id AND mv.merged_at IS NOT NULL
+    ORDER BY mv.merged_at IS NOT NULL, mv.version_number DESC NULLS FIRST, ml.created_at DESC
 """
 
 COMMITS = """

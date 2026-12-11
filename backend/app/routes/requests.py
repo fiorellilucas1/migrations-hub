@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from .. import alerts, views
+from .. import alerts, releases, views
 from . import jira
 from ..auth import current_user, require_writer
 from ..db import get_conn
@@ -16,7 +16,7 @@ from ..generation import GenerationError, generate
 from ..git import GitError
 from ..schema_state import facts_for
 from ..schemas import RequestCreate, RequestUpdate, check_mode
-from ..versions import CHANGELOG_PATH, changelog_yaml
+from ..versions import CHANGELOG_PATH
 
 router = APIRouter(prefix="/requests", tags=["requests"])
 
@@ -254,11 +254,15 @@ def update(conn: Connection, user: dict[str, Any], request_id: int, body: Reques
 @router.post("/{request_id}/merge")
 def merge_request(request_id: int, request: Request, user=Depends(current_user),
                   conn: Connection = Depends(get_conn, scope="function")):
-    """Merge da requisição aprovada: dá o número da versão, junta a branch na `main` e atualiza o
-    `changelog.yaml` no mesmo commit. Pede `can_merge`. Tudo numa transação: se o Git falha, nada é gravado no hub."""
+    """Merge da requisição aprovada: junta a branch na `main` e põe a requisição numa versão (`releases`).
+
+    Com versão aberta da demanda e do escopo, a requisição entra nela e fica sem número até alguém fechar a versão; o
+    `changelog.yaml` não muda. Depois de fechada, vira patch; sem demanda, versão própria. Nesses dois casos a versão
+    fecha no merge: a requisição ganha o `version_number` e entra no `changelog.yaml` no mesmo commit.
+    Pede `can_merge`. Tudo numa transação: se o Git falha, nada é gravado no hub."""
     if not user["can_merge"]:
         raise HTTPException(403, "Você não tem permissão para fazer merge (can_merge).")
-    # Um merge de cada vez: a ordem das versões e o changelog.yaml dependem disso.
+    # Um merge (ou fechamento) de cada vez: a ordem das versões e o changelog.yaml dependem disso.
     conn.execute("SELECT pg_advisory_xact_lock(hashtext('hub-merge'))")
     row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()
     if row is None:
@@ -272,19 +276,28 @@ def merge_request(request_id: int, request: Request, user=Depends(current_user),
     if not approved:
         raise HTTPException(409, "O commit mais recente não tem aprovação do DBA.")
 
-    number = conn.execute("SELECT nextval('migration_version_seq') AS n").fetchone()["n"]
-    merged = conn.execute("""SELECT version_number, request_id, file_path FROM migrations
-                             WHERE version_number IS NOT NULL""").fetchall()
-    content = changelog_yaml([(v["version_number"], v["request_id"], v["file_path"]) for v in merged]
-                             + [(number, request_id, m["file_path"])])
+    try:
+        rel, close_now = releases.for_merge(conn, scope=row["scope"], jira_key=row["jira_issue_key"],
+                                            jira_summary=row["jira_issue_summary"])
+    except releases.ReleaseBusy as e:
+        raise HTTPException(409, str(e))
+    number, extra = None, []
+    if close_now:
+        number = conn.execute("SELECT nextval('migration_version_seq') AS n").fetchone()["n"]
+        extra = [(number, request_id, m["file_path"])]
     try:
         sha = request.app.state.git.merge(
-            branch=row["branch"], message=f"merge: versão {number} (requisição {request_id})",
-            changelog_path=CHANGELOG_PATH, changelog_content=content)
+            branch=row["branch"],
+            message=(f"merge: versão {number} (requisição {request_id})" if close_now else
+                     f"merge: requisição {request_id} na versão aberta {rel['jira_key']} ({rel['scope']})"),
+            changelog_path=CHANGELOG_PATH, changelog_content=releases.changelog_content(conn, extra))
     except GitError as e:
         raise HTTPException(502, f"Falha no Git; nada foi gravado. Tente de novo. ({e})")
-    conn.execute("""UPDATE migrations SET version_number = %s, merged_at = now(), merge_commit_sha = %s
-                    WHERE id = %s""", (number, sha, m["id"]))
+    conn.execute("""UPDATE migrations SET release_id = %s, version_number = %s, merged_at = now(), merge_commit_sha = %s
+                    WHERE id = %s""", (rel["id"], number, sha, m["id"]))
+    if close_now:
+        rel = releases.number(conn, rel, closed_by=user["id"])
     conn.execute("UPDATE requests SET status = 'merged', updated_at = now() WHERE id = %s", (request_id,))
-    alerts.emit(conn, "request.merged", request_id=request_id, actor_id=user["id"], version=number)
+    alerts.emit(conn, "request.merged", request_id=request_id, actor_id=user["id"], version=number,
+                release=releases.label(rel), release_id=rel["id"])
     return _detail(conn, _load(conn, request_id))

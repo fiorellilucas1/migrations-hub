@@ -3,6 +3,7 @@ import type { components, paths } from "./api-types";
 type S = components["schemas"];
 
 export type User = S["User"];
+export type Release = S["Release"];
 export type UserAdmin = S["UserAdmin"];
 export type TargetAdmin = S["TargetAdmin"];
 export type Baseline = S["Baseline"];

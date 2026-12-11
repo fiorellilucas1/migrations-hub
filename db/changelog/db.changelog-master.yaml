@@ -95,3 +95,6 @@ databaseChangeLog:
   - include:
       file: changes/0031_jira_accounts.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0032_releases.sql
+      relativeToChangelogFile: true

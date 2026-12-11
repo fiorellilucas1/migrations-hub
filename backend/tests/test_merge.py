@@ -21,11 +21,12 @@ def provider(client, tmp_path):
     client.app.state.git = p
     yield p
     # Desfaz os merges do teste: os outros testes (runner, worker) leem a "main" pelo banco do hub.
-    sql(client, "UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL "
-                "WHERE version_number IS NOT NULL")
+    sql(client, "UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL, release_id = NULL "
+                "WHERE merged_at IS NOT NULL OR release_id IS NOT NULL")
+    sql(client, "DELETE FROM releases")
 
 
-def approved(c, provider, title, *, requester=1001, decided=True, scope="whitelabel"):
+def approved(c, provider, title, *, requester=1001, decided=True, scope="whitelabel", jira=None):
     """Requisição aprovada de verdade: branch publicada no Git, check que passou e aprovação do DBA."""
     uid = user_id(c, requester)
     [r] = sql(c, """INSERT INTO requests (requester_id, title, mode, scope, input, status)
@@ -34,7 +35,8 @@ def approved(c, provider, title, *, requester=1001, decided=True, scope="whitela
     branch, path = f"migration/{rid}-t", f"changelogs/{scope.replace(':', '-')}/r{rid}_t.yaml"
     pub = provider.publish(branch=branch, file_path=path, content=f"# r{rid}\n", message=f"migration: {title}",
                            author_name="Ana", author_email="1001+dev-ana@users.noreply.github.com")
-    sql(c, "UPDATE requests SET branch = %s WHERE id = %s", (branch, rid))
+    sql(c, "UPDATE requests SET branch = %s, jira_issue_key = %s, jira_issue_summary = %s WHERE id = %s",
+        (branch, jira, f"demanda {jira}" if jira else None, rid))
     [m] = sql(c, """INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha)
                     VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
               (rid, f"r{rid}-t", path, scope, pub.pr_url, pub.commit_sha))

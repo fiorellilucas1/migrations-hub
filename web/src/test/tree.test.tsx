@@ -5,7 +5,7 @@ import { ANA, DEV_USERS, fakeApi, TARGETS } from "./fakeApi";
 import { renderAt } from "./render";
 import type { GitBranch, GitCommit, GitTree } from "../types";
 
-const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }];
+const base = [{ path: "/me", body: ANA }, { path: "/auth/dev-users", body: DEV_USERS }, { path: /^\/releases/, body: { items: [] } }];
 const commit = (id: number, over: Partial<GitCommit> = {}): GitCommit => ({
   migration_id: id, commit_sha: String(id).padStart(2, "0").repeat(20), created_at: "2026-11-29T18:30:00Z",
   check_status: "succeeded", lint_findings: 0, ...over,
