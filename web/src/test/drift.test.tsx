@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { ANA, applied, BIA, deployment, DEV_USERS, driftCheck, driftFix, fakeApi, pending, TARGETS } from "./fakeApi";
+import { ANA, applied, BIA, deployment, detail, DEV_USERS, driftCheck, driftFix, fakeApi, pending, TARGETS } from "./fakeApi";
 import { hold } from "./hold";
 import { renderAt } from "./render";
 
@@ -105,19 +105,60 @@ describe("drift do banco", () => {
       .toEqual({ decision: "approved", reason: null });
   });
 
-  it("não desfazer pede motivo", async () => {
+  it("ignorar pede motivo", async () => {
     const calls = fakeApi([...base(BIA),
       { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix() } },
       { method: "POST", path: "/drift-fixes/4/decision", body: driftFix({ status: "rejected", reason: "hotfix" }) }]);
     const panel = await openDrift();
     const card = await within(panel).findByRole("complementary", { name: "Correção de drift" });
-    await userEvent.click(within(card).getByRole("button", { name: "Não desfazer…" }));
+    await userEvent.click(within(card).getByRole("button", { name: "Ignorar…" }));
     const send = within(card).getByRole("button", { name: "Confirmar" });
     expect(send).toBeDisabled();
     await userEvent.type(within(card).getByRole("textbox", { name: "Motivo da recusa" }), "hotfix");
     await userEvent.click(send);
     expect(calls.find((c) => c.method === "POST" && c.path === "/drift-fixes/4/decision")!.body)
       .toEqual({ decision: "rejected", reason: "hotfix" });
+  });
+
+  it("manter no banco cria a requisição, com a demanda opcional, e abre ela", async () => {
+    const created = detail({ id: 40, title: "Mantém o drift de clientea/dev: iam.member" });
+    const calls = fakeApi([...base(BIA),
+      { path: "/target-databases/1/drift", body: { latest: driftCheck(), history: [], fix: driftFix(), keep_request: null } },
+      { method: "POST", path: "/target-databases/1/drift/keep", status: 201, body: created },
+      { path: "/requests/40", body: created }]);
+    const panel = await openDrift();
+    const card = await within(panel).findByRole("complementary", { name: "Correção de drift" });
+    await userEvent.click(within(card).getByRole("button", { name: "Manter no banco…" }));
+    const form = within(card).getByLabelText("Manter no banco");
+    expect(form).toHaveTextContent("neste banco, o deploy só registra");
+    await userEvent.type(within(form).getByRole("textbox", { name: "Demanda do Jira" }), "DB-312");
+    await userEvent.click(within(form).getByRole("button", { name: "Criar requisição" }));
+    expect(await screen.findByRole("heading", { name: /#40 Mantém o drift/ })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST" && c.path === "/target-databases/1/drift/keep")!.body).toEqual({ jira_issue: "DB-312" });
+  });
+
+  it("vermelho também oferece manter", async () => {
+    fakeApi([...base(BIA), { path: "/target-databases/1/drift",
+      body: { latest: driftCheck({ color: "red", reasons: ["apagaria dados"] }), history: [], fix: null, keep_request: null } }]);
+    const panel = await openDrift();
+    const red = await within(panel).findByRole("complementary", { name: "Motivos do vermelho" });
+    expect(within(red).getByRole("button", { name: "Manter no banco…" })).toBeInTheDocument();
+  });
+
+  it("com a requisição de manter aberta, o painel mostra ela", async () => {
+    fakeApi([...base(BIA), { path: "/target-databases/1/drift",
+      body: { latest: driftCheck(), history: [], fix: driftFix({ status: "rejected" }),
+        keep_request: { id: 40, title: "Mantém o drift de clientea/dev: iam.member", status: "awaiting_dba" } } }]);
+    const panel = await openDrift();
+    const kept = await within(panel).findByRole("complementary", { name: "Drift mantido" });
+    expect(within(kept).getByRole("link", { name: /#40 Mantém o drift/ })).toHaveAttribute("href", "/requests/40");
+  });
+
+  it("dev não vê manter no banco", async () => {
+    fakeApi([...base(ANA), { path: "/target-databases/1/drift", body: { latest: driftCheck({ color: "red", reasons: ["x"] }), history: [], fix: null, keep_request: null } }]);
+    const panel = await openDrift();
+    await within(panel).findByRole("complementary", { name: "Motivos do vermelho" });
+    expect(within(panel).queryByRole("button", { name: "Manter no banco…" })).not.toBeInTheDocument();
   });
 
   it("dev vê a correção sem os botões", async () => {

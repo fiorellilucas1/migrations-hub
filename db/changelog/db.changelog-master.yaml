@@ -101,3 +101,6 @@ databaseChangeLog:
   - include:
       file: changes/0033_release_label.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0034_drift_keep.sql
+      relativeToChangelogFile: true

@@ -192,6 +192,11 @@ class DriftFixDecision(Strict):
     reason: str | None = None
 
 
+class DriftKeep(Strict):
+    """Manter no banco o que mudou fora do hub: vira uma requisição. A demanda do Jira é opcional."""
+    jira_issue: JiraKey | None = None
+
+
 class DeploymentCreate(Strict):
     """Aplicar num banco tudo o que vale para ele até a versão `to_version`, em ordem."""
     target_database_id: int

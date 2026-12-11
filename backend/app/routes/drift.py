@@ -9,17 +9,25 @@ Correção (amarelo): o deployer abre sozinho uma correção só para o banco.
 - `POST /drift-fixes/{id}/decision`: o DBA (`can_approve`) aprova ou recusa (com motivo). Aprovada, o deployer
   compara de novo e roda o SQL de volta no banco se ele ainda for o mesmo.
 
+Manter (amarelo ou vermelho): `POST /target-databases/{id}/drift/keep` (DBA) cria uma requisição no modo SQL com o
+que leva o esperado até o banco. Ela vira versão normal (todos os bancos do escopo); no banco do drift, o deploy só
+registra o changeset (changelog-sync). A correção que esperava o DBA é recusada com o número da requisição.
+
 A comparação diária entra sozinha (HUB_DRIFT_INTERVAL_HOURS no deployer). A API não acessa o banco de destino.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from types import SimpleNamespace
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import Connection, errors
+from psycopg.types.json import Jsonb
 
 from .. import alerts
 from ..auth import current_user
 from ..db import get_conn
-from ..schemas import DriftFixDecision
+from .. import drift
+from ..schemas import DriftFixDecision, DriftKeep
 from .deployments import _target_or_404
 
 router = APIRouter(tags=["drift"])
@@ -65,7 +73,65 @@ def get_drift(target_database_id: int, user=Depends(current_user),
         (target_database_id, HISTORY)).fetchall()
     fix = conn.execute(f"SELECT {FIX_COLS} WHERE f.target_database_id = %s ORDER BY f.id DESC LIMIT 1",
                        (target_database_id,)).fetchone()
-    return {"latest": _out(latest) if latest else None, "history": history, "fix": _fix_out(fix) if fix else None}
+    return {"latest": _out(latest) if latest else None, "history": history, "fix": _fix_out(fix) if fix else None,
+            "keep_request": _keep_request(conn, target_database_id)}
+
+
+# Requisição de manter o drift deste banco ainda sem efeito nele: não recusada e não aplicada (sincronizada) no banco.
+KEEP_OPEN = """SELECT r.id, r.title, r.status FROM requests r
+                WHERE r.keeps_drift_target_id = %(t)s AND r.status <> 'rejected'
+                  AND NOT EXISTS (SELECT 1 FROM migrations m JOIN applied_migrations a ON a.migration_id = m.id
+                                  WHERE m.request_id = r.id AND a.target_database_id = %(t)s)
+                ORDER BY r.id DESC LIMIT 1"""
+
+
+def _keep_request(conn: Connection, target_database_id: int) -> dict | None:
+    return conn.execute(KEEP_OPEN, {"t": target_database_id}).fetchone()
+
+
+@router.post("/target-databases/{target_database_id}/drift/keep", status_code=201)
+def keep_drift(target_database_id: int, body: DriftKeep, request: Request, user=Depends(current_user),
+               conn: Connection = Depends(get_conn, scope="function")):
+    """Manter no banco o que mudou fora do hub: cria uma requisição no modo SQL com o SQL que leva o esperado até o
+    banco (`accept_sql` de cada item) e, como rollback, o que volta ao esperado. Escopo: o cliente do banco."""
+    from .requests import _apply_generation, _detail, _load, jira_link
+    if not user.get("can_approve"):
+        raise HTTPException(403, "Só DBA com permissão de aprovar (can_approve) decide o que fazer com o drift.")
+    t = conn.execute("SELECT id, client, environment, is_active FROM target_databases WHERE id = %s FOR UPDATE",
+                     (target_database_id,)).fetchone()
+    if t is None or not t["is_active"]:
+        raise HTTPException(404, f"Banco de destino {target_database_id} não encontrado.")
+    keep = _keep_request(conn, target_database_id)
+    if keep:
+        raise HTTPException(409, f"O drift deste banco já está sendo mantido pela requisição #{keep['id']}.")
+    check = conn.execute("""SELECT id, status, color, items FROM drift_checks WHERE target_database_id = %s
+                            ORDER BY id DESC LIMIT 1""", (target_database_id,)).fetchone()
+    if check is None or check["status"] != "done" or not check["items"]:
+        raise HTTPException(409, "Não há drift na última comparação deste banco para manter.")
+    items = [SimpleNamespace(**{k: it.get(k) for k in ("object_key", "object_type", "kind", "accept_sql", "revert_sql")})
+             for it in check["items"]]
+    keep_sql, back_sql = drift.script(items, "accept"), drift.script(items, "revert")
+    if keep_sql.unsupported:
+        raise HTTPException(409, "O hub não gera o SQL para manter: " + ", ".join(keep_sql.unsupported)
+                                 + ". Crie a requisição à mão, no modo SQL.")
+    if not back_sql.sql or back_sql.unsupported:
+        raise HTTPException(409, "O hub não gera o SQL de volta (o rollback) para: " + ", ".join(back_sql.unsupported)
+                                 + ". Crie a requisição à mão, no modo SQL.")
+    jira_issue = jira_link(request.app, user, body.jira_issue)
+    keys = [it.object_key for it in items]
+    title = f"Mantém o drift de {t['client']}/{t['environment']}: " + ", ".join(keys[:3]) + (f" e mais {len(keys) - 3}" if len(keys) > 3 else "")
+    new_id = conn.execute(
+        """INSERT INTO requests (requester_id, title, mode, scope, input, created_via, jira_issue_key, jira_issue_summary,
+                                 keeps_drift_target_id, keeps_drift_check_id)
+           VALUES (%s, %s, 'sql', %s, %s, 'web', %s, %s, %s, %s) RETURNING id""",
+        (user["id"], title[:200], t["client"], Jsonb({"sql": keep_sql.sql, "rollback_sql": back_sql.sql}),
+         jira_issue["key"] if jira_issue else None, jira_issue["summary"] if jira_issue else None,
+         target_database_id, check["id"])).fetchone()["id"]
+    conn.execute("""UPDATE drift_fixes SET status = 'rejected', decided_by = %s, decided_at = now(), finished_at = now(),
+                           reason = %s
+                    WHERE target_database_id = %s AND status = 'awaiting_dba'""",
+                 (user["id"], f"Mantido no banco: requisição #{new_id}.", target_database_id))
+    return _detail(conn, _apply_generation(conn, _load(conn, new_id), "request.created", user["id"]))
 
 
 @router.post("/target-databases/{target_database_id}/drift", status_code=202)

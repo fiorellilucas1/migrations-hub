@@ -184,6 +184,30 @@ def test_versao_ja_aplicada_fora_do_hub(hub, provider, cfg, tdb, tmp_path):
     assert applied_versions(hub, tdb) == [v1["version_number"]]
 
 
+def test_drift_mantido_so_registra_no_banco_de_onde_veio(hub, provider, cfg, tdb):
+    # Alguém criou a coluna na mão; o DBA manteve: a requisição tem o mesmo SQL e não pode rodar de novo aqui.
+    with target_conn(tdb["target"]) as c:
+        c.execute("ALTER TABLE iam.member ADD COLUMN apelido text")
+    v1 = version(hub, provider, tdb, "ALTER TABLE iam.member ADD COLUMN apelido text;",
+                 "ALTER TABLE iam.member DROP COLUMN apelido;")
+    chk = hub.execute("INSERT INTO drift_checks (target_database_id) VALUES (%s) RETURNING id", (tdb["id"],)).fetchone()["id"]
+    hub.execute("""UPDATE requests SET keeps_drift_target_id = %s, keeps_drift_check_id = %s
+                   WHERE id = (SELECT request_id FROM migrations WHERE id = %s)""", (tdb["id"], chk, v1["id"]))
+    try:
+        [d1] = queue(hub, tdb, v1)
+        assert deploy_one(hub, provider, cfg, only_deployment_id=d1)
+        r = dep(hub, d1)
+        assert r["status"] == "succeeded", r["log"]
+        assert "Drift mantido neste banco" in r["log"] and "liquibase changelog-sync" in r["log"]
+        assert applied_versions(hub, tdb) == [v1["version_number"]]
+        with target_conn(tdb["target"]) as c:
+            assert c.execute("SELECT count(*) AS n FROM public.databasechangelog").fetchone()["n"] == 1
+    finally:
+        hub.execute("""UPDATE requests SET keeps_drift_target_id = NULL, keeps_drift_check_id = NULL
+                       WHERE id = (SELECT request_id FROM migrations WHERE id = %s)""", (v1["id"],))
+        hub.execute("DELETE FROM drift_checks WHERE id = %s", (chk,))
+
+
 def test_falha_para_e_cancela_as_seguintes(hub, provider, cfg, tdb):
     v1 = version(hub, provider, tdb, "ALTER TABLE iam.nao_existe ADD COLUMN x int;")
     v2 = version(hub, provider, tdb, "CREATE TABLE iam.deploy_depois (id int);", "DROP TABLE iam.deploy_depois;")

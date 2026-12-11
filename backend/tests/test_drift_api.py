@@ -19,7 +19,7 @@ def hub(client):
 def test_sem_comparacao(hub):
     dev = target(hub, "dev")
     cli = client_as(hub, 1001)
-    assert cli.get(f"{API}/target-databases/{dev}/drift").json() == {"latest": None, "history": [], "fix": None}
+    assert cli.get(f"{API}/target-databases/{dev}/drift").json() == {"latest": None, "history": [], "fix": None, "keep_request": None}
     t = next(x for x in cli.get(f"{API}/target-databases").json()["items"] if x["id"] == dev)
     assert (t["drift_status"], t["drift_color"]) == (None, None)
     assert cli.get(f"{API}/target-databases/999999/drift").status_code == 404

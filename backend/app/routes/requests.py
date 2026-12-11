@@ -30,6 +30,8 @@ REQUEST_SELECT = """
            r.reverts_version, r.schema_facts, r.schema_version, r.created_via, r.created_at, r.updated_at,
            r.jira_issue_key, r.jira_issue_summary, r.reverts_release_id,
            release_label(r.reverts_release_id) AS reverts_release_label,
+           r.keeps_drift_target_id, r.keeps_drift_check_id,
+           (SELECT t.client || '/' || t.environment FROM target_databases t WHERE t.id = r.keeps_drift_target_id) AS keeps_drift_target,
            u.id AS requester_id, u.github_login AS requester_login, u.name AS requester_name
     FROM requests r
     JOIN users u ON u.id = r.requester_id
@@ -51,6 +53,9 @@ def _request_out(row: dict[str, Any]) -> dict[str, Any]:
         "publish_error": row["publish_error"],
         "reverts_version": row["reverts_version"],
         # A versão inteira que esta requisição desfaz (Reverter… no banco).
+        # "Manter no banco": o drift que esta requisição oficializa (o banco de onde veio e a comparação).
+        "keeps_drift": ({"target_database_id": row["keeps_drift_target_id"], "target": row["keeps_drift_target"],
+                         "drift_check_id": row["keeps_drift_check_id"]} if row["keeps_drift_target_id"] else None),
         "reverts_release": ({"id": row["reverts_release_id"], "label": row["reverts_release_label"]}
                             if row["reverts_release_id"] else None),
         "created_via": row["created_via"],
