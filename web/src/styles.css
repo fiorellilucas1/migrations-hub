@@ -239,6 +239,8 @@ pre { background: var(--code-bg); border: 1px solid var(--line-soft); border-rad
 
 main { padding: 20px 24px; display: grid; gap: 16px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+/* Uma coluna que não cresce com o conteúdo: sem isso, um SQL de linha longa (pre) alargava o painel e tudo transbordava. */
+.panel { grid-template-columns: minmax(0, 1fr); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .spread { justify-content: space-between; }
 .stack { display: grid; gap: 8px; min-width: 0; }
@@ -772,6 +774,7 @@ select.role.changed { border-color: var(--warn-mark); }
 .drift-layout.with-aside { grid-template-columns: minmax(0, 1fr) 320px; }
 @media (max-width: 900px) { .drift-layout.with-aside { grid-template-columns: minmax(0, 1fr); } }
 .drift-aside { gap: 12px; }
+.drift-aside > .badge { justify-self: start; }
 .drift-aside .hold { width: 100%; }
 .drift-changes { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
 .drift-change { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 14px; }
