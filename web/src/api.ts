@@ -128,6 +128,8 @@ export const api = {
   deploy: (targetId: number, toVersion: number, overrideReason?: string) =>
     call<{ items: Deployment[] }>("/deployments", { method: "POST", body: JSON.stringify({
       target_database_id: targetId, to_version: toVersion, ...(overrideReason ? { override_reason: overrideReason } : {}) }) }),
+  revertRelease: (releaseId: number) =>
+    call<RequestDetail>(`/releases/${releaseId}/revert`, { method: "POST" }),
   revertVersion: (versionNumber: number) =>
     call<RequestDetail>(`/versions/${versionNumber}/revert`, { method: "POST" }),
   rollback: (targetId: number, toVersion: number) =>

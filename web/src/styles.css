@@ -402,6 +402,7 @@ button.tl-row { font: inherit; background: var(--panel); border: 1px dashed var(
 button.tl-row:hover { border-color: var(--accent); }
 button.tl-row.in-run { background: var(--accent-wash); border: 1px solid var(--accent-wash-line); }
 button.tl-row[aria-pressed="true"] { border: 2px solid var(--accent); }
+.tl-reqs { list-style: none; margin: 2px 0 6px 34px; padding: 0; display: grid; gap: 2px; font-size: 0.85em; }
 li.tl-row.applied { border-bottom: 1px solid var(--line-soft); border-radius: 0; }
 .tl-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--dot-line); background: var(--panel); flex: none;
   display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
@@ -1040,3 +1041,4 @@ a.button.jira-open { display: inline-flex; align-items: center; gap: 8px; }
 .release-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-soft); }
 .release-reqs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .release-closed { gap: 8px; flex-wrap: nowrap; padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.release-closed > :not(.ellipsis) { flex-shrink: 0; white-space: nowrap; }

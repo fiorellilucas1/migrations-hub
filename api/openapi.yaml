@@ -1383,6 +1383,28 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /releases/{release_id}/revert:
+    post:
+      tags: [releases]
+      operationId: revertRelease
+      summary: Reverter a versão inteira
+      description: |
+        Cria uma requisição no modo SQL que desfaz todas as requisições da versão, da última para a primeira, com a
+        demanda da versão: no merge, entra como patch dela. Só DBA. 409 se a versão não está fechada ou já tem
+        reversão.
+      parameters:
+        - { name: release_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "201":
+          description: A requisição de reversão.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /version-matrix:
     get:
       tags: [versions]
@@ -2938,7 +2960,14 @@ components:
           description: Último erro ao publicar no Git. O hub tenta de novo sozinho; nulo quando a última tentativa deu certo.
         reverts_version:
           type: [integer, "null"]
-          description: Versão que esta requisição desfaz (criada por `POST /versions/{n}/revert`). Nulo nas comuns.
+          description: Requisição (ordem interna) que esta desfaz, pelo `POST /versions/{n}/revert` antigo. Nulo nas comuns.
+        reverts_release:
+          type: [object, "null"]
+          description: Versão inteira que esta requisição desfaz (`POST /releases/{id}/revert`). Nulo nas comuns.
+          required: [id, label]
+          properties:
+            id: { type: integer, format: int64 }
+            label: { type: [string, "null"] }
         created_via:
           type: string
           enum: [web, mcp]
@@ -3017,7 +3046,18 @@ components:
           description: Se é o commit mais recente da requisição. Só ele pode ser aprovado.
         version_number:
           type: [integer, "null"]
-          description: Nulo até o merge.
+          description: Ordem interna de aplicação. Nula até a versão da demanda fechar.
+        release_closed_at:
+          type: [string, "null"]
+          format: date-time
+          description: Quando a versão fechou. Nulo antes do merge e enquanto a versão está aberta.
+        release_id:
+          type: [integer, "null"]
+          format: int64
+          description: Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+        release_label:
+          type: [string, "null"]
+          description: Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta.
         merged_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -3188,10 +3228,13 @@ components:
         is_active: { type: boolean }
         current_version:
           type: [integer, "null"]
-          description: Maior versão aplicada. Nulo se nada foi aplicado pelo hub.
+          description: Ordem interna da última requisição aplicada. Nulo se nada foi aplicado pelo hub.
+        current_release:
+          type: [string, "null"]
+          description: Versão (rótulo) da última requisição aplicada. Nulo se nada foi aplicado ou ela não tem versão.
         pending_count:
           type: integer
-          description: Versões mergeadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas.
+          description: Versões fechadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas.
         drift_status:
           oneOf:
             - $ref: "#/components/schemas/DriftStatus"
@@ -3302,7 +3345,11 @@ components:
         expected_versions:
           type: [array, "null"]
           items: { type: integer }
-          description: Versões aplicadas no banco usadas no esperado (sobre a v0).
+          description: Requisições aplicadas no banco (ordem interna) usadas no esperado (sobre a v0).
+        expected_releases:
+          type: array
+          items: { type: string }
+          description: As mesmas, como versões (rótulo; `#id` da requisição quando não tem versão), na ordem.
         items:
           type: [array, "null"]
           items: { $ref: "#/components/schemas/DriftItem" }
@@ -3398,7 +3445,10 @@ components:
       properties:
         main_version:
           type: [integer, "null"]
-          description: Maior versão mergeada. Nulo se nada foi mergeado.
+          description: Ordem interna da última requisição numa versão fechada. Nulo se não há.
+        main_release:
+          type: [string, "null"]
+          description: A última versão fechada (rótulo). Nulo se não há.
         targets:
           type: array
           items: { $ref: "#/components/schemas/TargetDatabase" }
@@ -3420,7 +3470,27 @@ components:
                 description: Versão que esta requisição desfaz.
               reverted_by_version:
                 type: [integer, "null"]
-                description: Versão (mergeada) que desfaz esta.
+                description: Requisição (ordem interna) que desfaz esta, pela reversão antiga.
+              reverts_release_id:
+                type: [integer, "null"]
+                format: int64
+                description: Versão inteira que esta requisição desfaz.
+              reverts_release_label:
+                type: [string, "null"]
+                description: Rótulo da versão que esta requisição desfaz.
+              reverted_by_release:
+                type: [string, "null"]
+                description: Versão (rótulo) da reversão mergeada que desfaz a versão desta requisição.
+              release_jira_key:
+                type: [string, "null"]
+                description: Demanda da versão em que a requisição entrou.
+              release_id:
+                type: [integer, "null"]
+                format: int64
+                description: Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+              release_label:
+                type: [string, "null"]
+                description: Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta.
               approved_by:
                 type: [string, "null"]
                 description: Login do DBA da última aprovação.
@@ -3456,13 +3526,21 @@ components:
           type: array
           items:
             type: object
-            required: [version_number, migration_id, request_id, title, scope]
+            required: [version_number, migration_id, request_id, title, scope, release_id, release_label, jira_key]
             properties:
               version_number: { type: integer }
               migration_id: { type: integer, format: int64 }
               request_id: { type: integer, format: int64 }
               title: { type: string }
               scope: { $ref: "#/components/schemas/Scope" }
+              jira_key: { type: [string, "null"] }
+              release_id:
+                type: [integer, "null"]
+                format: int64
+                description: Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+              release_label:
+                type: [string, "null"]
+                description: Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta.
         targets:
           type: array
           items:
@@ -3506,7 +3584,21 @@ components:
           description: Versão que reverte esta (reversão já mergeada). Nulo se não foi revertida.
         revert_request_id:
           type: [integer, "null"]
-          description: Requisição de reversão desta versão (aberta ou mergeada). Nulo se não há.
+          description: Requisição de reversão desta, pela reversão antiga (aberta ou mergeada). Nulo se não há.
+        jira_key: { type: [string, "null"] }
+        reverted_by_release:
+          type: [string, "null"]
+          description: Versão (rótulo) da reversão mergeada que desfaz a versão inteira. Nulo se não há.
+        release_revert_request_id:
+          type: [integer, "null"]
+          description: Requisição que reverte a versão inteira (aberta ou mergeada). Nulo se não há.
+        release_id:
+          type: [integer, "null"]
+          format: int64
+          description: Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+        release_label:
+          type: [string, "null"]
+          description: Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta.
 
     DeploymentCreate:
       type: object
@@ -3517,7 +3609,9 @@ components:
         to_version:
           type: integer
           minimum: 1
-          description: Aplica tudo o que vale para o banco até esta versão, inclusive.
+          description: |
+            Ordem interna (`version_number`) da última requisição a aplicar, inclusive. O corte não pode partir uma
+            versão: 409 se sobra requisição da mesma versão depois dele.
         override_reason:
           type: [string, "null"]
           minLength: 1
@@ -3538,6 +3632,14 @@ components:
         scope: { $ref: "#/components/schemas/Scope" }
         file_path: { type: string }
         changeset_id: { type: string }
+        jira_key: { type: [string, "null"] }
+        release_id:
+          type: [integer, "null"]
+          format: int64
+          description: Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+        release_label:
+          type: [string, "null"]
+          description: Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta.
         generated_sql:
           type: [string, "null"]
           description: SQL do último check que o gerou. Nulo se nenhum check gerou SQL.
@@ -3563,6 +3665,7 @@ components:
         id: { $ref: "#/components/schemas/Id" }
         migration_id: { type: integer, format: int64 }
         version_number: { type: integer }
+        release_label: { type: [string, "null"] }
         target_database_id: { type: integer, format: int64 }
         kind: { type: string, enum: [apply, rollback] }
         status: { $ref: "#/components/schemas/DeploymentStatus" }

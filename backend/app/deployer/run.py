@@ -49,9 +49,9 @@ HINT_LOCK = ("Se o Liquibase foi interrompido, o banco pode ter ficado com a dat
              "confira que nada está rodando nele e libere com `liquibase release-locks`.")
 
 
-HINT_EMERGENCY = ("Rollback de emergência: a versão {v} voltou a ficar pendente neste banco, e o próximo deploy a "
-                  "aplica de novo. Para desfazer de vez, reverta a versão (Reverter… na tela do banco): a reversão "
-                  "vira uma versão nova, aplicada em todos os bancos na ordem.")
+HINT_EMERGENCY = ("Rollback de emergência: a requisição #{r}{v} voltou a ficar pendente neste banco, e o "
+                  "próximo deploy a aplica de novo. Para desfazer de vez, reverta a versão (Reverter… na tela do "
+                  "banco): a reversão entra como patch da versão e é aplicada em todos os bancos na ordem.")
 LOCK_TIMEOUT = re.compile(r"^\d+(ms|s|min)?$")
 HINT_LOCK_TIMEOUT = ("O banco de destino tinha um lock na tabela por mais que o lock_timeout ({value}, "
                      "HUB_DEPLOY_LOCK_TIMEOUT): o comando foi cancelado e a transação do changeset desfeita, nada "
@@ -125,9 +125,14 @@ def _liquibase(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], 
     return r.ok
 
 
+def _rel(job: dict[str, Any]) -> str:
+    """" (versão 1.2)" ou "" para requisição sem versão (merge de antes das versões por demanda)."""
+    return f" (versão {job['release_label']})" if job.get("release_label") else ""
+
+
 def _header(job: dict[str, Any], target: targets.Target) -> str:
     what = "rollback" if job["kind"] == "rollback" else "deploy"
-    return (f"{what} #{job['id']}: versão {job['version_number']} ({job['file_path']}, changeset "
+    return (f"{what} #{job['id']}: requisição #{job['request_id']}{_rel(job)} ({job['file_path']}, changeset "
             f"{job['changeset_id']}) em {job['client']}/{job['environment']} "
             f"(banco {target.database} em {target.host}:{target.port})")
 
@@ -152,7 +157,7 @@ def rollback(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], ou
         return
     # O rollback não cria DEPLOYMENT_ID: guarda o do deploy que foi desfeito.
     out.ok, out.liquibase_deployment_id = True, row["deployment_id"]
-    out.log.append(HINT_EMERGENCY.format(v=job["version_number"]))
+    out.log.append(HINT_EMERGENCY.format(r=job["request_id"], v=_rel(job)))
 
 
 def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:
@@ -183,6 +188,7 @@ def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: 
 
 PICK = """
     SELECT d.id, d.kind, d.target_database_id, m.id AS migration_id, m.version_number, m.file_path, m.changeset_id,
+           m.request_id, release_label(m.release_id) AS release_label,
            m.scope, m.merge_commit_sha, t.client, t.environment, t.connection_ref, t.host, t.port, t.dbname,
            t.username, t.password_enc,
            coalesce((SELECT c.result->'warnings' @> jsonb_build_array(jsonb_build_object('rule', 'irreversible')) FROM check_runs c
@@ -223,7 +229,7 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
             return False  # outro deployer está neste banco
         hub.execute("UPDATE deployments SET status = 'running', started_at = now() WHERE id = %s", (job["id"],))
 
-    log.info("deploy %s (%s): versão %s no banco %s", job["id"], job["kind"], job["version_number"],
+    log.info("deploy %s (%s): requisição #%s%s no banco %s", job["id"], job["kind"], job["request_id"], _rel(job),
              job["target_database_id"])
     out = Result()
     secrets: list[str] = []
@@ -249,8 +255,8 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
                         target_database_id=job["target_database_id"])
             if not out.ok:
                 _cancel_rest(hub, job["target_database_id"],
-                             f"Não rodou: {'o rollback da' if job['kind'] == 'rollback' else 'a'} versão "
-                             f"{job['version_number']} falhou antes (deploy #{job['id']}).")
+                             f"Não rodou: {'o rollback da' if job['kind'] == 'rollback' else 'a'} requisição "
+                             f"#{job['request_id']}{_rel(job)} falhou antes (deploy #{job['id']}).")
     finally:
         hub.execute(UNLOCK, (job["target_database_id"],))
     log.info("deploy %s terminou: %s", job["id"], status)

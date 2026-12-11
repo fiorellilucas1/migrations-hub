@@ -64,7 +64,7 @@ _REQ_LINKS = ("requisicao", "corrigir", "fila", "versoes")
 _REQ_FILTERS = ("scopes", "skip_self", "requester_without_merge")
 
 _DEPLOY = (*_REQ, Var("quem_fez", "Quem rodou", f"<@{SAMPLE_ACTOR}>"),
-           Var("versao", "Versão", "37"), Var("ambiente", "Ambiente", "prod"),
+           Var("versao", "Versão", "1.2"), Var("ambiente", "Ambiente", "prod"),
            Var("banco", "Banco", "vendas · prod"), Var("tipo", "Tipo (deploy ou rollback)", "deploy"))
 _DEPLOY_LINKS = ("banco", "requisicao", "matriz", "versoes")
 _DEPLOY_FILTERS = ("scopes", "environments", "kinds", "skip_self")
@@ -93,7 +93,7 @@ EVENTS: tuple[EventDef, ...] = (
     EventDef("request.rejected_dba", "Requisição", "Reprovada pelo DBA",
              (*_REQ, _ACTOR, Var("motivo", "Motivo", "Use NOT VALID na constraint.")), _REQ_LINKS, _REQ_FILTERS,
              has_requester=True, has_actor=True),
-    EventDef("request.merged", "Requisição", "Merge feito", (*_REQ, _ACTOR, Var("versao", "Versão", "37")),
+    EventDef("request.merged", "Requisição", "Merge feito", (*_REQ, _ACTOR, Var("versao", "Versão", "1.2")),
              _REQ_LINKS, _REQ_FILTERS, has_requester=True, has_actor=True),
     EventDef("queue.dba_stale", "Fila do DBA", "Parada na Fila do DBA há N horas úteis",
              (Var("quantidade", "Quantidade", "3"), Var("quantidade_texto", "Quantidade por extenso", "3 requisições"),
@@ -103,7 +103,7 @@ EVENTS: tuple[EventDef, ...] = (
                         Var("requisicao.titulo", "Título da requisição", "Índice em pedidos.cliente_id"),
                         Var("escopo", "Escopo", "vendas"), Var("horas_parada", "Horas úteis parada", "14"))),
     EventDef("deploy.queued", "Deploy", "Deploy pedido",
-             (*_DEPLOY, Var("quantidade", "Quantidade de versões", "2"), Var("versoes", "Versões", "36, 37"),
+             (*_DEPLOY, Var("quantidade", "Quantidade de versões", "2"), Var("versoes", "Versões", "1.1, 1.2"),
               Var("motivo", "Motivo de furar a ordem", "")),
              _DEPLOY_LINKS, _DEPLOY_FILTERS, has_requester=True, has_actor=True),
     EventDef("deploy.succeeded", "Deploy", "Deploy concluído", (*_DEPLOY, Var("duracao", "Duração", "2 min 14 s")),
@@ -216,16 +216,18 @@ def context(conn: Connection, ev: dict) -> Context | None:
     payload = ev["payload"] or {}
     actor = _user(conn, ev["actor_user_id"])
     if group == "request":
-        r = conn.execute("""SELECT r.id, r.title, r.scope, r.requester_id, r.reverts_version, r.jira_issue_key,
-                                   (SELECT max(version_number) FROM migrations m WHERE m.request_id = r.id) AS version
+        r = conn.execute("""SELECT r.id, r.title, r.scope, r.requester_id, r.reverts_version, r.reverts_release_id, r.jira_issue_key,
+                                   (SELECT release_label(m.release_id) FROM migrations m WHERE m.request_id = r.id
+                                    AND m.merged_at IS NOT NULL ORDER BY m.id DESC LIMIT 1) AS version
                             FROM requests r WHERE r.id = %s""", (ev["request_id"],)).fetchone()
         if r is None:
             return None
         requester = _user(conn, r["requester_id"])
         v = _request_vars(r, requester) | {
             "quem_fez": mention(actor),
-            "reversao": "sim" if r["reverts_version"] else "não",
-            "versao": str(payload.get("version") or r["version"] or ""),
+            "reversao": "sim" if r["reverts_version"] or r["reverts_release_id"] else "não",
+            # Merge numa versão aberta: ainda sem número, vai a demanda.
+            "versao": payload.get("release") or r["version"] or (f"aberta {r['jira_issue_key']}" if r["jira_issue_key"] else ""),
             "erro": payload.get("error") or "Erro desconhecido.",
             "motivo": payload.get("reason") or ("Checks reprovaram." if ev["event"] == "request.rejected_auto"
                                                 else "Sem motivo informado."),
@@ -233,7 +235,8 @@ def context(conn: Connection, ev: dict) -> Context | None:
         return Context(v, {"request_id": r["id"]}, requester, actor, {"scope": r["scope"]})
     if group == "deploy":
         d = conn.execute("""SELECT d.id, d.kind, d.executed_by, d.started_at, d.finished_at, d.log, d.override_reason,
-                                   m.version_number, r.id AS request_id, r.title, r.scope, r.requester_id,
+                                   coalesce(release_label(m.release_id), '#' || m.request_id) AS release_label,
+                                   r.id AS request_id, r.title, r.scope, r.requester_id,
                                    r.jira_issue_key,
                                    t.id AS target_database_id, t.client, t.environment
                             FROM deployments d JOIN migrations m ON m.id = d.migration_id
@@ -246,11 +249,11 @@ def context(conn: Connection, ev: dict) -> Context | None:
         actor = actor or _user(conn, d["executed_by"])
         v = _request_vars({"id": d["request_id"], "title": d["title"], "scope": d["scope"],
                            "jira_issue_key": d["jira_issue_key"]}, requester) | {
-            "quem_fez": mention(actor), "versao": str(d["version_number"]), "ambiente": d["environment"],
+            "quem_fez": mention(actor), "versao": d["release_label"], "ambiente": d["environment"],
             "banco": f"{d['client']} · {d['environment']}", "tipo": "rollback" if d["kind"] == "rollback" else "deploy",
             "duracao": _duration(d["started_at"], d["finished_at"]), "erro": _tail(d["log"]),
             "quantidade": str(payload.get("count") or 1),
-            "versoes": ", ".join(str(x) for x in payload.get("versions") or [d["version_number"]]),
+            "versoes": ", ".join(str(x) for x in payload.get("releases") or [d["release_label"]]),
             "motivo": payload.get("reason") or d["override_reason"] or "",
         }
         return Context(v, {"request_id": d["request_id"], "target_database_id": d["target_database_id"]},

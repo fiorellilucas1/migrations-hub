@@ -99,7 +99,7 @@ def version(hub, provider, tdb, sql_text, rollback="SELECT 1;", scope="whitelabe
     m = hub.execute("""INSERT INTO migrations (request_id, changeset_id, file_path, scope, pr_url, commit_sha,
                                                version_number, merged_at, merge_commit_sha)
                        VALUES (%s, %s, %s, %s, %s, %s, nextval('migration_version_seq'), now(), %s)
-                       RETURNING id, version_number, file_path, changeset_id""",
+                       RETURNING id, request_id, version_number, file_path, changeset_id""",
                     (rid, f.changeset_id, f.file_path, scope, pub.pr_url, pub.commit_sha, pub.commit_sha)).fetchone()
     tdb["migrations"].append(m["id"])
     m["content"] = f.content
@@ -193,7 +193,7 @@ def test_falha_para_e_cancela_as_seguintes(hub, provider, cfg, tdb):
     r1, r2 = dep(hub, d1), dep(hub, d2)
     assert r1["status"] == "failed" and "nao_existe" in r1["log"]
     assert r2["status"] == "canceled" and r2["finished_at"] is not None
-    assert r2["log"] == f"Não rodou: a versão {v1['version_number']} falhou antes (deploy #{d1})."
+    assert r2["log"] == f"Não rodou: a requisição #{v1['request_id']} falhou antes (deploy #{d1})."
     assert not deploy_one(hub, provider, cfg, only_deployment_id=d2)
     assert applied_versions(hub, tdb) == []
     with target_conn(tdb["target"]) as c:
@@ -349,7 +349,7 @@ def test_rollback_que_falha_cancela_os_seguintes(hub, provider, cfg, tdb):
     assert deploy_one(hub, provider, cfg)
     a, b = dep(hub, r2), dep(hub, r1)
     assert a["status"] == "failed" and "nao_existe" in a["log"]
-    assert b["status"] == "canceled" and b["log"] == f"Não rodou: o rollback da versão {v2['version_number']} falhou antes (deploy #{r2})."
+    assert b["status"] == "canceled" and b["log"] == f"Não rodou: o rollback da requisição #{v2['request_id']} falhou antes (deploy #{r2})."
     assert applied_versions(hub, tdb) == [v1["version_number"], v2["version_number"]]
     assert changelog_ids(tdb) == [v1["changeset_id"], v2["changeset_id"]]
 

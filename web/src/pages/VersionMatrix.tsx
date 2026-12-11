@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { groupByRelease, groupName } from "../release";
 import type { MatrixState, VersionMatrix as Matrix } from "../types";
 
 const STATE: Record<MatrixState, { mark: string; label: string; cls: string }> = {
@@ -12,7 +13,10 @@ const STATE: Record<MatrixState, { mark: string; label: string; cls: string }> =
   not_applicable: { mark: "—", label: "não se aplica", cls: "na" },
 };
 
-/** Matriz de versões: as versões nas linhas, os bancos nas colunas (agrupados por cliente), o estado em cada célula.
+// Estado de uma versão num banco, a partir das requisições dela: o que mais pede atenção ganha.
+const WORST: MatrixState[] = ["running", "failed", "blocked", "pending", "applied", "not_applicable"];
+
+/** Matriz de versões: as versões (da demanda: 1.2, 1.2.1) nas linhas, os bancos nas colunas (agrupados por cliente), o estado em cada célula.
  * Cada banco só tem as versões dos escopos que valem para ele (o dele, o do cliente, o whitelabel do ambiente e o
  * whitelabel); o resto é "não se aplica". "Espera a ordem": pendente, mas o ambiente ou a onda anterior ainda não tem
  * a versão (o motivo fica no hover). */
@@ -25,6 +29,13 @@ export function VersionMatrix() {
   if (!data) return <p className="muted">Carregando…</p>;
 
   const clients = [...new Set(data.targets.map((t) => t.client))];
+  // As versões vêm da requisição mais nova para a mais antiga; uma linha por versão, com o índice das requisições dela.
+  const groups = groupByRelease(data.versions.map((v, i) => ({ ...v, i })));
+  const cellOf = (t: Matrix["targets"][number], idx: number[]) => {
+    const cells = idx.map((i) => t.cells[i]);
+    const state = WORST.find((s) => cells.some((c) => c.state === s)) ?? "not_applicable";
+    return { state, reason: cells.find((c) => c.state === state && c.reason)?.reason ?? null };
+  };
   const byClient = (c: string) => data.targets.filter((t) => t.client === c);
 
   return (
@@ -54,33 +65,39 @@ export function VersionMatrix() {
                   {clients.flatMap(byClient).map((t) => (
                     <th key={t.id} className="target">
                       <Link to={`/databases/${t.id}`}>{t.environment}</Link>
-                      <span className="muted small"> v{t.current_version ?? "–"} · {t.pending_count} pend.</span>
+                      <span className="muted small"> {t.current_release ?? "–"} · {t.pending_count} pend.</span>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {data.versions.map((v, i) => (
-                  <tr key={v.version_number}>
-                    <td>
-                      <strong className="mono">v{v.version_number}</strong>{" "}
-                      <Link to={`/requests/${v.request_id}`}>#{v.request_id} {v.title}</Link>{" "}
-                      <code className="muted small">{v.scope}</code>
-                    </td>
-                    {clients.flatMap(byClient).map((t) => {
-                      const st = STATE[t.cells[i].state];
-                      const reason = t.cells[i].reason;
-                      const label = `${t.client}/${t.environment}, versão ${v.version_number}: ${st.label}${reason ? ` (${reason})` : ""}`;
-                      return (
-                        <td key={t.id} className={`cell ${st.cls}`}>
-                          {t.cells[i].state === "not_applicable"
-                            ? <span aria-label={label} title={label}>{st.mark}</span>
-                            : <Link to={`/databases/${t.id}`} aria-label={label} title={label}>{st.mark}</Link>}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
+                {groups.map((g) => {
+                  const name = groupName(g);
+                  return (
+                    <tr key={g.key}>
+                      <td>
+                        <strong className="mono">{name}</strong>{" "}
+                        {g.jira && <code className="small">{g.jira}</code>}{" "}
+                        <code className="muted small">{g.items[0].scope}</code>
+                        <div className="small">
+                          {g.items.map((v) => <Link key={v.migration_id} to={`/requests/${v.request_id}`} style={{ marginRight: 8 }}>#{v.request_id} {v.title}</Link>)}
+                        </div>
+                      </td>
+                      {clients.flatMap(byClient).map((t) => {
+                        const c = cellOf(t, g.items.map((v) => v.i));
+                        const st = STATE[c.state];
+                        const label = `${t.client}/${t.environment}, versão ${name}: ${st.label}${c.reason ? ` (${c.reason})` : ""}`;
+                        return (
+                          <td key={t.id} className={`cell ${st.cls}`}>
+                            {c.state === "not_applicable"
+                              ? <span aria-label={label} title={label}>{st.mark}</span>
+                              : <Link to={`/databases/${t.id}`} aria-label={label} title={label}>{st.mark}</Link>}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

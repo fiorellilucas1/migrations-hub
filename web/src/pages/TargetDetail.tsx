@@ -7,17 +7,19 @@ import { DriftBadge, DriftPanel } from "../components/DriftPanel";
 import { HoldButton } from "../components/HoldButton";
 import { StatusBadge } from "../components/StatusBadge";
 import { useSession } from "../session";
+import { groupByRelease, groupName, listNames, releaseName } from "../release";
 import type { AppliedMigration, Deployment, DriftCheck, PendingVersion, TargetDatabase } from "../types";
 
 const POLL_MS = 2000;
 const busy = (h: Deployment[]) => h.some((d) => d.status === "queued" || d.status === "running");
 type Msg = { kind: "ok" | "bad"; text: string } | null;
-const list = (vs: number[]) => vs.map((v) => `v${v}`).join(vs.length === 2 ? " e " : ", ");
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * Um banco de destino como linha do tempo: as pendentes em cima (clicar escolhe até onde aplicar), a linha da
- * versão atual, e as aplicadas embaixo, cada uma com "Reverter…" (cria a requisição que desfaz a versão para a
- * frente). À direita, o cartão do deploy (de onde para onde, o SQL e o botão) e, fechado, o rollback de emergência.
+ * Um banco de destino como linha do tempo de versões (as da demanda: 1.2, 1.2.1): as pendentes em cima (clicar
+ * escolhe até onde aplicar), a linha da versão atual, e as aplicadas embaixo, cada uma com "Reverter…" (cria a
+ * requisição que desfaz a versão inteira). Cada versão abre as requisições dela. O deploy e o rollback andam pela
+ * versão inteira; por dentro, o deployer roda uma requisição por vez, na ordem.
  */
 export function TargetDetail() {
   const id = Number(useParams().id);
@@ -29,7 +31,7 @@ export function TargetDetail() {
   const [history, setHistory] = useState<Deployment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [deployTo, setDeployTo] = useState<number | null>(null);
-  const [confirmRevert, setConfirmRevert] = useState<number | null>(null);
+  const [confirmRevert, setConfirmRevert] = useState<string | null>(null);
   const [message, setMessage] = useState<Msg>(null);
   const [override, setOverride] = useState("");
   const [drift, setDrift] = useState<DriftCheck | null>(null);
@@ -61,25 +63,32 @@ export function TargetDetail() {
   const canDeploy = !!me?.[`can_deploy_${target.environment}`];
   const running = busy(history);
 
-  // Alvo do deploy: a pendente escolhida (padrão: a última). Roda tudo da primeira pendente até ele, em ordem.
-  const top = deployTo ?? pending.at(-1)?.version_number ?? null;
-  const toRun = pending.filter((p) => top !== null && p.version_number <= top);
+  const pendingGroups = groupByRelease(pending);           // da mais antiga para a mais nova
+  const appliedGroups = groupByRelease(applied);           // da mais nova para a mais antiga
+  // Alvo do deploy: a versão pendente escolhida (padrão: a última), pela última requisição dela. Roda tudo da primeira
+  // pendente até ela, uma versão inteira por vez.
+  const top = deployTo ?? pendingGroups.at(-1)?.last ?? null;
+  const runGroups = pendingGroups.filter((g) => top !== null && g.last <= top);
+  const toRun = runGroups.flatMap((g) => g.items);
   const blocked = toRun.filter((p) => p.blocked_reason);
-  const current = target.current_version;
-  const latestApplied = applied[0];
+  const topGroup = runGroups.at(-1);
+  const current = target.current_release ?? (applied.length ? "sem versão" : null);
+  const names = listNames(runGroups.map(groupName));
+  const latest = appliedGroups[0];
 
   async function run(action: () => Promise<{ items: Deployment[] }>, what: string) {
     setMessage(null);
     try {
       const r = await action();
-      setMessage({ kind: "ok", text: `${r.items.length} ${what} na fila: ${list(r.items.map((d) => d.version_number))}.` });
+      const vs = listNames(r.items.map((d) => d.release_label ?? "sem versão"));
+      setMessage({ kind: "ok", text: `${what} na fila: ${vs} (${plural(r.items.length, "requisição", "requisições")}).` });
       setDeployTo(null); setOverride(""); load();
     } catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); }
   }
 
-  async function revert(v: number) {
+  async function revert(releaseId: number) {
     setMessage(null);
-    try { const r = await api.revertVersion(v); navigate(`/requests/${r.id}`); }
+    try { const r = await api.revertRelease(releaseId); navigate(`/requests/${r.id}`); }
     catch (e) { setMessage({ kind: "bad", text: (e as Error).message }); setConfirmRevert(null); }
   }
 
@@ -110,44 +119,54 @@ export function TargetDetail() {
           {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
 
           <ol className="timeline">
-            {[...pending].reverse().map((p) => {
-              const inRun = top !== null && p.version_number <= top;
-              const isTarget = p.version_number === top;
+            {[...pendingGroups].reverse().map((g) => {
+              const inRun = top !== null && g.last <= top;
+              const isTarget = g === topGroup;
+              const name = groupName(g);
+              const why = g.items.find((p) => p.blocked_reason)?.blocked_reason;
               return (
-                <li key={p.version_number}>
+                <li key={g.key}>
                   <button type="button" className={`tl-row pending ${inRun ? "in-run" : ""}`} aria-pressed={isTarget}
-                    aria-label={`Aplicar até a v${p.version_number}`} onClick={() => setDeployTo(p.version_number)}>
+                    aria-label={`Aplicar até a ${name}`} onClick={() => setDeployTo(g.last)}>
                     <span className={`tl-dot ${isTarget ? "target" : inRun ? "run" : ""}`} aria-hidden="true" />
-                    <strong className="mono">v{p.version_number}</strong>
-                    <span>#{p.request_id} {p.title}</span><code className="muted small">{p.scope}</code>
+                    <strong className="mono">{name}</strong>
+                    <span>{g.jira && <code className="small">{g.jira}</code>} {plural(g.items.length, "requisição", "requisições")}</span>
                     <span className="tl-state">{isTarget ? "alvo · vai rodar" : inRun ? "vai rodar" : "fica pendente"}</span>
-                    {p.blocked_reason && <span className="tl-blocked small" title={p.blocked_reason}>⏸ {p.blocked_reason}</span>}
+                    {why && <span className="tl-blocked small" title={why}>⏸ {why}</span>}
                   </button>
+                  <ReleaseRequests items={g.items} />
                 </li>
               );
             })}
             <li className="tl-current" aria-label="Versão atual do banco">
-              <span>VERSÃO ATUAL DO BANCO: {current != null ? `v${current}` : "nenhuma"}</span>
+              <span>VERSÃO ATUAL DO BANCO: {current ?? "nenhuma"}</span>
             </li>
-            {applied.map((a) => (
-              <li key={a.migration_id} className="tl-row applied">
-                <span className="tl-dot done" aria-hidden="true">✓</span>
-                <strong className="mono">v{a.version_number}</strong>
-                <Link to={`/requests/${a.request_id}`}>#{a.request_id} {a.title}</Link><code className="muted small">{a.scope}</code>
-                <span className="tl-state muted small">aplicada {fmtTime(a.applied_at)}</span>
-                <span className="tl-action">
-                  {a.reverted_by != null ? <span className="badge">revertida pela v{a.reverted_by}</span>
-                    : a.revert_request_id != null ? <Link to={`/requests/${a.revert_request_id}`}>reversão #{a.revert_request_id}</Link>
-                    : isDba && (confirmRevert === a.version_number ? (
-                      <span className="row" style={{ gap: 6 }}>
-                        <span className="small">Criar a reversão da v{a.version_number}?</span>
-                        <button type="button" className="outline" onClick={() => revert(a.version_number)}>Criar</button>
-                        <button type="button" onClick={() => setConfirmRevert(null)}>Cancelar</button>
-                      </span>
-                    ) : <button type="button" onClick={() => setConfirmRevert(a.version_number)} aria-label={`Reverter v${a.version_number}`}>Reverter…</button>)}
-                </span>
-              </li>
-            ))}
+            {appliedGroups.map((g) => {
+              const name = groupName(g);
+              const a = g.items[0];
+              return (
+                <li key={g.key}>
+                  <div className="tl-row applied">
+                    <span className="tl-dot done" aria-hidden="true">✓</span>
+                    <strong className="mono">{name}</strong>
+                    <span>{g.jira && <code className="small">{g.jira}</code>} {plural(g.items.length, "requisição", "requisições")}</span>
+                    <span className="tl-state muted small">aplicada {fmtTime(a.applied_at)}</span>
+                    <span className="tl-action">
+                      {a.reverted_by_release ? <span className="badge">revertida pela {a.reverted_by_release}</span>
+                        : a.release_revert_request_id != null ? <Link to={`/requests/${a.release_revert_request_id}`}>reversão #{a.release_revert_request_id}</Link>
+                        : isDba && g.releaseId != null && (confirmRevert === g.key ? (
+                          <span className="row" style={{ gap: 6 }}>
+                            <span className="small">Criar a reversão da {name} inteira?</span>
+                            <button type="button" className="outline" onClick={() => revert(g.releaseId!)}>Criar</button>
+                            <button type="button" onClick={() => setConfirmRevert(null)}>Cancelar</button>
+                          </span>
+                        ) : <button type="button" onClick={() => setConfirmRevert(g.key)} aria-label={`Reverter ${name}`}>Reverter…</button>)}
+                    </span>
+                  </div>
+                  <ReleaseRequests items={g.items} />
+                </li>
+              );
+            })}
             {!applied.length && <li className="muted small" style={{ padding: "8px 4px" }}>Nada aplicado pelo hub neste banco.</li>}
           </ol>
 
@@ -161,18 +180,18 @@ export function TargetDetail() {
         </section>
 
         <aside className="actions">
-          {canDeploy && top !== null && (
+          {canDeploy && topGroup && (
             <section className="panel deploy-card" aria-label="Deploy">
               <p className="eyebrow">Deploy em {target.client}/{target.environment}</p>
-              <div className="from-to mono"><span>{current != null ? `v${current}` : "—"}</span><span aria-hidden="true">→</span><strong>v{top}</strong></div>
-              <span>Roda <strong>{toRun.length} versão(ões)</strong>, uma por vez: <strong>{list(toRun.map((p) => p.version_number))}</strong>.</span>
+              <div className="from-to mono"><span>{current ?? "—"}</span><span aria-hidden="true">→</span><strong>{groupName(topGroup)}</strong></div>
+              <span>Aplica <strong>{names}</strong> inteira{runGroups.length > 1 ? "s" : ""}: {plural(toRun.length, "requisição", "requisições")}, uma por vez, na ordem.</span>
               <details>
                 <summary>Ver o SQL ({toRun.length})</summary>
                 <div className="stack" style={{ paddingTop: 8 }}>
                   {toRun.map((p) => (
-                    <div key={p.version_number} className="stack" style={{ gap: 4 }}>
-                      <strong className="mono small">v{p.version_number}</strong>
-                      {p.generated_sql ? <SqlBlock sql={p.generated_sql} /> : <pre>(nenhum check gerou SQL para esta versão)</pre>}
+                    <div key={p.migration_id} className="stack" style={{ gap: 4 }}>
+                      <strong className="mono small">{releaseName(p.release_label, p.jira_key, p.release_id)} · #{p.request_id} {p.title}</strong>
+                      {p.generated_sql ? <SqlBlock sql={p.generated_sql} /> : <pre>(nenhum check gerou SQL para esta requisição)</pre>}
                     </div>
                   ))}
                 </div>
@@ -180,45 +199,46 @@ export function TargetDetail() {
               {blocked.length > 0 ? (
                 <div className="stack" style={{ gap: 8 }} aria-label="Fora da ordem">
                   <div className="alert warn small">
-                    Fora da ordem de promoção: {blocked.map((p) => <div key={p.version_number}>v{p.version_number}: {p.blocked_reason}</div>)}
+                    Fora da ordem de promoção: {blocked.map((p) => <div key={p.migration_id}>{releaseName(p.release_label, p.jira_key, p.release_id)} (#{p.request_id}): {p.blocked_reason}</div>)}
                     Aplique antes onde falta.
                   </div>
                   {isDba ? (
                     <>
                       <label className="small">Motivo para furar a ordem (fica no deploy)
                         <textarea aria-label="Motivo para furar a ordem" value={override} onChange={(e) => setOverride(e.target.value)} rows={2} /></label>
-                      <HoldButton label={`Segure para furar a ordem e aplicar ${list(toRun.map((p) => p.version_number))}`} tone="danger"
+                      <HoldButton label={`Segure para furar a ordem e aplicar ${names}`} tone="danger"
                         disabled={running || !override.trim()}
-                        onConfirm={() => run(() => api.deploy(id, top, override.trim()), "versão(ões)")} />
+                        onConfirm={() => run(() => api.deploy(id, top!, override.trim()), "Deploy")} />
                     </>
                   ) : <span className="muted small">Só um DBA pode furar a ordem.</span>}
                 </div>
               ) : (
-                <HoldButton label={`Segure para aplicar ${list(toRun.map((p) => p.version_number))}`} disabled={running}
-                  onConfirm={() => run(() => api.deploy(id, top), "versão(ões)")} />
+                <HoldButton label={`Segure para aplicar ${names}`} disabled={running}
+                  onConfirm={() => run(() => api.deploy(id, top!), "Deploy")} />
               )}
             </section>
           )}
-          {top === null && <section className="panel"><p className="eyebrow">Deploy</p><span className="muted">Nada pendente neste banco.</span></section>}
+          {!topGroup && <section className="panel"><p className="eyebrow">Deploy</p><span className="muted">Nada pendente neste banco.</span></section>}
 
           <section className="panel">
             <p className="eyebrow">Reverter uma versão</p>
             <span className="muted small">
-              "Reverter…" numa versão aplicada cria uma requisição nova com o SQL que a desfaz. Ela passa pelo check e pela
-              aprovação e vira a próxima versão, aplicada em todos os bancos na ordem.
+              "Reverter…" numa versão aplicada cria uma requisição nova com o SQL que desfaz a versão inteira (da última
+              requisição para a primeira). Ela passa pelo check e pela aprovação, entra como patch da versão e é
+              aplicada em todos os bancos na ordem.
             </span>
           </section>
 
-          {canDeploy && latestApplied && (
+          {canDeploy && latest && (
             <details className="panel emergency">
               <summary>Emergência: desfazer agora neste banco</summary>
               <div className="stack" style={{ paddingTop: 8 }}>
                 <span className="small">
-                  Roda o rollback da v{latestApplied.version_number} direto neste banco, sem requisição. Ela volta a ficar
+                  Roda o rollback da {groupName(latest)} inteira direto neste banco, sem requisição. Ela volta a ficar
                   pendente e o próximo deploy a aplica de novo, a menos que uma reversão entre antes.
                 </span>
-                <HoldButton label={`Desfazer a v${latestApplied.version_number} agora`} tone="danger" disabled={running}
-                  onConfirm={() => run(() => api.rollback(id, applied[1]?.version_number ?? 0), "rollback(s)")} />
+                <HoldButton label={`Desfazer a ${groupName(latest)} agora`} tone="danger" disabled={running}
+                  onConfirm={() => run(() => api.rollback(id, appliedGroups[1]?.last ?? 0), "Rollback")} />
               </div>
             </details>
           )}
@@ -229,13 +249,24 @@ export function TargetDetail() {
   );
 }
 
+/** As requisições de uma versão, na ordem em que são aplicadas. */
+function ReleaseRequests({ items }: { items: { migration_id: number; request_id: number; title: string; scope: string }[] }) {
+  return (
+    <ul className="tl-reqs">
+      {items.map((p) => (
+        <li key={p.migration_id}><Link to={`/requests/${p.request_id}`}>#{p.request_id} {p.title}</Link> <code className="muted small">{p.scope}</code></li>
+      ))}
+    </ul>
+  );
+}
+
 function DeploymentView({ d }: { d: Deployment }) {
   return (
     <details className="stack">
       <summary className="row">
         <strong>#{d.id}</strong>
         <span className="badge">{d.kind === "rollback" ? "rollback" : "aplicar"}</span>
-        <span>versão {d.version_number}</span>
+        <span>versão {d.release_label ?? "sem versão"}</span>
         <StatusBadge status={d.status} />
         <span className="muted small">por {d.executed_by.github_login} · {fmtTime(d.finished_at ?? d.started_at ?? d.created_at)}</span>
         {d.override_reason && <span className="badge warn" title={d.override_reason}>fora da ordem</span>}

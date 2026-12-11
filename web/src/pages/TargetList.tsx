@@ -19,14 +19,14 @@ export function TargetList() {
       {items && (
         <div style={{ overflowX: "auto" }}>
           <table>
-            <thead><tr><th>Banco</th><th>Cliente</th><th>Ambiente</th><th>Versão atual</th><th>Pendentes</th><th>Drift</th></tr></thead>
+            <thead><tr><th>Banco</th><th>Cliente</th><th>Ambiente</th><th>Versão atual</th><th>Versões pendentes</th><th>Drift</th></tr></thead>
             <tbody>
               {items.map((t) => (
                 <tr key={t.id}>
                   <td><Link to={`/databases/${t.id}`}>{t.client}/{t.environment}</Link></td>
                   <td>{t.client}</td>
                   <td><span className={`badge ${t.environment === "prod" ? "warn" : ""}`}>{t.environment}</span></td>
-                  <td className="num">{t.current_version ?? "nenhuma"}</td>
+                  <td className="num mono">{t.current_release ?? (t.current_version != null ? "sem versão" : "nenhuma")}</td>
                   <td className="num">{t.pending_count ? <span className="badge run">{t.pending_count}</span> : "0"}</td>
                   <td><Link to={`/databases/${t.id}#drift`}><DriftBadge color={t.drift_color} status={t.drift_status} /></Link></td>
                 </tr>

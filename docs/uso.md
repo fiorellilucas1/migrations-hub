@@ -89,12 +89,12 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
    - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando, e **Segure para fazer merge** quando está aprovada.
 5. **Confirmar segurando.** Aprovar, fazer merge, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
 6. **Fila do DBA** (só para DBA) lista à esquerda o que está pronto para revisar, 7 por página (Anterior, Próxima e os números das páginas), com um badge por aviso. À direita fica o resumo da escolhida, com os avisos em cards do mesmo tamanho, lado a lado: **Feita por IA** (azul, quando a requisição veio do MCP), **Operação irreversível**, **N aviso(s) de lint** e **check desatualizado** (amarelos). A decisão é tomada no detalhe.
-7. **Versões** mostra o repositório de changelogs como a árvore do Git (`git log --graph`): a `main` à esquerda e cada requisição como uma branch que sai dela, com os commits, e volta no merge, que dá a versão. Por padrão aparecem só as versões (da maior para a menor) e, no topo, as branches abertas, com o último commit. Cada versão tem a requisição, o escopo, as reversões ("reverte v15", "revertida em v16"), o sha e a hora do merge, e um "▸ N commits" que abre os commits dela, com o check de cada um (✓, ! lint, ✗); branch com mais de 4 commits mostra os 3 mais recentes e um "+ N commits". "Mostrar todos os commits" abre todas. Filtros por escopo e busca por `#17`, `v15`, título ou autor. Clicar numa linha mostra a requisição no painel da direita: quem pediu e aprovou, o merge, quantos commits (e quantos reprovados), a branch, o arquivo, em quantos bancos a versão está aplicada (o detalhe por banco fica na **Matriz**) e a reversão.
-8. **Bancos** mostra cada banco de destino com a versão atual e quantas versões faltam. No detalhe de um banco:
-   - **esquerda, a linha do tempo:** as versões pendentes em cima, a linha "VERSÃO ATUAL DO BANCO" e as aplicadas embaixo. Clicar numa pendente a escolhe como alvo (padrão: a última); as que vão rodar ficam destacadas e as de cima dela "ficam pendentes". Cada aplicada mostra quando foi aplicada e, para DBA, **Reverter…** (pede confirmação e cria a requisição de reversão; ver 4.11), ou "revertida pela vN" / "reversão #N" quando já existe. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
-   - **direita** (DBA): o cartão do deploy, com de onde para onde ("v4 → v6"), o que roda ("v5 e v6, uma por vez"), o SQL em "Ver o SQL" e **Segure para aplicar v5 e v6**. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem. Embaixo, fechada, a **Emergência: desfazer agora neste banco** (ver 4.11);
+7. **Versões** tem, no topo, as **versões por demanda**: as **Abertas** (as requisições mergeadas de uma demanda do Jira, ainda sem número, com **Segure para fechar** para quem tem `can_merge`) e as **Fechadas** (1.1, 1.2, 1.2.1, com a demanda e quem fechou). Embaixo, o repositório de changelogs como a árvore do Git (`git log --graph`): a `main` à esquerda e cada requisição como uma branch que sai dela, com os commits, e volta no merge. O merge mostra a versão em que a requisição entrou: `1.2` (ponto cheio) ou `aberta · DB-290` (ponto vazado) enquanto a versão não fecha. Por padrão aparecem só os merges (do mais recente para o mais antigo) e, no topo, as branches abertas, com o último commit. Cada merge tem a requisição, o escopo, as reversões ("reverte a 1.2", "revertida na 1.2.1"), o sha e a hora, e um "▸ N commits" que abre os commits dela, com o check de cada um (✓, ! lint, ✗); branch com mais de 4 commits mostra os 3 mais recentes e um "+ N commits". "Mostrar todos os commits" abre todas. Filtros por escopo e busca por `#17`, `1.2`, `DB-290`, título ou autor. Clicar numa linha mostra a requisição no painel da direita: quem pediu e aprovou, o merge, quantos commits (e quantos reprovados), a branch, o arquivo, em quantos bancos ela está aplicada (o detalhe por banco fica na **Matriz**; numa versão aberta, "só vai para os bancos depois que a versão fechar") e a reversão.
+8. **Bancos** mostra cada banco de destino com a versão atual (1.2) e quantas versões faltam. No detalhe de um banco:
+   - **esquerda, a linha do tempo:** as versões pendentes em cima, a linha "VERSÃO ATUAL DO BANCO" e as aplicadas embaixo, cada versão com a demanda e as requisições dela. Clicar numa pendente a escolhe como alvo (padrão: a última); as que vão rodar ficam destacadas e as de cima dela "ficam pendentes". Cada aplicada mostra quando foi aplicada e, para DBA, **Reverter…** (pede confirmação e cria a requisição que desfaz a versão inteira; ver 4.11), ou "revertida pela 1.2.1" / "reversão #N" quando já existe. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
+   - **direita** (DBA): o cartão do deploy, com de onde para onde ("1.2 → 1.4"), o que roda ("Aplica 1.3 e 1.4 inteiras: 3 requisições, uma por vez, na ordem"), o SQL de cada requisição em "Ver o SQL" e **Segure para aplicar 1.3 e 1.4**. Uma versão vai sempre inteira. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem. Embaixo, fechada, a **Emergência: desfazer agora neste banco** (ver 4.11);
    - a tela se atualiza sozinha enquanto há algo na fila ou rodando.
-9. **Matriz** mostra as versões nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), espera a ordem (⏸, pendente mas o ambiente ou a onda anterior ainda não tem a versão; o motivo fica no hover), rodando (↻), falhou (✗) ou não se aplica (—, o escopo da versão não cobre o banco). Clicar numa célula abre o banco.
+9. **Matriz** mostra as versões (uma linha por versão, com as requisições dela) nas linhas e os bancos nas colunas, agrupados por cliente, com o estado de cada versão em cada banco: aplicada (✓), pendente (●), espera a ordem (⏸, pendente mas o ambiente ou a onda anterior ainda não tem a versão; o motivo fica no hover), rodando (↻), falhou (✗) ou não se aplica (—, o escopo da versão não cobre o banco). Clicar numa célula abre o banco.
 
 O Swagger continua em `http://localhost:8000/docs`.
 
@@ -608,15 +608,24 @@ curl -s -b dev.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.log | g
 
 ### 4.9 Merge e versão
 
-Uma requisição `approved` (por exemplo, a do 4.1) vira versão no merge. Pelo front, como DBA: **Segure para fazer merge** no detalhe. Pelo `curl`:
+A versão é a da **demanda do Jira**, não a de cada merge: as requisições de uma demanda num escopo entram juntas numa versão, que fica **aberta** até alguém fechar. Pelo front, como DBA: **Segure para fazer merge** no detalhe da requisição; depois, em **Versões → Abertas**, **Segure para fechar**. Pelo `curl`:
 
 ```bash
-curl -s -b dba.txt -X POST "$API/requests/$ID/merge" | campo migrations.0.version_number   # o número da versão
-status $ID                                                                                  # merged
-curl -s -b dev.txt "$API/versions" | json
+curl -s -b dba.txt -X POST "$API/requests/$ID/merge" | campo migrations.0.release_id   # a versão em que entrou
+status $ID                                                                               # merged
+curl -s -b dev.txt "$API/releases?status=open" | json                                    # a versão aberta, sem número
+REL=$(curl -s -b dev.txt "$API/releases?status=open" | campo items.0.id)
+curl -s -b dba.txt -X POST "$API/releases/$REL/close" | campo label                      # 1.1
 ```
 
-Veja a `main` do repositório de changelogs: o commit de merge e o `changelog.yaml`, com uma entrada por versão.
+- **Mesma demanda e escopo, versão aberta:** a requisição entra nela. Fica mergeada, mas sem número: não vai para o `changelog.yaml` nem para os bancos. O check da próxima requisição da mesma versão aplica antes as que já estão nela (o log diz `### versão aberta DB-xxx: aplica antes as requisições #N`).
+- **Fechar** (`can_merge`): a versão ganha o número `1.N` (o próximo da sequência, em todos os escopos) e cada requisição dela entra no `changelog.yaml`, na ordem do merge. A ordem entre versões é a de fechamento.
+- **Merge depois de fechada:** vira um patch (`1.N.1`, `1.N.2`), fechado no merge.
+- **Sem demanda do Jira:** a requisição vira uma versão própria, fechada no merge.
+
+Nas telas só aparece a versão (`1.2`, `1.2.1`, ou `aberta · DB-290`). O `version_number` das migrations continua na API como a ordem interna de aplicação.
+
+Veja a `main` do repositório de changelogs: o commit de merge, o de fechamento (`versão 1.1: DB-301 (whitelabel)`) e o `changelog.yaml`, com uma entrada por requisição, na ordem.
 
 ```bash
 docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git log --graph --format='%h %an | %s' main
@@ -627,14 +636,14 @@ Depois do merge, as outras requisições que ainda não foram mergeadas mostram 
 
 ### 4.10 Deploy
 
-Depois do merge (4.9), a versão pode ir para os bancos de destino. Pelo front, como DBA: **Bancos** → o banco → clique na versão até onde aplicar → **Segure para aplicar…**. Pelo `curl`:
+Depois de fechada (4.9), a versão pode ir para os bancos de destino. O deploy aplica versões inteiras: o `to_version` é a ordem interna (`version_number`) da última requisição a aplicar, e um corte no meio de uma versão dá 409. Pelo front, como DBA: **Bancos** → o banco → clique na versão até onde aplicar → **Segure para aplicar…**. Pelo `curl`:
 
 ```bash
 curl -s -b dba.txt "$API/target-databases" | json                       # versão atual e pendentes de cada banco
 DEV=$(curl -s -b dba.txt "$API/target-databases?environment=dev" | campo items.0.id)
 PROD=$(curl -s -b dba.txt "$API/target-databases?environment=prod" | campo items.0.id)
-N=$(curl -s -b dba.txt "$API/versions" | campo items.0.version_number)   # a versão mais recente
-curl -s -b dba.txt "$API/target-databases/$DEV/pending?to_version=$N" | json   # prévia, com o SQL de cada versão
+N=$(curl -s -b dba.txt "$API/versions" | campo items.0.version_number)   # a última requisição de uma versão fechada
+curl -s -b dba.txt "$API/target-databases/$DEV/pending?to_version=$N" | json   # prévia: release_label e o SQL de cada requisição
 ```
 
 A versão vai de um ambiente para o outro na ordem dev → stg → prod: a de um cliente só vai para o stg depois do banco dele no dev, e para o prod depois do stg (ou do dev, se o cliente não tiver stg); a do whitelabel só vai para um ambiente depois de todos os bancos do ambiente anterior. Na tela do banco, a versão travada mostra o motivo ("⏸ espera dev: falta em teste/dev"), e a **Matriz** marca a célula como "espera a ordem". Um DBA pode furar a ordem com um motivo (hotfix): o motivo fica no deploy e aparece no histórico como "fora da ordem". O rollback de emergência não tem trava.
@@ -645,7 +654,7 @@ Antes do deploy em dev, o de prod dá 409:
 curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
   -d "{\"target_database_id\": $PROD, \"to_version\": $N}" | json        # 409: "espera dev: falta em teste/dev"
 curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
-  -d "{\"target_database_id\": $DEV, \"to_version\": $N}" | json         # 202: um deploy por versão, em queued
+  -d "{\"target_database_id\": $DEV, \"to_version\": $N}" | json         # 202: um deploy por requisição, em queued
 curl -s -b dba.txt "$API/deployments?target_database_id=$DEV" | json      # depois de alguns segundos: succeeded
 curl -s -b dba.txt "$API/deployments/<id>" | campo log                    # saída do Liquibase
 curl -s -b dba.txt -X POST "$API/deployments" -H 'Content-Type: application/json' \
@@ -661,28 +670,29 @@ Para conferir no banco de destino:
 SELECT id, filename, labels, deployment_id FROM databasechangelog ORDER BY orderexecuted;  -- no banco de destino
 ```
 
-Se uma versão falha, ela fica `failed` com a saída do Liquibase no `log`, e as seguintes do mesmo deploy ficam `canceled`. Se a versão já está na `databasechangelog` do banco (aplicada fora do hub), o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz isso.
+Se uma requisição falha, ela fica `failed` com a saída do Liquibase no `log`, e as seguintes do mesmo deploy ficam `canceled`. Se a versão já está na `databasechangelog` do banco (aplicada fora do hub), o deploy fica `succeeded` sem rodar o Liquibase, e o `log` diz isso.
 
 ### 4.11 Reverter uma versão (para a frente)
 
-O deploy é linear: aplicar até a versão M roda todas as pendentes até M, em ordem. Por isso, desfazer uma versão é criar uma **versão nova** que a desfaz, e não voltar o banco: se a v5 só fosse desfeita num banco, o próximo deploy a aplicaria de novo.
+O deploy é linear: aplicar até a versão M roda todas as pendentes até M, em ordem. Por isso, desfazer uma versão é criar uma requisição nova que a desfaz, e não voltar o banco: se a 1.2 só fosse desfeita num banco, o próximo deploy a aplicaria de novo.
 
 Pelo front, como DBA: **Bancos** → o banco → **Reverter…** na versão → **Criar**. Pelo `curl`:
 
 ```bash
-curl -s -b dba.txt -X POST "$API/versions/5/revert" | campo id      # a requisição "Reverte v5: ..."
+curl -s -b dba.txt -X POST "$API/releases/$REL/revert" | campo id      # a requisição "Reverte 1.2 (DB-290): #12, #13"
 ```
 
-A reversão é uma requisição no modo SQL com `sql` = o rollback da versão e `rollback_sql` = o SQL dela. Ela passa pelo check, pela aprovação (por outro DBA, se quem reverteu foi você) e pelo merge, e vira a próxima versão. Daí em diante é deploy normal: um banco que tinha a v5 recebe a reversão e a desfaz; um que não tinha recebe a v5 e a reversão em seguida.
+A reversão é uma requisição no modo SQL que desfaz a **versão inteira**: `sql` = o rollback de cada requisição, da última para a primeira, e `rollback_sql` = o SQL delas, na ordem. Ela vai com a demanda da versão, então no merge entra como **patch** dela (1.2 → 1.2.1). Passa pelo check, pela aprovação (por outro DBA, se quem reverteu foi você) e pelo merge. Daí em diante é deploy normal: um banco que tinha a 1.2 recebe a 1.2.1 e a desfaz; um que não tinha recebe as duas em seguida.
 
-- No modo SQL, o rollback vem da própria requisição. No modo guiado, vem do check (`result.rollback_sql`, que o runner guarda com `liquibase rollback-count-sql` antes do passo desfazer). Versões guiadas checadas antes disso não têm o rollback guardado: o endpoint responde 409, e a reversão é feita à mão, no modo SQL.
-- Uma versão só tem uma reversão: com uma aberta ou mergeada, o endpoint responde 409 com o número dela.
+- No modo SQL, o rollback vem da própria requisição. No modo guiado, vem do check (`result.rollback_sql`, que o runner guarda com `liquibase rollback-count-sql` antes do passo desfazer). Requisições guiadas checadas antes disso não têm o rollback guardado: o endpoint responde 409, e a reversão é feita à mão, no modo SQL.
+- Uma versão só tem uma reversão: com uma aberta ou mergeada, o endpoint responde 409 com o número dela. Versão aberta não se reverte (409).
+- `POST /versions/{n}/revert`, que desfaz uma requisição só, continua na API, mas a tela não usa mais.
 
-**Emergência.** Quando prod está quebrado e não dá para esperar o check e a aprovação, o rollback direto ainda existe: **Emergência: desfazer agora neste banco** → **Desfazer a vN agora** (segurando) desfaz só a versão mais recente do banco; repita para voltar mais. Pelo `curl`:
+**Emergência.** Quando prod está quebrado e não dá para esperar o check e a aprovação, o rollback direto ainda existe: **Emergência: desfazer agora neste banco** → **Desfazer a 1.N agora** (segurando) desfaz a versão mais recente do banco, inteira; repita para voltar mais. Pelo `curl`:
 
 ```bash
 curl -s -b dba.txt -X POST "$API/target-databases/$DEV/rollback" -H 'Content-Type: application/json' \
-  -d '{"to_version": 4}' | json                                              # 202: um rollback por versão acima de 4
+  -d '{"to_version": 4}' | json        # 202: um rollback por requisição acima da ordem 4 (409 se partir uma versão)
 ```
 
 A versão desfeita volta a ser pendente, e o próximo deploy a aplica de novo; o `log` do rollback avisa isso. Para desfazer de vez, reverta a versão.

@@ -355,12 +355,13 @@ describe("fila do DBA", () => {
 
 describe("merge", () => {
   it("DBA faz o merge de uma aprovada e vê a versão", async () => {
-    const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40) }] });
+    const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40),
+      merged_at: "2026-11-29T18:47:00Z", release_id: 3, release_label: "1.3", release_closed_at: "2026-11-29T18:47:00Z" }] });
     const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail({ status: "approved" }) },
       { method: "POST", path: "/requests/7/merge", body: merged }]);
     renderAt("/requests/7");
     await hold(await screen.findByRole("button", { name: "Segure para fazer merge" }));
-    expect(await screen.findByText(/Mergeada como/)).toHaveTextContent("Mergeada como versão 7");
+    expect(await screen.findByText(/Mergeada na/, { selector: ".alert" })).toHaveTextContent("Mergeada na versão 1.3");
     expect(calls.some((c) => c.method === "POST" && c.path === "/requests/7/merge")).toBe(true);
   });
 
@@ -392,10 +393,12 @@ describe("quatro olhos na tela", () => {
 
 describe("rodar checks depois do merge", () => {
   it("não aparece numa requisição já mergeada", async () => {
-    const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40) }] });
-    fakeApi([...base(BIA), { path: "/requests/7", body: merged }]);
+    // numa versão ainda aberta: sem número, mas já está na main
+    const merged = detail({ status: "merged", jira: { key: "DB-290", summary: "x" }, migrations: [{ ...detail().migrations[0],
+      merge_commit_sha: "b".repeat(40), merged_at: "2026-11-29T18:47:00Z", release_id: 3 }] });
+    fakeApi([...base(BIA), { path: "/requests/7", body: merged }, { path: /^\/jira/, body: {} }]);
     renderAt("/requests/7");
-    await screen.findByText(/Mergeada como/);
+    expect(await screen.findByText(/Mergeada na/, { selector: ".alert" })).toHaveTextContent("Mergeada na versão aberta da DB-290");
     expect(screen.queryByRole("button", { name: "Rodar checks" })).not.toBeInTheDocument();
   });
 });
