@@ -404,3 +404,33 @@ def test_foto_de_perfil(client, connected):
     for bad in ("https://evil.example/a.png", "http://secure.gravatar.com/avatar/x",
                 "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net.evil.com/x"):
         assert client.get(f"{API}/jira/avatar", params={"url": bad}).status_code == 404
+
+
+def test_buscas_em_paralelo_nao_travam_o_pool(client, connected):
+    # Cada busca segura uma conexão do pool (a da requisição) e lê o token da pessoa. Se o token viesse de uma segunda
+    # conexão do mesmo pool, buscas juntas (uma por letra digitada) travariam todas esperando a segunda (PoolTimeout).
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    handle = connected.handle
+
+    def slow(request):
+        time.sleep(0.3)                                  # a ida e volta à Atlassian, segurando a conexão da requisição
+        return handle(request)
+
+    client.app.state.jira_http = httpx.Client(transport=httpx.MockTransport(slow))
+    original = client.app.state.pool
+    small = ConnectionPool(client.app.state.settings.database_url, min_size=1, max_size=2, timeout=3,
+                           kwargs={"row_factory": dict_row, "options": "-c search_path=hub"}, open=True)
+    client.app.state.pool = small
+    try:
+        with ThreadPoolExecutor(6) as ex:
+            codes = list(ex.map(lambda q: client.get(f"{API}/jira/issues", params={"q": q}).status_code,
+                                ["d", "db", "db-", "db-2", "db-27", "db-277"]))
+    finally:
+        client.app.state.pool = original
+        small.close()
+    assert codes == [200] * 6

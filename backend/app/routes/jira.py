@@ -31,6 +31,7 @@ from fastapi.responses import RedirectResponse
 
 from .. import jira_oauth, secrets
 from ..auth import _sign, current_user
+from ..db import own_connection
 from ..jira_api import KEY_RE, TIMEOUT, Jira, JiraError, avatar_url, fetch_avatar
 
 router = APIRouter(prefix="/jira", tags=["jira"])
@@ -94,13 +95,13 @@ def _user_jira(app: FastAPI, cloud: str, token: str) -> Jira:
 def user_client(app: FastAPI, user_id: int) -> Jira | None:
     """O cliente com a conta da pessoa, renovando o token quando está para vencer. None se ela não conectou.
 
-    Usa uma conexão própria, com commit na hora: o refresh token gira, e perder o novo (num rollback da requisição
-    HTTP) desconectaria a pessoa."""
+    Usa uma conexão própria, fora do pool e com commit na hora: o refresh token gira, e perder o novo (num rollback da
+    requisição HTTP) desconectaria a pessoa. Fora do pool porque a requisição já segura uma conexão dele (db.own_connection)."""
     if not oauth_configured(app):
         return None
     s = app.state.settings
     try:
-        with app.state.pool.connection() as c:
+        with own_connection(s.database_url) as c:
             row = c.execute("SELECT cloud_id, access_token, expires_at FROM jira_accounts WHERE user_id = %s",
                             (user_id,)).fetchone()
             if row is None:
@@ -176,7 +177,7 @@ def jira_status(request: Request, user=Depends(current_user)):
     app = request.app
     account = None
     if oauth_configured(app):
-        with app.state.pool.connection() as c:
+        with own_connection(app.state.settings.database_url) as c:
             row = c.execute("SELECT display_name, email, linked_at FROM jira_accounts WHERE user_id = %s",
                             (user["id"],)).fetchone()
         if row:
@@ -392,7 +393,7 @@ def finish_link(request: Request, code: str | None = None, state: str | None = N
 @me_router.delete("/me/jira", status_code=204)
 def unlink(request: Request, user=Depends(current_user)):
     _no_impersonation(user)
-    with request.app.state.pool.connection() as c:
+    with own_connection(request.app.state.settings.database_url) as c:
         c.execute("DELETE FROM jira_accounts WHERE user_id = %s", (user["id"],))
     cache = getattr(request.app.state, "jira_cache", None) or {}
     for k in [k for k in cache if k[0] == user["id"]]:
