@@ -2369,6 +2369,10 @@ export interface components {
             expected_ddl: string | null;
             /** @description SQL que volta este item ao esperado. Nulo sem suporte. */
             revert_sql: string | null;
+            /** @description SQL que leva o esperado até o banco (usado no "Manter no banco"). Nulo sem suporte; ausente nas comparações
+             *     feitas antes de o hub guardar.
+             *      */
+            accept_sql?: string | null;
             /** @description Renomeações ("antigo → novo"). */
             renamed: string[];
             /** @description O que mudou junto, por causa deste item. */

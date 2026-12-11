@@ -81,6 +81,11 @@ def test_sem_drift_ou_sem_sql_e_409(hub):
     drifted(hub, dev, items=[{**ITEM, "accept_sql": None}])
     r = keep(dba, dev)
     assert r.status_code == 409 and "table iam.member" in r.json()["detail"]
+    sql(hub, "DELETE FROM drift_checks")
+    old = {k: v for k, v in ITEM.items() if k != "accept_sql"}               # comparação de antes de guardar
+    drifted(hub, dev, items=[old])
+    r = keep(dba, dev)
+    assert r.status_code == 409 and "Verificar agora" in r.json()["detail"]
 
 
 def test_demanda_invalida_e_400(hub):

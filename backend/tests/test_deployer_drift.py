@@ -92,6 +92,7 @@ def test_coluna_nova_vazia_fica_amarela_com_a_volta(hub, provider, rcfg, tdb):  
     assert row["color"] == "yellow", row["reasons"]
     assert "DROP COLUMN phone" in row["script_sql"]
     assert [i["object_key"] for i in row["items"]] == ["iam.feng_person"]
+    assert "ADD COLUMN phone" in row["items"][0]["accept_sql"]          # o "Manter no banco" usa
     assert "volta testada na cópia" in row["log"]
 
 

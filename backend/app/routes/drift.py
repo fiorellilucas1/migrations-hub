@@ -108,6 +108,9 @@ def keep_drift(target_database_id: int, body: DriftKeep, request: Request, user=
                             ORDER BY id DESC LIMIT 1""", (target_database_id,)).fetchone()
     if check is None or check["status"] != "done" or not check["items"]:
         raise HTTPException(409, "Não há drift na última comparação deste banco para manter.")
+    if any("accept_sql" not in it for it in check["items"]):
+        raise HTTPException(409, "Esta comparação é de antes de o hub guardar o SQL para manter. "
+                                 "Clique em Verificar agora e tente de novo.")
     items = [SimpleNamespace(**{k: it.get(k) for k in ("object_key", "object_type", "kind", "accept_sql", "revert_sql")})
              for it in check["items"]]
     keep_sql, back_sql = drift.script(items, "accept"), drift.script(items, "revert")
