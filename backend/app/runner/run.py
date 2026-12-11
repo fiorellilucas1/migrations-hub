@@ -264,6 +264,8 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
            WHERE version_number IS NOT NULL AND version_number <= coalesce(%s, version_number)
              AND (%s::int[] IS NULL OR version_number = ANY(%s::int[]))
            ORDER BY version_number""", (upto, versions, versions)).fetchall()
+    if job is not None:
+        main = list(main) + open_release_files(hub, job)
     includes = []
     for m in main:
         (workdir / m["file_path"]).parent.mkdir(parents=True, exist_ok=True)
@@ -280,6 +282,19 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
     pr_file.write_text(provider.read_file(job["commit_sha"], job["file_path"]) + "\n")
     (workdir / "master_pr.json").write_text(master(includes + [job["file_path"]]))
     return "master_main.json", "master_pr.json"
+
+
+def open_release_files(hub: Connection, job: dict) -> list[dict]:
+    """As requisições já mergeadas da versão aberta da demanda e do escopo da requisição do `job`, na ordem do merge.
+    O check aplica essas antes da requisição: numa versão aberta, o teste é a versão inteira até aqui (elas ainda não
+    têm `version_number`, então não estão na `main` do modelo)."""
+    return hub.execute(
+        """SELECT m.file_path, m.merge_commit_sha, m.request_id, rl.jira_key
+             FROM requests q
+             JOIN releases rl ON rl.jira_key = q.jira_issue_key AND rl.scope = q.scope AND rl.status <> 'closed'
+             JOIN migrations m ON m.release_id = rl.id AND m.merged_at IS NOT NULL AND m.version_number IS NULL
+            WHERE q.id = %s AND m.request_id <> q.id
+            ORDER BY m.merged_at, m.id""", (job["request_id"],)).fetchall()
 
 
 # --- execução --------------------------------------------------------------
@@ -316,6 +331,10 @@ def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job:
                 out.baseline = src.name
                 template, version = main_template(cfg, hub, provider, scope, src)
                 out.log.append(f"### baseline: {out.baseline}\n### modelo: {template} (baseline + main até v{version})")
+                pending = open_release_files(hub, job)
+                if pending:
+                    out.log.append(f"### versão aberta {pending[0]['jira_key']}: aplica antes as requisições "
+                                   + ", ".join(f"#{p['request_id']}" for p in pending))
                 master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
                 with cfg.admin_conn() as admin:
                     admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(

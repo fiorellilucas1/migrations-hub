@@ -938,6 +938,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Versões agrupadas pela demanda do Jira
+         * @description Abertas (e fechando) primeiro, da mais nova para a mais velha; depois as fechadas, da maior para a menor.
+         *     Até 200, sem paginação no protótipo.
+         *
+         */
+        get: operations["listReleases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/releases/{release_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Uma versão, com as requisições dela */
+        get: operations["getRelease"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/releases/{release_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fechar a versão
+         * @description Dá o número (major.minor) e um `version_number` para cada requisição, na ordem do merge, e grava o
+         *     `changelog.yaml` da `main` com elas. Pede `can_merge`. 409 se a versão não está aberta ou não tem requisição.
+         *
+         */
+        post: operations["closeRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/version-matrix": {
         parameters: {
             query?: never;
@@ -2138,6 +2199,43 @@ export interface components {
         ReviewQueueItem: {
             request: components["schemas"]["Request"];
             migration: components["schemas"]["Migration"];
+        };
+        /** @description Requisições mergeadas de uma demanda do Jira num escopo. Aberta até alguém fechar; fechada, tem o número
+         *     (`label`: 1.41, ou 1.41.2 num patch). Sem demanda (`jira_key` nulo), fecha no merge.
+         *      */
+        Release: {
+            id: components["schemas"]["Id"];
+            scope: components["schemas"]["Scope"];
+            jira_key: string | null;
+            jira_summary: string | null;
+            /** @enum {string} */
+            status: "open" | "closing" | "closed";
+            major: number | null;
+            minor: number | null;
+            /** @description 0 na versão; 1, 2… nos ajustes depois de fechada. */
+            patch: number;
+            /**
+             * Format: int64
+             * @description Patch: a versão de que ele é ajuste.
+             */
+            parent_id: number | null;
+            /** @description 1.41 ou 1.41.2; nulo enquanto aberta. */
+            label: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            closed_at: components["schemas"]["Timestamp"] | null;
+            /** @description Login de quem fechou. */
+            closed_by: string | null;
+            /** @description As requisições mergeadas, na ordem do merge. */
+            requests: {
+                /** Format: int64 */
+                migration_id: number;
+                /** Format: int64 */
+                request_id: number;
+                title: string;
+                version_number: number | null;
+                merged_at: components["schemas"]["Timestamp"];
+                requester: string;
+            }[];
         };
         Version: {
             version_number: number;
@@ -3968,6 +4066,85 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listReleases: {
+        parameters: {
+            query?: {
+                status?: "open" | "closed";
+                scope?: components["schemas"]["Scope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versões. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Release"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A versão. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    closeRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A versão fechada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
         };
     };
     getVersionMatrix: {

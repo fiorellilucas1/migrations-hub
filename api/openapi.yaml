@@ -44,6 +44,8 @@ tags:
     description: Fila e decisões do DBA.
   - name: versions
     description: Versões e estado dos bancos de destino.
+  - name: releases
+    description: Versões agrupadas pela demanda do Jira (abertas até alguém fechar).
   - name: deployments
     description: Aplicar e desfazer versões, banco a banco.
   - name: drift
@@ -1311,6 +1313,75 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /releases:
+    get:
+      tags: [releases]
+      operationId: listReleases
+      summary: Versões agrupadas pela demanda do Jira
+      description: |
+        Abertas (e fechando) primeiro, da mais nova para a mais velha; depois as fechadas, da maior para a menor.
+        Até 200, sem paginação no protótipo.
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, closed] }
+        - name: scope
+          in: query
+          schema: { $ref: "#/components/schemas/Scope" }
+      responses:
+        "200":
+          description: Versões.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Release" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /releases/{release_id}:
+    get:
+      tags: [releases]
+      operationId: getRelease
+      summary: Uma versão, com as requisições dela
+      parameters:
+        - { name: release_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "200":
+          description: A versão.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Release" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /releases/{release_id}/close:
+    post:
+      tags: [releases]
+      operationId: closeRelease
+      summary: Fechar a versão
+      description: |
+        Dá o número (major.minor) e um `version_number` para cada requisição, na ordem do merge, e grava o
+        `changelog.yaml` da `main` com elas. Pede `can_merge`. 409 se a versão não está aberta ou não tem requisição.
+      parameters:
+        - { name: release_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "200":
+          description: A versão fechada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Release" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502": { $ref: "#/components/responses/BadGateway" }
 
   /version-matrix:
     get:
@@ -3057,6 +3128,41 @@ components:
       properties:
         request: { $ref: "#/components/schemas/Request" }
         migration: { $ref: "#/components/schemas/Migration" }
+
+    Release:
+      type: object
+      description: |
+        Requisições mergeadas de uma demanda do Jira num escopo. Aberta até alguém fechar; fechada, tem o número
+        (`label`: 1.41, ou 1.41.2 num patch). Sem demanda (`jira_key` nulo), fecha no merge.
+      required: [id, scope, jira_key, jira_summary, status, major, minor, patch, parent_id, label, created_at,
+                 closed_at, closed_by, requests]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        scope: { $ref: "#/components/schemas/Scope" }
+        jira_key: { type: [string, "null"] }
+        jira_summary: { type: [string, "null"] }
+        status: { type: string, enum: [open, closing, closed] }
+        major: { type: [integer, "null"] }
+        minor: { type: [integer, "null"] }
+        patch: { type: integer, description: "0 na versão; 1, 2… nos ajustes depois de fechada." }
+        parent_id: { type: [integer, "null"], format: int64, description: "Patch: a versão de que ele é ajuste." }
+        label: { type: [string, "null"], description: "1.41 ou 1.41.2; nulo enquanto aberta." }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        closed_at: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        closed_by: { type: [string, "null"], description: "Login de quem fechou." }
+        requests:
+          type: array
+          description: As requisições mergeadas, na ordem do merge.
+          items:
+            type: object
+            required: [migration_id, request_id, title, version_number, merged_at, requester]
+            properties:
+              migration_id: { type: integer, format: int64 }
+              request_id: { type: integer, format: int64 }
+              title: { type: string }
+              version_number: { type: [integer, "null"] }
+              merged_at: { $ref: "#/components/schemas/Timestamp" }
+              requester: { type: string }
 
     Version:
       type: object

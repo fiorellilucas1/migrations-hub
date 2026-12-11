@@ -1032,3 +1032,11 @@ a.button.jira-open { display: inline-flex; align-items: center; gap: 8px; }
 .adf-table th, .adf-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .adf-mention { color: var(--accent); background: var(--accent-wash); border-radius: 10px; padding: 0 6px; }
 .adf-tasks { list-style: none; padding-left: 0 !important; }
+
+/* Versões > abertas e fechadas (versão por demanda do Jira) */
+.releases { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+.releases.two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+@media (max-width: 1000px) { .releases.two { grid-template-columns: minmax(0, 1fr); } }
+.release-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.release-reqs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.release-closed { gap: 8px; flex-wrap: nowrap; padding: 6px 0; border-top: 1px solid var(--line-soft); }

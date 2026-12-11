@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { covers, describeScope } from "../scope";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { ReleasesPanel } from "../components/ReleasesPanel";
 import { StatusBadge } from "../components/StatusBadge";
 import type { GitBranch, GitCommit, GitTree as Tree, TargetDatabase } from "../types";
 
@@ -88,7 +89,8 @@ export function GitTree() {
   const [opened, setOpened] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<number | null>(null);
-  useEffect(() => { api.gitTree().then(setData).catch((e) => setError(e.message)); }, []);
+  const reload = () => api.gitTree().then(setData).catch((e) => setError(e.message));
+  useEffect(() => { reload(); }, []);
 
   const branches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -128,6 +130,8 @@ export function GitTree() {
           </span>
         </div>
       </div>
+
+      <ReleasesPanel onChanged={reload} />
 
       <div className="tree-layout">
         <section className="panel tree" aria-label="Árvore">
