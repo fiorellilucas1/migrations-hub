@@ -17,7 +17,7 @@ export function EditRequest() {
   return (
     <>
       <div className="page-head">
-        <span className="crumb"><Link to="/">requisições</Link> / <Link to={`/requests/${req.id}`}>#{req.id}</Link> / corrigir</span>
+        <span className="crumb"><Link to="/requests">Requisições</Link> / <Link to={`/requests/${req.id}`}>#{req.id}</Link> / corrigir</span>
         <h1>Corrigir #{req.id} {req.title}</h1>
         <span className="muted small">A correção gera um commit novo na mesma branch e invalida a aprovação anterior.</span>
       </div>

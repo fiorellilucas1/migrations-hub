@@ -20,6 +20,7 @@ backend/
     runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), house (regras da casa), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (conexão cadastrada ou variável de ambiente), run,
                             baseline (v0 dos bancos cadastrados), drift_job (comparação de drift com a fila vazia)
+    overview.py             a home: etapas, o que espera por cada pessoa (pelas permissões), eventos e bancos
     secrets.py              cifra das senhas dos bancos (Fernet, HUB_SECRETS_KEY)
     baselines.py            baseline (versão 0) de cada escopo no repositório de changelogs
     drift.py                drift (função pura): dois pg_dump -> diferenças por objeto e o SQL de volta e de aceite

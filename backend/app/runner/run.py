@@ -23,7 +23,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import psycopg
 from psycopg import Connection, sql
@@ -87,9 +87,12 @@ class Outcome:
     schema_diff: str | None = None
     error: str | None = None
     baseline: str | None = None
+    on_step: Callable[[list[dict[str, Any]]], None] | None = None   # avisa a cada passo terminado (andamento na tela)
 
     def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None) -> None:
         self.steps.append({"name": name, "status": status, "seconds": seconds, "detail": detail})
+        if self.on_step:
+            self.on_step(self.steps)
 
     def failed_steps(self) -> list[dict]:
         return [s for s in self.steps if s["status"] == FAILED]
@@ -299,6 +302,15 @@ def open_release_files(hub: Connection, job: dict) -> list[dict]:
 
 # --- execução --------------------------------------------------------------
 
+def _save_progress(hub: Connection, check_run_id: int, steps: list[dict[str, Any]]) -> None:
+    """Os passos já terminados, para a tela mostrar o check ao vivo. É só enfeite: se não gravar, o check segue."""
+    try:
+        hub.execute("UPDATE check_runs SET progress = %s WHERE id = %s AND status = 'running'",
+                    (Jsonb([{k: s[k] for k in ("name", "status", "seconds")} for s in steps]), check_run_id))
+    except psycopg.Error as e:
+        log.warning("não gravei o andamento do check %s: %s", check_run_id, e)
+
+
 def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
     """O check da migration no escopo dela: parte da v0 do escopo e das versões que valem para ele."""
     return _execute_one(cfg, hub, provider, job, job["scope"], f"run_{job['check_run_id']}")
@@ -307,7 +319,7 @@ def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict
 def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict, scope: str,
                  database: str) -> Outcome:
     """O check num banco: copia o modelo dele (baseline + main até a vN), aplica, desfaz e reaplica."""
-    out = Outcome()
+    out = Outcome(on_step=lambda steps: _save_progress(hub, job["check_run_id"], steps))
     lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
                    timeout=cfg.step_timeout)
     labels = _labels(scope)
@@ -590,7 +602,7 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
         job = hub.execute(PICK.format(only=only), (only_check_run_id,) if only else ()).fetchone()
         if job is None:
             return False
-        hub.execute("UPDATE check_runs SET status = 'running', started_at = now() WHERE id = %s",
+        hub.execute("UPDATE check_runs SET status = 'running', started_at = now(), progress = '[]' WHERE id = %s",
                     (job["check_run_id"],))
         # O runner pegou: a requisição sai de awaiting_checks para checking (só se é o commit mais recente).
         hub.execute("""UPDATE requests SET status = 'checking', updated_at = now()
@@ -610,7 +622,7 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
         # Trava a migration: dois runners terminando checks da mesma rodada decidem um depois do outro.
         hub.execute("SELECT 1 FROM migrations WHERE id = %s FOR UPDATE", (job["migration_id"],))
         hub.execute(
-            """UPDATE check_runs SET status = %s, result = %s, log = %s, finished_at = now() WHERE id = %s""",
+            """UPDATE check_runs SET status = %s, result = %s, progress = NULL, log = %s, finished_at = now() WHERE id = %s""",
             (status, Jsonb(outcome.result()), "\n\n".join(outcome.log)[-LOG_LIMIT:], job["check_run_id"]))
         latest = hub.execute("SELECT max(id) AS id FROM migrations WHERE request_id = %s",
                              (job["request_id"],)).fetchone()["id"] == job["migration_id"]

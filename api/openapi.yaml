@@ -34,6 +34,8 @@ tags:
     description: Login com GitHub e sessão do hub.
   - name: users
     description: Usuário logado.
+  - name: overview
+    description: A home e as contagens.
   - name: lint
     description: Configuração do linter (tela Gestão).
   - name: tokens
@@ -1291,6 +1293,41 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /overview:
+    get:
+      tags: [overview]
+      operationId: getOverview
+      summary: A home
+      description: |
+        Quanto há em cada etapa, o que espera por quem chamou (conforme as permissões dele), as últimas requisições
+        dele, os bancos e o que aconteceu há pouco. Só leitura.
+      responses:
+        "200":
+          description: O resumo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Overview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /requests/counts:
+    get:
+      tags: [overview]
+      operationId: getRequestCounts
+      summary: Quantas requisições há em cada status
+      parameters:
+        - { name: mine, in: query, schema: { type: boolean, default: false }, description: Só as de quem chamou. }
+      responses:
+        "200":
+          description: Status sem nenhuma requisição não aparece.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counts]
+                properties:
+                  counts: { type: object, additionalProperties: { type: integer } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /requests:
     post:
@@ -3451,6 +3488,69 @@ components:
             automático fica para depois; por enquanto o DBA usa o "testar agora".
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
+    Overview:
+      type: object
+      required: [stages, waiting, waiting_total, mine, targets, events]
+      properties:
+        stages:
+          type: object
+          required: [in_checks, awaiting_dba, oldest_awaiting_dba, approved, open_requests, open_releases,
+                     pending_deploys, pending_targets]
+          properties:
+            in_checks: { type: integer, description: "Publicando, na fila ou rodando os checks." }
+            awaiting_dba: { type: integer }
+            oldest_awaiting_dba: { type: [string, "null"], format: date-time }
+            approved: { type: integer, description: Aprovadas que faltam mergear. }
+            open_requests: { type: integer, description: Mergeadas em versão ainda aberta. }
+            open_releases: { type: integer }
+            pending_deploys: { type: integer, description: "Versões pendentes, somadas em todos os bancos." }
+            pending_targets: { type: integer, description: Bancos com alguma versão pendente. }
+        waiting:
+          type: array
+          description: O que só anda se quem chamou agir. No máximo 12; o total vem em `waiting_total`.
+          items:
+            type: object
+            required: [kind, title, since, request_id, target_database_id, jira_key, who, irreversible, count, versions]
+            properties:
+              kind: { type: string, enum: [fix_request, review, drift_fix, merge, close_release, deploy] }
+              title: { type: string }
+              since: { type: [string, "null"], format: date-time }
+              request_id: { type: [integer, "null"], format: int64 }
+              target_database_id: { type: [integer, "null"], format: int64 }
+              jira_key: { type: [string, "null"] }
+              who: { type: [string, "null"], description: Quem pediu (review). }
+              irreversible: { type: boolean }
+              count: { type: [integer, "null"], description: Requisições na versão (close_release). }
+              versions: { type: array, items: { type: string }, description: As versões que já podem ir para o banco (deploy). }
+        waiting_total: { type: integer }
+        mine:
+          type: array
+          items:
+            type: object
+            required: [id, title, status, updated_at, release_label, missing_targets]
+            properties:
+              id: { type: integer, format: int64 }
+              title: { type: string }
+              status: { $ref: "#/components/schemas/RequestStatus" }
+              updated_at: { $ref: "#/components/schemas/Timestamp" }
+              release_label: { type: [string, "null"] }
+              missing_targets: { type: [integer, "null"], description: Em quantos bancos ainda falta. Nulo sem versão. }
+        targets:
+          type: array
+          items: { $ref: "#/components/schemas/TargetDatabase" }
+        events:
+          type: array
+          items:
+            type: object
+            required: [kind, title, who, at, request_id, target_database_id]
+            properties:
+              kind: { type: string, enum: [deployed, deploy_failed, rolled_back, merged, release_closed, approved, rejected] }
+              title: { type: string }
+              who: { type: [string, "null"], description: Nulo no que o hub fez sozinho e no merge. }
+              at: { $ref: "#/components/schemas/Timestamp" }
+              request_id: { type: [integer, "null"], format: int64 }
+              target_database_id: { type: [integer, "null"], format: int64 }
+
     LintLevel:
       type: string
       enum: ["off", warning, error]
@@ -3565,7 +3665,7 @@ components:
 
     CheckRun:
       type: object
-      required: [id, migration_id, scope, batch, status, requested_by, created_at]
+      required: [id, migration_id, scope, batch, status, requested_by, created_at, progress]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         migration_id: { type: integer, format: int64 }
@@ -3592,6 +3692,16 @@ components:
             `liquibase rollback-count-sql`; base da reversão da versão), `lint` e `warnings` (achados com `rule`, `level`,
             `message`, `statement`), `schema_diff` (antes → depois de aplicar) e `error` (quando o status é
             `error`).
+        progress:
+          type: [array, "null"]
+          description: Os passos já terminados, enquanto o check roda. Nulo na fila e depois que ele termina (aí vale o `result`).
+          items:
+            type: object
+            required: [name, status, seconds]
+            properties:
+              name: { type: string }
+              status: { type: string, enum: [passed, failed, skipped] }
+              seconds: { type: number }
         log: { type: [string, "null"] }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         started_at:

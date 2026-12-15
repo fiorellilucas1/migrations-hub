@@ -43,7 +43,7 @@ export const request = (over: Partial<Request> = {}): Request => ({
 });
 
 export const checkRun = (over: Partial<CheckRun> = {}): CheckRun => ({
-  id: 3, migration_id: 5, scope: "clientea", batch: over.id ?? 3, status: "succeeded", requested_by: null, created_at: NOW, finished_at: NOW, log: null,
+  id: 3, migration_id: 5, scope: "clientea", batch: over.id ?? 3, status: "succeeded", requested_by: null, created_at: NOW, finished_at: NOW, log: null, progress: null,
   result: {
     steps: [
       { name: "preparar", status: "passed", seconds: 1.2, detail: null },

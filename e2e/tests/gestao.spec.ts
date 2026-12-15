@@ -110,13 +110,13 @@ test("o gestor não tira o próprio acesso", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: "Cargo de hub-inicial" })).toBeDisabled();
 });
 
-test("quem não é gestor não vê a aba e /gestao volta para Requisições", async ({ page }) => {
+test("quem não é gestor não vê a aba e /gestao volta para o Início", async ({ page }) => {
   await page.getByRole("combobox", { name: "Trocar de usuário" }).selectOption({ label: `${ALVO} (dev)` });
   await expect(page.getByRole("status").filter({ hasText: `Você está como ${ALVO}` })).toBeVisible();
   await expect(page.getByRole("link", { name: "Gestão" })).toHaveCount(0);
 
   await page.goto("/gestao");
-  await expect(page.getByRole("heading", { name: "Requisições" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Início" })).toBeVisible();
   await expect(page).not.toHaveURL(/\/gestao$/);
 
   await page.getByRole("button", { name: /^Voltar para / }).click();
