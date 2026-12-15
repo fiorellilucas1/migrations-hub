@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import { GestaoCargos } from "../components/GestaoCargos";
 import { GestaoEscopos } from "../components/GestaoEscopos";
 import { GestaoAlertas } from "./GestaoAlertas";
 import { Switch } from "../components/Switch";
 import { useSession } from "../session";
+import { confirmLeave, useUnsaved } from "../unsaved";
 import type { Cargo, UserAdmin, UserChange } from "../types";
 
 const PER_PAGE = 8;
@@ -54,7 +56,11 @@ const tabFromHash = (): Tab => (Object.keys(TAB_HASH) as Tab[]).find((t) => TAB_
 
 export function Gestao() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
+  // Link para outra aba (/gestao#cargos) com a tela já aberta, ou o botão voltar.
+  const location = useLocation();
+  useEffect(() => { setTab(tabFromHash()); }, [location]);
   function pick(t: Tab) {
+    if (t === tab || !confirmLeave()) return;
     setTab(t);
     window.history.replaceState(null, "", TAB_HASH[t] ?? window.location.pathname);
   }
@@ -97,17 +103,20 @@ function GestaoUsuarios() {
     return () => clearTimeout(t);
   }, [query, search]);
 
+  const asked = useRef(0);  // só a resposta do último pedido vale: a de uma busca antiga não cobre a nova
   const load = useCallback(() => {
+    const n = ++asked.current;
     setLoading(true);
     api.listUsers({ q: search, page, perPage: PER_PAGE })
       .then((r) => {
+        if (n !== asked.current) return;
         setItems(r.items);
         setTotal(r.total);
         setBase((cur) => ({ ...cur, ...Object.fromEntries(r.items.map((u) => [u.id, u])) }));
         setError(null);
       })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (n === asked.current) setError(e.message); })
+      .finally(() => { if (n === asked.current) setLoading(false); });
   }, [search, page]);
   useEffect(load, [load]);
 
@@ -121,6 +130,8 @@ function GestaoUsuarios() {
     return Object.keys(diff).length ? [{ id: Number(id), ...diff } as UserChange] : [];
   }), [drafts, base]);
   const pending = changes.reduce((n, c) => n + Object.keys(c).length - 1, 0);
+
+  useUnsaved(pending > 0);
 
   const edit = (u: UserAdmin, next: Draft) => {
     setNotice(null);

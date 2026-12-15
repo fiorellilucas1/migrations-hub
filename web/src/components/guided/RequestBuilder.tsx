@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api } from "../../api";
 import { CodeEditor } from "../CodeEditor";
 import type { GuidedOp, RequestCreate, RequestJira, RequestPreview, ScopeItem, ScopeSchema, SqlInput, TargetDatabase } from "../../types";
@@ -57,7 +57,13 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     if (!draft) return;
     try { if (isBlank(v)) localStorage.removeItem(draft); else localStorage.setItem(draft, JSON.stringify(v)); } catch { /* cheio ou bloqueado */ }
   }, [v, draft]);
-  const discardDraft = () => { setActive(null); setError(null); setV(initial); };
+  const discardDraft = () => { setActive(null); setError(null); stash.current = {}; setV(initial); };
+  // O que foi escrito no outro modo: trocar de Guiado para SQL e voltar não apaga nada.
+  const stash = useRef<Partial<Record<"guided" | "sql", FormValue["input"]>>>({});
+  // Operação aberta no navegador do schema que ainda não foi para a requisição: enviar agora a deixaria para trás.
+  const [unsaved, setUnsaved] = useState(false);
+  const [warnUnsaved, setWarnUnsaved] = useState(false);
+  useEffect(() => { if (!unsaved) setWarnUnsaved(false); }, [unsaved]);
   const [active, setActive] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,12 +87,13 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     if ((guided && !guided.length) || (sql && (!sql.sql.trim() || !sql.rollback_sql.trim()))) {
       setPreview(null); setPreviewError(null); return;
     }
+    let alive = true;  // a resposta de uma prévia que já foi trocada por outra é descartada
     const t = setTimeout(() => {
       api.previewRequest(JSON.parse(bodyKey))
-        .then((p) => { setPreview(p); setPreviewError(null); })
-        .catch((e) => { setPreview(null); setPreviewError((e as Error).message); });
+        .then((p) => { if (alive) { setPreview(p); setPreviewError(null); } })
+        .catch((e) => { if (!alive) return; setPreview(null); setPreviewError((e as Error).message); });
     }, PREVIEW_DELAY_MS);
-    return () => clearTimeout(t);
+    return () => { alive = false; clearTimeout(t); };
   }, [bodyKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Escopos para o select (sem a lista, o escopo vira campo de texto) e o schema do escopo para navegar.
@@ -130,11 +137,14 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   }
   const switchMode = (mode: "guided" | "sql") => {
     setActive(null);
-    setV({ ...v, mode, input: mode === "guided" ? { operations: [] } : { sql: "", rollback_sql: "" } });
+    setError(null);
+    stash.current[v.mode] = v.input;
+    setV({ ...v, mode, input: stash.current[mode] ?? (mode === "guided" ? { operations: [] } : { sql: "", rollback_sql: "" }) });
   };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (guided && unsaved) { setWarnUnsaved(true); return; }
     if (sql) {
       const missing = [!sql.sql.trim() && "o SQL", !sql.rollback_sql.trim() && "o rollback"].filter(Boolean);
       if (missing.length) { setError(`Falta ${missing.join(" e ")} da migration.`); return; }
@@ -143,7 +153,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     setError(null);
     try {
       await onSubmit(toBody(v), v.jira);
-      if (draft) localStorage.removeItem(draft);
+      if (draft) { try { localStorage.removeItem(draft); } catch { /* bloqueado */ } }
     }
     catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
@@ -175,6 +185,11 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     </>
   );
 
+  // Enter num campo do schema (nome da coluna, busca) enviava o formulário inteiro, sem a operação que estava aberta.
+  const keepEnter = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
+  };
+
   const modeSwitch = !editing && (
     <div className="segmented" role="radiogroup" aria-label="Modo">
       <label className={guided ? "on" : ""}><input type="radio" name="mode" checked={!!guided} onChange={() => switchMode("guided")} /> Guiado</label>
@@ -184,13 +199,13 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
 
   return (
     <form className={`builder ${sql ? "sql" : ""}`} onSubmit={submit}>
-      <section className="stack" style={{ gap: 10 }} aria-label="Conteúdo da requisição">
+      <section className="stack" style={{ gap: 10 }} aria-label="Conteúdo da requisição" onKeyDown={keepEnter}>
         {modeSwitch}
         {guided && eff && (
           <SchemaBrowser key={v.scope} eff={eff} count={guided.length} onAdd={(ops) => { setOps([...guided, ...ops]); setActive(null); }}
             editing={active !== null && guided[active] ? { index: active, op: guided[active] } : null}
             onSave={(i, op) => { setOps(guided.map((x, k) => (k === i ? op : x))); setActive(null); }}
-            onCancelEdit={() => setActive(null)} />
+            onCancelEdit={() => setActive(null)} onPending={setUnsaved} />
         )}
         {guided && !eff && (
           <section className="panel schema-wait" role="status" aria-label="Lendo o schema">
@@ -240,6 +255,9 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           <div className="alert warn small" aria-label="Problemas na requisição">{preview.errors.map((e, i) => <div key={i}>{e}</div>)}</div>
         )}
         {previewError && <div className="alert warn small">{previewError}</div>}
+        {warnUnsaved && (
+          <div className="alert warn" role="alert">A operação aberta no schema ainda não foi adicionada. Adicione à requisição ou cancele antes de enviar.</div>
+        )}
         {error && <div className="alert bad" role="alert">{error}</div>}
         {needsJira && <span className="muted small">Vincule a demanda do Jira para enviar.</span>}
         {draft && !isBlank(v) && (

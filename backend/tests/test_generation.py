@@ -145,7 +145,7 @@ def test_default_rejeita_injecao(default):
 
 @pytest.mark.parametrize("default", [
     "0", "-1.5", "'ativo'", "'it''s'", "''", "true", "FALSE", "null",
-    "now()", "NOW()", "current_date", "current_timestamp", "gen_random_uuid()",
+    "now()", "NOW()", "current_date", "current_time", "localtime", "current_timestamp", "gen_random_uuid()",
 ])
 def test_default_aceita_literal_e_funcao(default):
     f = add_col({"name": "x", "data_type": "text", "default": default})
@@ -396,6 +396,15 @@ def test_sem_estado_lido_recusa_so_quem_precisa():
     generate(request_id=1, title="x", mode="guided", scope="whitelabel", author="dev-ana", facts=None,
              input={"operations": [{"type": "add_column", "table": "iam.member",
                                     "column": {"name": "email", "data_type": "text"}}]})
+
+
+def test_pk_em_coluna_serial_nova_nao_tira_o_not_null_no_rollback():
+    """serial nasce NOT NULL (identity): DROP NOT NULL nela, no rollback, falha no Postgres."""
+    f = gen("guided", {"operations": [
+        {"type": "add_column", "table": "iam.log", "column": {"name": "id", "data_type": "bigserial"}},
+        {"type": "add_primary_key", "table": "iam.log", "columns": ["id"], "name": "pk_log"},
+    ]}, title="PK no log", facts={})
+    assert "dropNotNullConstraint" not in f.content
 
 
 def test_serial_e_obrigatorio_e_sem_default():

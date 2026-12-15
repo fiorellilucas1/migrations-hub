@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { GuidedOp } from "../../types";
 import { DefaultInput } from "./ColumnType";
 import type { Col } from "./schema";
@@ -33,14 +33,17 @@ const LABEL: Record<string, string> = {
  * Editar uma coluna que já existe na mesma grade de "+ Coluna": nome, obrigatória e default. O hub transforma o
  * que mudou nas operações guiadas (renomear, obrigatória/opcional, default). O tipo só muda no modo SQL.
  */
-export function ColumnEdit({ table, col, onApply, onCancel }: {
+export function ColumnEdit({ table, col, onApply, onCancel, onDirty }: {
   table: string; col: Col; onApply: (ops: GuidedOp[]) => void; onCancel: () => void;
+  onDirty?: (dirty: boolean) => void;  // há mudança ainda não aplicada
 }) {
   const [name, setName] = useState(col.name);
   const [nullable, setNullable] = useState(col.nullable);
   const [def, setDef] = useState<string | null>(stripCast(col.default));
   const { ops, problems } = columnChanges(table, col, { name, nullable, def });
   const locked = col.primary_key || col.identity;
+  const dirty = ops.length > 0;
+  useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="draft panel" aria-label={`Editar coluna ${col.name}`}>
       <table className="col-grid">

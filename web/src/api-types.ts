@@ -1870,7 +1870,7 @@ export interface components {
             /** @default true */
             nullable: boolean;
             /** @description Só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou uma destas funções:
-             *     `now()`, `current_date`, `current_timestamp`, `localtimestamp`, `gen_random_uuid()`. Qualquer
+             *     `now()`, `current_date`, `current_time`, `current_timestamp`, `localtime`, `localtimestamp`, `gen_random_uuid()`. Qualquer
              *     outra expressão deixa a requisição em `generation_failed`, porque o Liquibase põe o valor no SQL
              *     sem escapar.
              *      */
@@ -4085,6 +4085,8 @@ export interface operations {
                 scope?: components["schemas"]["Scope"];
                 /** @description Só as requisições do usuário logado. */
                 mine?: boolean;
+                /** @description Busca no título, na chave do Jira e no login de quem pediu; um número (`17` ou `#17`) também acha a requisição pelo id. */
+                q?: string;
                 limit?: components["parameters"]["Limit"];
                 /** @description Valor de `next_cursor` da página anterior. */
                 cursor?: components["parameters"]["Cursor"];

@@ -96,9 +96,10 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [tries, setTries] = useState(0);  // muda a cada resposta: uma falha passageira não para a atualização sozinha
   const load = useCallback(() => api.getDrift(targetId)
-    .then((r) => { setLatest(r.latest); setHistory(r.history); setFix(r.fix); setKept(r.keep_request); setLoaded(true); })
-    .catch((e) => setError(e.message)), [targetId]);
+    .then((r) => { setError(null); setLatest(r.latest); setHistory(r.history); setFix(r.fix); setKept(r.keep_request); setLoaded(true); })
+    .catch((e) => setError(e.message)).finally(() => setTries((n) => n + 1)), [targetId]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (loaded) onLatest?.(latest); }, [latest, loaded, onLatest]);
@@ -108,11 +109,11 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
     if (!busy && !fixBusy) return;
     const t = setTimeout(load, POLL_MS);
     return () => clearTimeout(t);
-  }, [busy, fixBusy, latest, fix, load]);
+  }, [busy, fixBusy, latest, fix, load, tries]);
 
   async function request() {
     setError(null);
-    try { setLatest(await api.requestDrift(targetId)); load(); }
+    try { setLatest(await api.requestDrift(targetId)); await load(); }
     catch (e) { setError((e as Error).message); }
   }
 

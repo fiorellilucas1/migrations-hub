@@ -16,9 +16,10 @@ import { TargetDetail } from "./pages/TargetDetail";
 import { TargetList } from "./pages/TargetList";
 import { VersionMatrix } from "./pages/VersionMatrix";
 import { useSession } from "./session";
+import { confirmLeave } from "./unsaved";
 
 export function App() {
-  const { me, loading, reload } = useSession();
+  const { me, loading, reload, auth } = useSession();
   const { pathname } = useLocation();
   if (loading) return <main><p className="muted">Carregando…</p></main>;
   if (!me) return <Login />;
@@ -27,7 +28,7 @@ export function App() {
     <>
       <header className="topbar">
         <span className="brand"><Logo size={26} />Hub de migrations</span>
-        <nav>
+        <nav onClickCapture={(e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !confirmLeave()) e.preventDefault(); }}>
           <NavLink to="/" end>Requisições</NavLink>
           {me.can_create && <NavLink to="/requests/new">Nova</NavLink>}
           {me.role === "dba" && <NavLink to="/review">Fila do DBA</NavLink>}
@@ -39,7 +40,7 @@ export function App() {
         </nav>
         <div className="who">
           <UserSwitcher />
-          {!me.impersonated_by && <span className="muted small">{me.github_login}</span>}
+          {!me.impersonated_by && auth.mode !== "dev" && <span className="muted small">{me.github_login}</span>}
           <ThemeToggle />
           <button onClick={() => api.logout().finally(reload)}>Sair</button>
         </div>

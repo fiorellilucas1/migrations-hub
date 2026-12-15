@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /*
  * Cores no SQL e no diff, sem biblioteca: um tokenizador por regex que só separa comentário, texto,
@@ -50,9 +50,33 @@ export function highlightSql(sql: string): ReactNode[] {
   return out;
 }
 
-/** Bloco de SQL com cores. */
+/** Copia o texto. Sem a área de transferência (http fora do localhost, permissão negada), diz que não copiou. */
+export function CopyButton({ text, label = "Copiar o SQL" }: { text: string; label?: string }) {
+  const [state, setState] = useState<"idle" | "ok" | "fail">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  async function copy() {
+    let ok = false;
+    try { if (navigator.clipboard) { await navigator.clipboard.writeText(text); ok = true; } } catch { /* sem permissão */ }
+    setState(ok ? "ok" : "fail");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState("idle"), 1500);
+  }
+  return (
+    <button type="button" className="copy-btn" aria-label={label} onClick={copy}>
+      {state === "ok" ? "Copiado" : state === "fail" ? "Não copiou" : "Copiar"}
+    </button>
+  );
+}
+
+/** Bloco de SQL com cores e o botão de copiar. */
 export function SqlBlock({ sql }: { sql: string }) {
-  return <pre className="code">{highlightSql(sql)}</pre>;
+  return (
+    <div className="code-box">
+      <pre className="code">{highlightSql(sql)}</pre>
+      <CopyButton text={sql} />
+    </div>
+  );
 }
 
 /** Diff do schema: linhas com + em verde, com - em vermelho. */

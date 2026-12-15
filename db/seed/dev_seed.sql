@@ -18,6 +18,9 @@ INSERT INTO hub.users (github_id, github_login, name, role, can_approve, can_cre
     (1008, 'dev-igor-matos', 'Igor Matos', 'dev', false, true, false, false, false, false, false)
 ON CONFLICT (github_id) DO UPDATE
     SET github_login = EXCLUDED.github_login, name = EXCLUDED.name, role = EXCLUDED.role,
+        -- cargo e auto-aprovar voltam junto: com o role ou o can_approve do seed e o resto da Gestão, a linha violava
+        -- fk_users_cargo ou ck_users_self_approve_needs_approve, o hub-seed falhava e a hub-api não subia
+        cargo = EXCLUDED.role, can_self_approve = false,
         can_approve = EXCLUDED.can_approve, can_create = EXCLUDED.can_create, can_merge = EXCLUDED.can_merge,
         can_deploy_dev = EXCLUDED.can_deploy_dev, can_deploy_stg = EXCLUDED.can_deploy_stg,
         can_deploy_prod = EXCLUDED.can_deploy_prod, can_manage_users = EXCLUDED.can_manage_users;

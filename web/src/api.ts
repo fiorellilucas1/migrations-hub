@@ -87,7 +87,7 @@ export const api = {
   testAlert: (rule: AlertRuleIn, target: AlertTestTarget) =>
     call<AlertTestResult>("/alerts/test", { method: "POST", body: JSON.stringify({ rule, target }) }),
 
-  listRequests: (f: { status?: string; mine?: boolean; cursor?: string | null; limit?: number }) =>
+  listRequests: (f: { status?: string; mine?: boolean; q?: string; cursor?: string | null; limit?: number }) =>
     call<Page<Request>>(`/requests${qs({ ...f, limit: f.limit ?? 20 })}`),
   getRequest: (id: number) => call<RequestDetail>(`/requests/${id}`),
   previewRequest: (body: RequestCreate) =>

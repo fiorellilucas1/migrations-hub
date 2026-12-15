@@ -48,7 +48,8 @@ DEFAULT_LITERAL = re.compile(r"^(-?\d+(\.\d+)?|'([^'\\]|'')*'|true|false|null)$"
 # identity no createTable, mas no addColumn virava um inteiro comum, sem numeração).
 SERIAL_TYPES = {"smallserial": "smallint", "serial2": "smallint", "serial": "integer", "serial4": "integer",
                 "bigserial": "bigint", "serial8": "bigint"}
-DEFAULT_FUNCTIONS = {"now()", "current_date", "current_timestamp", "localtimestamp", "gen_random_uuid()"}
+DEFAULT_FUNCTIONS = {"now()", "current_date", "current_time", "current_timestamp", "localtime", "localtimestamp",
+                     "gen_random_uuid()"}
 
 SLUG_MAX = 40
 
@@ -347,7 +348,9 @@ def _guided_changes(operations: list[dict[str, Any]], facts: dict[str, Any] | No
             nullable[f"{tbl_name}.{op.get('column', '')}"] = t == "drop_not_null"
         elif t == "add_column":
             col = op.get("column") or {}
-            nullable[f"{tbl_name}.{col.get('name', '')}"] = bool(col.get("nullable", True))
+            # serial já nasce NOT NULL: a PK em cima dela não muda a nulabilidade (nem o rollback a devolve)
+            serial = str(col.get("data_type", "")).strip().lower() in SERIAL_TYPES
+            nullable[f"{tbl_name}.{col.get('name', '')}"] = bool(col.get("nullable", True)) and not serial
         elif t == "create_table":
             for c in op.get("columns") or []:
                 nullable[f"{tbl_name}.{c.get('name', '')}"] = bool(c.get("nullable", True)) and not c.get("primary_key")

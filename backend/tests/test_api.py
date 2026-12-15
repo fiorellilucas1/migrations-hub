@@ -122,6 +122,18 @@ def test_lista_filtros_e_cursor(client):
     assert seen == sorted(seen, reverse=True)
     assert seen[:3] == sorted(ids, reverse=True)  # os 3 mais novos vêm primeiro, sem repetir
 
+def test_lista_busca_por_titulo_login_e_numero(client):
+    login(client)
+    mark = uuid.uuid4().hex[:8]
+    rid = new_request(client, title=f"Busca {mark} 100%_x").json()["id"]
+    new_request(client, title=f"Outra {mark}")
+    find = lambda q: [i["id"] for i in client.get(f"{API}/requests", params={"q": q, "limit": 100}).json()["items"]]
+    assert find(f"busca {mark.upper()}") == [rid]
+    assert find(f"{mark} 100%_X") == [rid]
+    assert find(f"{mark} 1__%") == []          # % e _ são texto, não curinga
+    assert rid in find(f"#{rid}") and rid in find(str(rid))
+    assert rid in find("dev-ana")
+
 def test_logout(client):
     login(client)
     assert client.post(f"{API}/auth/logout").status_code == 204
