@@ -11,6 +11,7 @@ const base = (me: unknown) => [
   { path: "/target-databases", body: { items: TARGETS } },
   { path: "/target-databases/1/applied-migrations", body: { items: [applied(2), applied(1)] } },
   { path: "/target-databases/1/pending", body: { items: [pending(3)] } },
+  { path: "/target-databases/1/deploy-progress", body: { progress: null } },
   { path: /^\/deployments\?target_database_id=1/, body: { items: [deployment()], next_cursor: null } },
 ];
 

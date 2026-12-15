@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  AppliedMigration, CheckRun, Deployment, DriftCheck, DriftFix, PendingVersion, Request, RequestDetail, TargetDatabase, User,
+  AppliedMigration, CheckRun, Deployment, DeployProgress, DriftCheck, DriftFix, PendingVersion, Request, RequestDetail, TargetDatabase, User,
 } from "../types";
 
 /** Simula a API trocando o `fetch`: cada rota responde o que o teste mandar. Guarda as chamadas. */
@@ -93,6 +93,13 @@ export const deployment = (over: Partial<Deployment> = {}): Deployment => ({
   id: 50, migration_id: 101, version_number: 1, release_label: "1.1", target_database_id: 1, kind: "apply", status: "succeeded",
   executed_by: { id: 2, github_login: "dba-bia", name: "Bia" }, liquibase_deployment_id: "1234567890",
   log: "### liquibase update ...\nUPDATE SUMMARY", created_at: NOW, started_at: NOW, finished_at: NOW, ...over,
+});
+
+/** Um deploy grande no meio: 1.3 inteira e parte da 1.4. */
+export const progress = (over: Partial<DeployProgress> = {}): DeployProgress => ({
+  kind: "apply", status: "running", total: 83, done: 34,
+  releases: [{ release_id: 3, release_label: "1.3", total: 31, done: 31 }, { release_id: 4, release_label: "1.4", total: 52, done: 3 }],
+  current: { deployment_id: 84, request_id: 446, title: "Cria cupons", release_id: 4, release_label: "1.4" }, ...over,
 });
 
 // --- schema do escopo (modo guiado) ---
