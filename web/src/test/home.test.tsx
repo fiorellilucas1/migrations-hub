@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { initialsOf } from "../components/Person";
+import { GitHubAvatar, initialsOf } from "../components/Person";
 import { timeAgo } from "../time";
 import type { Overview } from "../types";
 import { ANA, BIA, checkRun, detail, fakeApi, TARGETS } from "./fakeApi";
@@ -103,5 +103,19 @@ describe("tempo e iniciais", () => {
     expect([at("2026-12-15T11:59:40Z"), at("2026-12-15T11:48:00Z"), at("2026-12-15T09:00:00Z"), at("2026-12-14T09:00:00Z"), at("2026-12-10T12:00:00Z"), timeAgo(null)])
       .toEqual(["agora", "há 12 min", "há 3 h", "ontem", "há 5 dias", "—"]);
     expect([initialsOf("dev-ana"), initialsOf("dba-yuri-feital"), initialsOf("x")]).toEqual(["AN", "YF", "X"]);
+  });
+});
+
+describe("foto do GitHub", () => {
+  it("mostra a foto pelo id e cai nas iniciais se ela não carrega ou se não há conta", () => {
+    const { container, rerender } = render(<GitHubAvatar id={1001} login="dev-ana" />);
+    const img = container.querySelector("img")!;
+    expect(img).toHaveAttribute("src", "https://avatars.githubusercontent.com/u/1001?s=56");
+    fireEvent.error(img);
+    expect(container).toHaveTextContent("AN");
+    rerender(<GitHubAvatar id={1002} login="dba-bia" />);
+    expect(container.querySelector("img")).toBeInTheDocument();
+    rerender(<GitHubAvatar id={-1} login="admin" />);
+    expect(container.querySelector("img")).toBeNull();
   });
 });
