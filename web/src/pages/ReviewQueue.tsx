@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { SqlBlock } from "../components/Code";
 import { batchesOf, resultOf } from "../components/CheckRunView";
+import { Pager } from "../components/Pager";
 import { useSession } from "../session";
 import type { CheckRun, DriftFix, Page, RequestDetail, ReviewQueueItem } from "../types";
 
@@ -65,6 +66,7 @@ export function ReviewQueue() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
   // A API devolve a fila em páginas por cursor; junta todas, e a paginação da tela é feita aqui.
   const load = useCallback(async () => {
     try {
@@ -86,9 +88,12 @@ export function ReviewQueue() {
   if (error) return <div className="alert bad">{error}</div>;
   if (!items) return <p className="muted">Carregando…</p>;
 
-  const pages = Math.max(1, Math.ceil(items.length / PER_PAGE));
+  const term = query.trim().toLowerCase();
+  const found = !term ? items : items.filter(({ request: r }) =>
+    [`#${r.id}`, r.title, r.scope, r.requester.github_login, r.jira?.key ?? ""].some((s) => s.toLowerCase().includes(term)));
+  const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
   const at = Math.min(page, pages);
-  const pageItems = items.slice((at - 1) * PER_PAGE, at * PER_PAGE);
+  const pageItems = found.slice((at - 1) * PER_PAGE, at * PER_PAGE);
   const current = pageItems.find((i) => i.request.id === selected) ?? pageItems[0] ?? null;
   const goTo = (n: number) => { setPage(n); setSelected(null); };
   return (
@@ -101,7 +106,12 @@ export function ReviewQueue() {
       {!items.length ? <section className="panel"><p className="muted">Nada para revisar.</p></section> : (
         <div className="queue-layout">
           <nav className="queue-list" aria-label="Requisições aguardando decisão">
-            <span className="eyebrow">Aguardando decisão · {items.length}</span>
+            <span className="eyebrow">Aguardando decisão · {term ? `${found.length} de ${items.length}` : items.length}</span>
+            {(items.length > PER_PAGE || query) && (
+              <input type="search" className="queue-search" aria-label="Buscar na fila" placeholder="Buscar: título, #17, escopo, autor…"
+                value={query} onChange={(e) => { setQuery(e.target.value); goTo(1); }} />
+            )}
+            {!found.length && <p className="muted small" style={{ margin: 0, padding: "8px 10px" }}>Nada na fila com “{query.trim()}”.</p>}
             {pageItems.map((item) => {
               const { request: r } = item;
               const f = flags(item);
@@ -113,9 +123,9 @@ export function ReviewQueue() {
                     <strong className="ellipsis">#{r.id} {r.title}</strong>
                     <span className="muted small" style={{ flex: "none" }}>{waiting(item.migration.created_at)}</span>
                   </span>
-                  <span className="row" style={{ gap: 6 }}>
+                  <span className="row queue-meta">
                     <span className={`badge ${scopeKind(r.scope) === "client" ? "scope" : ""}`} title={describeScope(r.scope)}>{r.scope}</span>
-                    <span className="small">{r.requester.github_login}</span>
+                    <span className="small ellipsis queue-who" title={r.requester.github_login}>{r.requester.github_login}</span>
                     <span className="row" style={{ gap: 4, marginLeft: "auto" }}>
                       {f.irreversible && <span className="badge warn">irreversível</span>}
                       {f.warnings.length > 0 && !f.irreversible && <span className="badge warn">aviso</span>}
@@ -125,19 +135,7 @@ export function ReviewQueue() {
                 </button>
               );
             })}
-            {items.length > PER_PAGE && (
-              <div className="queue-pager">
-                <span className="muted small">{(at - 1) * PER_PAGE + 1}–{Math.min(items.length, at * PER_PAGE)} de {items.length}</span>
-                <div className="row" style={{ gap: 6 }} role="group" aria-label="Paginação">
-                  <button type="button" disabled={at <= 1} onClick={() => goTo(at - 1)}>Anterior</button>
-                  {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
-                    <button key={n} type="button" className={n === at ? "current" : undefined}
-                      aria-current={n === at ? "page" : undefined} onClick={() => goTo(n)}>{n}</button>
-                  ))}
-                  <button type="button" disabled={at >= pages} onClick={() => goTo(at + 1)}>Próxima</button>
-                </div>
-              </div>
-            )}
+            {found.length > PER_PAGE && <Pager compact page={at} perPage={PER_PAGE} total={found.length} onPage={goTo} />}
           </nav>
           {current && <QueuePreview key={current.migration.id} item={current} />}
         </div>
@@ -160,7 +158,7 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
     <section className="queue-preview" aria-label={`Resumo da requisição ${r.id}`}>
       <header className="queue-preview-head">
         <div className="stack" style={{ gap: 4, flex: "1 1 0", minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: 17 }}>#{r.id} {r.title}</h2>
+          <h2 className="clamp" title={r.title} style={{ margin: 0, fontSize: 17 }}>#{r.id} {r.title}</h2>
           <span className="muted small">
             {r.requester.github_login} · {r.mode === "guided" ? "guiado" : "SQL"} · commit <code>{m.commit_sha.slice(0, 7)}</code> · {r.scope}
           </span>

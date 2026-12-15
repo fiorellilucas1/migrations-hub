@@ -68,6 +68,19 @@ def test_manter_cria_a_requisicao_e_recusa_a_correcao(hub):
     assert again.status_code == 409 and f"#{body['id']}" in again.json()["detail"]
 
 
+def test_correcao_reaberta_nao_desfaz_o_drift_mantido(hub):
+    """Uma correção aberta depois do Manter (comparação diária de antes desta regra) sai da fila e não é aprovada."""
+    dev, dba = target(hub, "dev"), client_as(hub, 1002)
+    drifted(hub, dev)
+    rid = keep(dba, dev).json()["id"]
+    fix = drifted(hub, dev)
+    assert fix not in [f["id"] for f in dba.get(f"{API}/drift-fixes").json()["items"]]
+    r = dba.post(f"{API}/drift-fixes/{fix}/decision", json={"decision": "approved"})
+    assert r.status_code == 409 and f"#{rid}" in r.json()["detail"]
+    sql(hub, "UPDATE requests SET status = 'rejected' WHERE id = %s", (rid,))      # desistiu de manter: volta a valer
+    assert fix in [f["id"] for f in dba.get(f"{API}/drift-fixes").json()["items"]]
+
+
 def test_manter_vale_para_o_vermelho(hub):
     dev = target(hub, "dev")
     drifted(hub, dev, color="red")

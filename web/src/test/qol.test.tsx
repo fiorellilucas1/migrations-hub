@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { pageNumbers } from "../components/Pager";
 import { effective } from "../components/guided/schema";
 import type { GuidedOp, ScopeSchema } from "../types";
 import { ANA, BIA, checkRun, detail, DEV_USERS, fakeApi, request, SCHEMA_MIN, SCHEMA_ROUTE } from "./fakeApi";
@@ -165,5 +166,29 @@ describe("alterações não salvas na Gestão", () => {
     expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Matriz" }));   // nada pendente: não pergunta mais
     expect(confirm).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("muito volume", () => {
+  it("a paginação mostra só as pontas e as vizinhas", () => {
+    expect(pageNumbers(1, 7)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(pageNumbers(1, 51)).toEqual([1, 2, 3, 4, 5, null, 51]);
+    expect(pageNumbers(26, 51)).toEqual([1, null, 25, 26, 27, null, 51]);
+    expect(pageNumbers(51, 51)).toEqual([1, null, 47, 48, 49, 50, 51]);
+  });
+
+  it("a fila com 354 requisições tem poucos botões e busca", async () => {
+    const items = Array.from({ length: 354 }, (_, i) => ({ request: request({ id: i + 1, title: `Carga ${i + 1}` }),
+      migration: { ...detail().migrations[0], id: i + 1, request_id: i + 1 } }));
+    fakeApi([{ path: "/me", body: BIA }, { path: "/auth/dev-users", body: DEV_USERS }, { path: "/drift-fixes", body: { items: [] } },
+      { path: /^\/review-queue/, body: { items, next_cursor: null } }, { path: /^\/requests\/\d+/, body: detail() }]);
+    renderAt("/review");
+    const pager = await screen.findByRole("navigation", { name: "Paginação" });
+    expect(within(pager).getAllByRole("button")).toHaveLength(8);
+    await userEvent.click(within(pager).getByRole("button", { name: "51" }));
+    expect(screen.getByText("351–354 de 354")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Buscar na fila" }), "#200");
+    expect(screen.getByText("Aguardando decisão · 1 de 354")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /#200 Carga 200/ })).toBeInTheDocument();
   });
 });

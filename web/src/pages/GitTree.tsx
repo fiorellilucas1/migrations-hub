@@ -3,12 +3,15 @@ import { covers, describeScope } from "../scope";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ReleasesPanel } from "../components/ReleasesPanel";
+import { Pager } from "../components/Pager";
 import { StatusBadge } from "../components/StatusBadge";
 import { releaseName } from "../release";
 import type { GitBranch, GitCommit, GitTree as Tree, TargetDatabase } from "../types";
 
 /** Quantos commits de uma branch aparecem antes do "+ N commits". */
 const SHOWN_COMMITS = 3;
+/** Requisições (branches) por página da árvore. */
+const PER_PAGE = 50;
 const X_MAIN = 18;
 const X_BRANCH = 42;
 const ROW = 30;
@@ -96,6 +99,7 @@ export function GitTree() {
   const [opened, setOpened] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
   const reload = () => api.gitTree().then(setData).catch((e) => setError(e.message));
   useEffect(() => { reload(); }, []);
 
@@ -110,13 +114,16 @@ export function GitTree() {
   if (error) return <div className="alert bad">{error}</div>;
   if (!data) return <p className="muted">Carregando…</p>;
 
-  const rows = rowsOf(branches, showCommits, opened, expanded);
+  const pages = Math.max(1, Math.ceil(branches.length / PER_PAGE));
+  const at = Math.min(page, pages);
+  const visible = branches.slice((at - 1) * PER_PAGE, at * PER_PAGE);
+  const rows = rowsOf(visible, showCommits, opened, expanded);
   const toggle = (id: number) => {
     const next = new Set(opened);
     if (next.has(id)) next.delete(id); else next.add(id);
     setOpened(next);
   };
-  const current = branches.find((b) => b.request_id === selected) ?? branches[0];
+  const current = visible.find((b) => b.request_id === selected) ?? visible[0];
   const openCount = data.branches.filter((b) => !isMerged(b)).length;
 
   return (
@@ -132,8 +139,8 @@ export function GitTree() {
             <label className="row small" style={{ gap: 6 }}>
               <input type="checkbox" checked={showCommits} onChange={(e) => setShowCommits(e.target.checked)} /> mostrar todos os commits
             </label>
-            <input aria-label="Filtrar por escopo" className="mono" placeholder="whitelabel ou o cliente" value={scope} onChange={(e) => setScope(e.target.value)} />
-            <input aria-label="Buscar na árvore" placeholder="Buscar: #17, 1.2, DB-290, autor…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input aria-label="Filtrar por escopo" className="mono" placeholder="whitelabel ou o cliente" value={scope} onChange={(e) => { setScope(e.target.value); setPage(1); }} />
+            <input aria-label="Buscar na árvore" placeholder="Buscar: #17, 1.2, DB-290, autor…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
           </span>
         </div>
       </div>
@@ -196,6 +203,7 @@ export function GitTree() {
               </div>
             );
           })}
+          {branches.length > PER_PAGE && <Pager page={at} perPage={PER_PAGE} total={branches.length} onPage={setPage} />}
         </section>
 
         {current && <BranchPanel b={current} targets={data.targets} />}
