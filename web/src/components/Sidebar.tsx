@@ -5,7 +5,7 @@ import { useSession } from "../session";
 import { confirmLeave } from "../unsaved";
 import { Icon, type IconName } from "./Icon";
 import { Logo } from "./Logo";
-import { initialsOf } from "./Person";
+import { GitHubAvatar } from "./Person";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserSwitcher } from "./UserSwitcher";
 
@@ -60,7 +60,9 @@ export function Sidebar() {
         <Item to="/integrar" icon="plug" label="Integrações" />
       </nav>
       <div className="side-user">
-        <span className="side-me"><span className="avatar" aria-hidden="true">{initialsOf(me.github_login)}</span>
+        <span className="side-me">
+          {/* No modo dev o github_id é inventado: a foto seria de um desconhecido. */}
+          <GitHubAvatar id={auth.mode === "dev" ? null : me.github_id} login={me.github_login} />
           {(me.impersonated_by || auth.mode === "dev") ? null : <span className="ellipsis" title={me.github_login}>{me.github_login}</span>}
           <UserSwitcher />
         </span>
