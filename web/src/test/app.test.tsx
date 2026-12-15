@@ -535,6 +535,23 @@ describe("linha do tempo e passos e log", () => {
     expect([...card.querySelectorAll(".seg")].map((s) => s.className)).toEqual(["seg ok", "seg ok", "seg na", "seg na", "seg na", "seg na"]);
   });
 
+  it("com check na fila ou rodando, Rodar checks trava e mostra o andamento", async () => {
+    const at = (status: "queued" | "running" | "succeeded") => {
+      const d = detail(); d.migrations[0].check_runs = [checkRun({ id: 9, status, result: null })];
+      return d;
+    };
+    for (const [status, name] of [["queued", "Na fila…"], ["running", "Rodando checks…"]] as const) {
+      fakeApi([...base(BIA), { path: "/requests/7", body: at(status) }]);
+      const { unmount } = renderAt("/requests/7");
+      expect(await screen.findByRole("button", { name })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Rodar checks" })).not.toBeInTheDocument();
+      unmount();
+    }
+    fakeApi([...base(BIA), { path: "/requests/7", body: at("succeeded") }]);
+    renderAt("/requests/7");
+    expect(await screen.findByRole("button", { name: "Rodar checks" })).toBeEnabled();
+  });
+
   it("check na fila avisa nos passos", async () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "awaiting_checks", migrations: [{ ...detail().migrations[0],
       check_runs: [checkRun({ status: "queued", result: null, log: null, finished_at: null })] }] }) }]);

@@ -997,6 +997,11 @@ select.role.changed { border-color: var(--warn-mark); }
 @keyframes dip { 0%, 44%, 70%, 100% { transform: none; } 50% { transform: translateY(3px); } }
 @keyframes shine { to { transform: translateX(100%); } }
 @keyframes shapes { 0%, 100% { transform: none; } 50% { transform: translateY(-12px) rotate(90deg); } }
+/* Botão travado porque o que ele faz já está andando: rodante e um brilho passando. */
+button.working:disabled { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 10px; opacity: 1; cursor: progress; background: var(--accent-wash); }
+button.working .spinner { width: 15px; height: 15px; }
+button.working::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--accent-soft), transparent); opacity: .7; animation: shine 1.8s ease-in-out infinite; pointer-events: none; }
+button.working > * { position: relative; z-index: 1; }
 .enter { animation: enter .3s cubic-bezier(.2, .7, .2, 1) both; }
 .skeleton { display: grid; }
 .skeleton-row { display: grid; grid-template-columns: 5fr 2fr 2fr; gap: 24px; align-items: center; padding: 23px 16px; border-bottom: 1px solid var(--line); }
