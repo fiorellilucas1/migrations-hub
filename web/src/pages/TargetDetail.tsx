@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { DropDeploy } from "../components/DropDeploy";
 import { SqlBlock } from "../components/Code";
 import { fmtTime } from "../components/CheckRunView";
 import { DriftBadge, DriftPanel } from "../components/DriftPanel";
@@ -79,6 +80,7 @@ export function TargetDetail() {
   const isDba = me?.role === "dba";
   const canDeploy = !!me?.[`can_deploy_${target.environment}`];
   const running = busy(history);
+  const now = history.find((d) => d.status === "running");
 
   // Alvo do deploy: a versão pendente escolhida (padrão: a última), pela última requisição dela. Roda tudo da primeira
   // pendente até ela, uma versão inteira por vez.
@@ -110,7 +112,7 @@ export function TargetDetail() {
   return (
     <>
       <div className="page-head">
-        <span className="crumb"><Link to="/databases">bancos</Link> / {target.client} / {target.environment}</span>
+        <span className="crumb"><Link to="/databases">Bancos</Link> / {target.client} / {target.environment}</span>
         <div className="row">
           <h1>{target.client}/{target.environment}</h1>
           <span className={`badge ${target.environment === "prod" ? "env-prod" : ""}`}>{target.environment}</span>
@@ -130,7 +132,13 @@ export function TargetDetail() {
         <section className="panel" aria-label="Versões">
           <div className="row"><h2 style={{ margin: 0 }}>Versões</h2>
             {pending.length > 0 && <span className="muted small">clique numa pendente para escolher até onde aplicar</span>}</div>
-          {running && <p className="muted small">Há deploy na fila ou rodando neste banco; a tela atualiza sozinha.</p>}
+          {running && (
+            <div className="deploying" role="status">
+              {now && <DropDeploy label={now.release_label ?? `v${now.version_number}`} />}
+              <div><strong>{now ? (now.kind === "rollback" ? "Desfazendo" : "Aplicando") + ` a ${now.release_label ?? `v${now.version_number}`}` : "Deploy na fila"}</strong>
+                <span className="muted small">A tela atualiza sozinha.</span></div>
+            </div>
+          )}
           {error && <div className="alert warn" role="status">Não deu para atualizar: {error}{running ? " Tentando de novo…" : ""}</div>}
           {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
 

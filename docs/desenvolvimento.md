@@ -17,9 +17,10 @@ backend/
                             deployments (bancos, deploy, rollback de emergência, matriz)
     git/                    GitProvider e o provider local
     worker.py               fila de publicação (hub-worker)
-    runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), liquibase, schema, run
+    runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), house (regras da casa), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (conexão cadastrada ou variável de ambiente), run,
                             baseline (v0 dos bancos cadastrados), drift_job (comparação de drift com a fila vazia)
+    overview.py             a home: etapas, o que espera por cada pessoa (pelas permissões), eventos e bancos
     secrets.py              cifra das senhas dos bancos (Fernet, HUB_SECRETS_KEY)
     baselines.py            baseline (versão 0) de cada escopo no repositório de changelogs
     drift.py                drift (função pura): dois pg_dump -> diferenças por objeto e o SQL de volta e de aceite
@@ -154,15 +155,17 @@ npx @redocly/cli@1.25.0 lint api/openapi.yaml
 
 ## Mudar o lint do runner
 
-O lint fica em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py) e tem duas partes:
+O lint fica em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py). O nível de cada regra é lido do banco a cada check ([`lint_rules.py`](../backend/app/lint_rules.py)) e muda em Gestão → Linter. São três partes:
 
 - **[Squawk](https://squawkhq.com)**, um linter de migrations do Postgres. O binário entra na imagem do runner ([`runner.Dockerfile`](../backend/runner.Dockerfile)) com versão fixa (`SQUAWK_VERSION`) e o sha256 do release conferido no build. Roda pela entrada padrão, com saída JSON, `--pg-version` do `check-db` e `--assume-in-transaction` (o Liquibase aplica cada changeset numa transação, então o Squawk entende a tabela criada na mesma migration). Sem essa flag quando o SQL tem `CONCURRENTLY`, que roda fora de transação.
-  - `SQUAWK_EXCLUDED`: regras desligadas (timeouts, `prefer-robust-stmts`, as de estilo de tipo e `ban-drop-table`, `ban-drop-column` e `ban-drop-schema`, que a regra `irreversible` já acusa).
-  - `SQUAWK_ERRORS`: regras que reprovam (`adding-required-field`, `syntax-error`). O resto é aviso.
-  - Se o Squawk não rodar, o check termina em `error` (problema do hub), no passo lint.
+  - `GROUPS`, em `lint_rules.py`: o catálogo, com o grupo, o texto da tela e o nível de fábrica de cada regra. `hub.lint_levels` só guarda o que foi mudado.
+  - `ALLOWED`: os níveis das regras travadas (`irreversible` e `syntax-error`).
 - **`irreversible`**, regra própria por regex. Fica porque é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
+- **Regras da casa** (`hub.lint_house_rules`), no motor [`house.py`](../backend/app/runner/house.py): lê os objetos do SQL (com tipo de coluna, chave primária, comentário e restrição sem nome) e confere as regras montadas na tela (`params`) e as de expressão regular (`pattern`). Para uma conferência nova: `KINDS` e `guided_problem` em `house.py`, a frase e o exemplo em [`lint_guided.py`](../backend/app/lint_guided.py), `CHECKS` em `web/src/lint.ts`, o `kind` em `schemas.py`, no contrato e no CHECK da tabela. Um teste confere que o exemplo de cada uma passa e acusa de verdade. Roda num processo à parte, com 2 s por regra, porque a expressão regular é escrita por uma pessoa. A tela de requisição e a prévia do MCP usam o mesmo motor ([`standards.py`](../backend/app/standards.py)); o nome sugerido no guiado sai do padrão em `web/src/standards.ts`.
 
-Para trocar a versão do Squawk: mude `SQUAWK_VERSION` e `SQUAWK_SHA256` (o sha256 do `squawk-linux-musl-x64` no release). Os testes ficam em `tests/test_runner_unit.py`; os do Squawk só rodam na imagem do runner (no container da API são pulados).
+Se o Squawk ou uma regra da casa não rodar, o check termina em `error` (problema do hub, não reprova), no passo lint, com o nome da regra no log.
+
+Para trocar a versão do Squawk: mude `SQUAWK_VERSION` e `SQUAWK_SHA256` (o sha256 do `squawk-linux-musl-x64` no release) e ponha as regras novas em `GROUPS`; um teste confere que o Squawk da imagem conhece todas as do catálogo. Os testes ficam em `tests/test_runner_unit.py`, `test_lint_house.py` e `test_lint_api.py`; os do Squawk só rodam na imagem do runner (no container da API são pulados).
 
 ## Front
 

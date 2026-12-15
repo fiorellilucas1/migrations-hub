@@ -1,11 +1,13 @@
-"""Lint do SQL que o Liquibase vai executar (saída do update-sql): o Squawk mais uma regra própria.
+"""Lint do SQL que o Liquibase vai executar (saída do update-sql): o Squawk, a regra `irreversible` e as da casa.
 
-Nível `error` reprova o check; `warning` só aparece para o DBA.
+Nível `error` reprova o check; `warning` só aparece para o DBA. O nível de cada regra vem da configuração
+(app/lint_rules.py, Gestão → Linter).
 
 - Squawk (binário na imagem do runner): roda com `--assume-in-transaction`, porque o Liquibase aplica cada
   changeset numa transação; assim ele entende a tabela criada na mesma migration. Sem a flag quando o SQL tem
-  `CONCURRENTLY`, que o hub roda fora de transação. Todo achado é `warning`, menos os de `SQUAWK_ERRORS`.
+  `CONCURRENTLY`, que o hub roda fora de transação. As regras desligadas nem rodam.
 - `irreversible` (própria): é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
+- As regras da casa (house.py): nomes, trechos obrigatórios e trechos proibidos.
 """
 from __future__ import annotations
 
@@ -15,19 +17,14 @@ import shutil
 import subprocess
 from dataclasses import asdict, dataclass
 
-ERROR, WARNING = "error", "warning"
+from ..lint_rules import ERROR, IRREVERSIBLE as IRREVERSIBLE_RULE, OFF, SQUAWK_RULES, WARNING, LintConfig
+from . import house
+from .house import HouseRulesError
+
+FACTORY = LintConfig()
 
 SQUAWK_BIN = "squawk"
 SQUAWK_TIMEOUT = 30
-# Regras do Squawk que reprovam o check. As outras viram aviso.
-SQUAWK_ERRORS = {"adding-required-field", "syntax-error"}
-# Desligadas: timeouts (o lugar é o deployer, não cada migration), robust-stmts (só faz sentido fora de
-# transação), as de estilo de tipo (convenção do time, decidido em 28/11) e os DROP que a regra própria
-# `irreversible` já acusa (senão o mesmo comando aparece duas vezes).
-SQUAWK_EXCLUDED = ("require-lock-timeout", "require-statement-timeout", "require-timeout-settings",
-                   "prefer-robust-stmts", "prefer-text-field", "prefer-bigint-over-int",
-                   "prefer-bigint-over-smallint", "prefer-timestamp-tz", "ban-char-field",
-                   "ban-drop-table", "ban-drop-column", "ban-drop-schema")
 
 
 class SquawkError(Exception):
@@ -96,8 +93,9 @@ IRREVERSIBLE = re.compile(r"^(DROP\s+TABLE|DROP\s+SCHEMA|TRUNCATE)\b|\bDROP\s+CO
 CONCURRENTLY = re.compile(r"\bCONCURRENTLY\b", re.I)
 
 
-def _own_rules(sql: str) -> list[Finding]:
-    return [Finding("irreversible", WARNING, "Operação irreversível: o rollback recria a estrutura, mas não os dados",
+def _own_rules(sql: str, config: LintConfig = FACTORY) -> list[Finding]:
+    return [Finding(IRREVERSIBLE_RULE, config.level(IRREVERSIBLE_RULE),
+                    "Operação irreversível: o rollback recria a estrutura, mas não os dados",
                     _short(s))
             for s in split_statements(sql) if IRREVERSIBLE.search(_norm(s))]
 
@@ -113,8 +111,14 @@ def _statement_around(sql: str, line: int, column: int) -> str:
     return _short(text)
 
 
-def squawk_command(sql: str, pg_version: str | None = None) -> list[str]:
-    cmd = [SQUAWK_BIN, "--reporter", "json", f"--exclude={','.join(SQUAWK_EXCLUDED)}"]
+def squawk_command(sql: str, pg_version: str | None = None, config: LintConfig = FACTORY) -> list[str]:
+    off = [k for k in SQUAWK_RULES if config.level(k) == OFF]
+    on = [k for k in SQUAWK_RULES if config.level(k) != OFF]   # as opcionais do Squawk só rodam com --include
+    cmd = [SQUAWK_BIN, "--reporter", "json"]
+    if off:
+        cmd.append(f"--exclude={','.join(off)}")
+    if on:
+        cmd.append(f"--include={','.join(on)}")
     if not CONCURRENTLY.search(sql):
         cmd.append("--assume-in-transaction")
     if pg_version:
@@ -122,10 +126,10 @@ def squawk_command(sql: str, pg_version: str | None = None) -> list[str]:
     return cmd
 
 
-def squawk(sql: str, pg_version: str | None = None) -> list[Finding]:
+def squawk(sql: str, pg_version: str | None = None, config: LintConfig = FACTORY) -> list[Finding]:
     if shutil.which(SQUAWK_BIN) is None:
         raise SquawkError("squawk não está instalado na imagem do runner")
-    cmd = squawk_command(sql, pg_version)
+    cmd = squawk_command(sql, pg_version, config)
     try:
         # cwd "/": o Squawk procura um .squawk.toml subindo a partir da pasta atual; aqui não deve achar nenhum.
         r = subprocess.run(cmd, input=sql, capture_output=True, text=True, timeout=SQUAWK_TIMEOUT, cwd="/")
@@ -141,11 +145,19 @@ def squawk(sql: str, pg_version: str | None = None) -> list[Finding]:
     for v in items:
         rule = v["rule_name"]
         message = v["message"] + (f". {v['help']}" if v.get("help") else "")
-        out.append(Finding(rule, ERROR if rule in SQUAWK_ERRORS else WARNING, message,
+        out.append(Finding(rule, config.level(rule), message,
                            _statement_around(sql, v.get("line", 0), v.get("column", 0))))
     return out
 
 
-def lint(sql: str, pg_version: str | None = None) -> list[Finding]:
-    """Achados do Squawk e da regra própria. Levanta SquawkError se o Squawk não rodar."""
-    return squawk(sql, pg_version) + _own_rules(sql)
+def _without_title(sql: str) -> str:
+    """Sem o título da requisição, que o Liquibase escreve como comentário na primeira linha do changeset: ele contaria
+    como o "comentário no topo" da primeira function."""
+    first, _, rest = sql.lstrip().partition("\n")
+    return rest if first.startswith("-- ") else sql
+
+
+def lint(sql: str, pg_version: str | None = None, config: LintConfig = FACTORY) -> list[Finding]:
+    """Todos os achados. Levanta SquawkError ou HouseRulesError se uma das partes não rodar."""
+    return (squawk(sql, pg_version, config) + _own_rules(sql, config)
+            + [Finding(**f) for f in house.run(_without_title(sql), config.house)])

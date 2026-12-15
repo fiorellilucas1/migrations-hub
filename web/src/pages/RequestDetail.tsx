@@ -5,12 +5,14 @@ import { batchesOf, fmtTime, pickRun, resultOf } from "../components/CheckRunVie
 import { DiffBlock, SqlBlock } from "../components/Code";
 import { DecisionForm } from "../components/DecisionForm";
 import { HoldButton } from "../components/HoldButton";
+import { LiveCheck } from "../components/LiveCheck";
 import { JiraCard } from "../components/jira/JiraCard";
 import { RequestTimeline } from "../components/RequestTimeline";
 import { StatusBadge } from "../components/StatusBadge";
 import { StepsLog } from "../components/StepsLog";
 import { Tabs, type Tab } from "../components/Tabs";
 import { useSession } from "../session";
+import { timeAgo } from "../time";
 import { usePageTitle } from "../title";
 import type { CheckRun, MigrationWithRuns, RequestDetail as Detail } from "../types";
 
@@ -106,7 +108,7 @@ export function RequestDetail() {
   return (
     <>
       <div className="page-head">
-        <span className="crumb"><Link to="/">requisições</Link> / #{req.id}</span>
+        <span className="crumb"><Link to="/requests">Requisições</Link></span>
         <div className="row">
           <h1 className="clamp" title={req.title}>#{req.id} {req.title}</h1>
           <StatusBadge status={req.status} />
@@ -120,7 +122,7 @@ export function RequestDetail() {
             ? <a className="mono" href={`${jiraBase}/browse/${req.jira.key}`} target="_blank" rel="noopener noreferrer">{req.jira.key}</a>
             : <code>{req.jira.key}</code>}</>}
           {req.branch && <> · branch <code>{req.branch}</code></>}
-          {latest && <> · commit <code>{latest.commit_sha.slice(0, 10)}</code></>} · atualizada {fmtTime(req.updated_at)}
+          {latest && <> · commit <code>{latest.commit_sha.slice(0, 10)}</code></>} · <span title={fmtTime(req.updated_at)}>atualizada {timeAgo(req.updated_at)}</span>
         </span>
       </div>
 
@@ -143,7 +145,8 @@ export function RequestDetail() {
           {latest?.check_outdated && !inProgress(req) && ["awaiting_dba", "approved"].includes(req.status) && (
             <div className="alert warn">Check desatualizado: a main ou a versão da demanda mudou depois dele. Use "Rodar checks" para poder aprovar.</div>
           )}
-          {inProgress(req) && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
+          <LiveCheck run={run} />
+          {inProgress(req) && run?.status !== "running" && run?.status !== "queued" && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
           <div className="req-center">
             <section className="panel"><Tabs label="Conteúdo da requisição" tabs={tabs} panelClassName="req-tab-body" /></section>
             <StepsLog run={run} />

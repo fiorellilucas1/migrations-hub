@@ -32,10 +32,10 @@ const base = (me: unknown) => [
 ];
 
 describe("Gestão", () => {
-  it("só gestor vê a aba; os outros voltam para as requisições", async () => {
+  it("só gestor vê a aba; os outros voltam para o início", async () => {
     fakeApi(base(BIA));
     renderAt("/gestao");
-    expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Início" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Gestão" })).not.toBeInTheDocument();
   });
 

@@ -114,7 +114,7 @@ describe("falha passageira da API", () => {
 describe("lista de requisições", () => {
   it("os filtros vêm do endereço, a busca vai para a API e a lista vazia só aparece depois da resposta", async () => {
     const calls = fakeApi([...base, { path: /^\/requests\?/, body: { items: [request()], next_cursor: null } }]);
-    renderAt("/?status=awaiting_dba&mine=1&q=email");
+    renderAt("/requests?status=awaiting_dba&mine=1&q=email");
     expect(await screen.findByRole("combobox", { name: "Filtrar por status" })).toHaveValue("awaiting_dba");
     expect(screen.getByRole("checkbox", { name: "Só as minhas" })).toBeChecked();
     expect(screen.queryByText(/Nenhuma requisição/)).not.toBeInTheDocument();
@@ -128,7 +128,7 @@ describe("lista de requisições", () => {
 describe("busca e filtro juntos", () => {
   it("marcar um filtro logo depois de digitar não perde nenhum dos dois", async () => {
     const calls = fakeApi([...base, { path: /^\/requests\?/, body: { items: [], next_cursor: null } }]);
-    renderAt("/");
+    renderAt("/requests");
     await userEvent.type(await screen.findByRole("searchbox", { name: "Buscar requisição" }), "x");
     await userEvent.click(screen.getByRole("checkbox", { name: "Só as minhas" }));
     await waitFor(() => expect(calls.at(-1)!.path).toBe("/requests?mine=true&q=x&limit=20"));

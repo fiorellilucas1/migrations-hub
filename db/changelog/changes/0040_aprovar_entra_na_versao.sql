@@ -7,7 +7,7 @@
 --   open → closing (POST /releases/{id}/close) → o runner testa e grava checked_main → o worker numera e grava no Git → closed
 -- Se o teste falha, volta para open com o motivo em close_error.
 
---changeset hub:0037-releases-close-check
+--changeset hub:0040-releases-close-check
 --comment: pedido de fechamento, teste da versão e motivo da falha em releases
 --rollback REVOKE DELETE ON hub.releases FROM hub_app;
 --rollback ALTER TABLE hub.releases DROP CONSTRAINT ck_releases_closing, DROP COLUMN checked_main, DROP COLUMN close_error, DROP COLUMN close_requested_by;
@@ -27,7 +27,7 @@ COMMENT ON COLUMN hub.releases.patch IS
     '0 na versão; 1, 2… nas versões abertas depois que a da demanda fechou (parent_id aponta a versão).';
 
 -- Só as regras de fábrica que ninguém mexeu (o texto ainda é o original).
---changeset hub:0037-alertas-aprovada-ja-na-versao splitStatements:false
+--changeset hub:0040-alertas-aprovada-ja-na-versao splitStatements:false
 --comment: aviso de aprovada diz a versão; o de merge repetiria o mesmo aviso
 --rollback UPDATE hub.alert_rules SET template = jsonb_set(template, '{description}', to_jsonb('Sua requisição foi **aprovada**. O próximo passo é o merge.'::text)) WHERE seed_key = 'request.approved' AND template->>'description' = 'Sua requisição foi **aprovada** e entrou na versão {{versao}}.';
 --rollback UPDATE hub.alert_rules SET enabled = true WHERE seed_key = 'request.merged' AND template->>'description' = '{{quem_fez}} fez o merge da sua requisição. Ela já pode ir para o deploy.';

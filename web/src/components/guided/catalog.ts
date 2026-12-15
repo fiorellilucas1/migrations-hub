@@ -100,14 +100,14 @@ export function newOp(type: OpType): GuidedOp {
   }
 }
 
-/** O que vai para a API: listas sem itens vazios, nome sugerido quando ficou em branco, sem PK no add_column. */
-export function cleanOp(op: GuidedOp): GuidedOp {
+/** O que vai para a API: listas sem itens vazios, nome sugerido (`nameFor`, pelos padrões do time) quando ficou em branco, sem PK no add_column. */
+export function cleanOp(op: GuidedOp, nameFor?: (op: GuidedOp) => string): GuidedOp {
   const o: any = { ...op };
   for (const k of ["columns", "references_columns"]) {
     if (Array.isArray(o[k]) && typeof o[k][0] !== "object") o[k] = o[k].map((c: string) => c.trim()).filter(Boolean);
   }
   const def = opDef(o.type);
-  if (def?.suggestName && !String(o.name ?? "").trim()) o.name = def.suggestName(o);
+  if (def?.suggestName && !String(o.name ?? "").trim()) o.name = nameFor?.(o) || def.suggestName(o);
   if (o.type === "add_column") o.column = { ...o.column, primary_key: false };
   return o;
 }

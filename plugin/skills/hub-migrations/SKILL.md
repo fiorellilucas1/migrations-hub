@@ -26,6 +26,8 @@ conectar o hub em **Integrar ao Claude** (menu do hub) e pare.
    (`mode: "sql"`, `input.sql` e `input.rollback_sql`) só quando nenhuma operação guiada serve: drop, mudar tipo,
    view, função, trigger, carga de dados. No modo SQL, o rollback tem de desfazer exatamente o SQL.
 4. **Prévia.** Chame `previa_requisicao`. Se vier `ok: false`, corrija a partir dos `errors` e chame de novo.
+   Se vier algo em `padroes` (os padrões do time), corrija os `error` antes de criar, porque o check reprova, e mostre
+   os `warning` à pessoa. Nome fora do padrão: sugira o nome certo e faça a prévia de novo.
    Toda requisição nova precisa da demanda do Jira: peça a chave (ex.: `DB-312`) ou o link e mande em
    `jira_issue`; a prévia devolve o título dela em `jira`. Só use a chave que a pessoa disser: não invente nem deduza.
 5. **Confirmar.** Mostre à pessoa, em português e curto: título, escopo, a demanda do Jira (chave e título, se

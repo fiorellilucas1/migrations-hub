@@ -4,9 +4,17 @@ import { api } from "../api";
 import { useSession } from "../session";
 import { STATUS_OPTIONS, StatusBadge, statusLabel } from "../components/StatusBadge";
 import { fmtTime } from "../components/CheckRunView";
+import { Icon } from "../components/Icon";
+import { Person } from "../components/Person";
+import { SkeletonRows } from "../components/Skeleton";
+import { timeAgo } from "../time";
 import type { Request } from "../types";
 
 const SEARCH_DELAY_MS = 250;
+const CHIPS = [
+  { status: "", label: "Todas" }, { status: "awaiting_dba", label: "Aguardando DBA" }, { status: "approved", label: "Aprovadas" },
+  { status: "merged", label: "Mergeadas" }, { status: "rejected", label: "Reprovadas" },
+];
 
 export function RequestList() {
   const { me } = useSession();
@@ -47,6 +55,14 @@ export function RequestList() {
     return () => { alive = false; };
   }, [status, mine, q]);
 
+  // Os números dos atalhos: de todas ou só das minhas, como a lista. Sem eles a tela funciona igual.
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.requestCounts(mine).then((r) => { if (alive) setCounts(r.counts); }).catch(() => { if (alive) setCounts(null); });
+    return () => { alive = false; };
+  }, [mine]);
+
   const more = () => {
     const asked = filter;
     setLoadingMore(true);
@@ -61,49 +77,64 @@ export function RequestList() {
   const filtered = !!(status || mine || q);
 
   return (
-    <section className="panel">
-      <div className="row spread">
-        <h1>Requisições</h1>
-        {me?.can_create && <Link className="button primary" to="/requests/new">Nova requisição</Link>}
-      </div>
-      <div className="row">
-        <input type="search" className="list-search" aria-label="Buscar requisição" placeholder="Buscar: título, #17, DB-290, autor…"
-          value={query} onChange={(e) => setQuery(e.target.value)} />
-        <label className="inline">
-          Status
-          <select aria-label="Filtrar por status" value={status} onChange={(e) => setFilter("status", e.target.value)}>
-            <option value="">todos</option>
-            {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-          </select>
-        </label>
-        <label className="inline"><input type="checkbox" checked={mine} onChange={(e) => setFilter("mine", e.target.checked ? "1" : "")} /> Só as minhas</label>
+    <>
+      <div className="page-title">
+        <div>
+          <h1>Requisições</h1>
+          {counts && <p>{counts.awaiting_dba ? `${counts.awaiting_dba} esperando o DBA` : "Ninguém esperando o DBA"}</p>}
+        </div>
+        {me?.can_create && <Link className="button primary" to="/requests/new"><Icon name="plus" size={16} />Nova requisição</Link>}
       </div>
       {error && <div className="alert bad">{error}</div>}
-      <div style={{ overflowX: "auto" }}>
-        <table>
-          <thead><tr><th>#</th><th>Título</th><th>Status</th><th>Quem pediu</th><th>Escopo</th><th>Atualizada</th></tr></thead>
-          <tbody>
-            {(items ?? []).map((r) => (
-              <tr key={r.id}>
-                <td className="num">{r.id}</td>
-                <td><Link className="clamp" title={r.title} to={`/requests/${r.id}`}>{r.title}</Link>
-                  {r.jira && <> <code className="muted small">{r.jira.key}</code></>}
-                  {r.created_via === "mcp" && <> <span className="badge ai" title="Criada por um cliente de IA (MCP)">via IA</span></>}</td>
-                <td><StatusBadge status={r.status} /></td>
-                <td className="nowrap">{r.requester.github_login}</td>
-                <td><code>{r.scope}</code></td>
-                <td className="muted small nowrap">{fmtTime(r.updated_at)}</td>
-              </tr>
+      <section className="panel list">
+        <div className="list-bar">
+          <div className="filter-chips" role="group" aria-label="Atalhos de status">
+            {CHIPS.map((c) => (
+              <button key={c.status} type="button" aria-pressed={status === c.status} onClick={() => setFilter("status", c.status)}>
+                {c.label}{counts && <span className="chip-count"> {c.status ? counts[c.status] ?? 0 : Object.values(counts).reduce((a, b) => a + b, 0)}</span>}
+              </button>
             ))}
-            {!items && !error && <tr><td colSpan={6} className="muted">Carregando…</td></tr>}
-            {items && !items.length && !error && (
-              <tr><td colSpan={6} className="muted">{filtered ? <>Nenhuma requisição com esses filtros.{" "}
-                <button type="button" className="linklike" onClick={() => { setQuery(""); setParams({}, { replace: true }); }}>Limpar filtros</button></> : "Nenhuma requisição."}</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {next && <div><button type="button" disabled={loadingMore} onClick={more}>{loadingMore ? "Carregando…" : "Carregar mais"}</button></div>}
-    </section>
+          </div>
+          <label className="inline">
+            <span className="sr-only">Status</span>
+            <select aria-label="Filtrar por status" value={status} onChange={(e) => setFilter("status", e.target.value)}>
+              <option value="">todos os status</option>
+              {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+            </select>
+          </label>
+          <label className="inline"><input type="checkbox" checked={mine} onChange={(e) => setFilter("mine", e.target.checked ? "1" : "")} /> Só as minhas</label>
+          <input type="search" className="list-search" aria-label="Buscar requisição" placeholder="Buscar: título, #17, DB-290, autor…"
+            value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        {!items && !error && <SkeletonRows />}
+        {items && !!items.length && (
+          <div style={{ overflowX: "auto" }}>
+            <table>
+              <thead><tr><th>Requisição</th><th>Status</th><th>Quem pediu</th><th>Escopo</th><th>Atualizada</th></tr></thead>
+              <tbody>
+                {items.map((r, i) => (
+                  <tr key={r.id} className="enter" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
+                    <td>
+                      <Link className="clamp row-title" title={r.title} to={`/requests/${r.id}`}>{r.title}</Link>
+                      <span className="muted small">#{r.id}{r.jira && <> · <code>{r.jira.key}</code></>}</span>
+                      {r.created_via === "mcp" && <> <span className="badge ai" title="Criada por um cliente de IA (MCP)">via IA</span></>}
+                    </td>
+                    <td><StatusBadge status={r.status} /></td>
+                    <td><Person login={r.requester.github_login} /></td>
+                    <td><code className="badge">{r.scope}</code></td>
+                    <td className="muted nowrap" title={fmtTime(r.updated_at)}>{timeAgo(r.updated_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {items && !items.length && !error && (
+          <p className="muted list-empty">{filtered ? <>Nenhuma requisição com esses filtros.{" "}
+            <button type="button" className="linklike" onClick={() => { setQuery(""); setParams({}, { replace: true }); }}>Limpar filtros</button></> : "Nenhuma requisição."}</p>
+        )}
+        {next && <div className="list-foot"><button type="button" disabled={loadingMore} onClick={more}>{loadingMore ? "Carregando…" : "Carregar mais"}</button></div>}
+      </section>
+    </>
   );
 }

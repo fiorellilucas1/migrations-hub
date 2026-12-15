@@ -111,5 +111,14 @@ databaseChangeLog:
       file: changes/0036_cargos.sql
       relativeToChangelogFile: true
   - include:
-      file: changes/0037_aprovar_entra_na_versao.sql
+      file: changes/0037_lint_rules.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0038_check_progress.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0039_lint_guided_rules.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/0040_aprovar_entra_na_versao.sql
       relativeToChangelogFile: true

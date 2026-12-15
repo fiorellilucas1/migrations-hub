@@ -31,7 +31,7 @@ from psycopg import Connection, sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .. import alerts, drift, schema_catalog
+from .. import alerts, drift, lint_rules, schema_catalog
 from ..drift_keep import keep_request
 from ..git import GitProvider
 from ..runner import lint as lint_mod
@@ -187,12 +187,13 @@ def emit_check(hub: Connection, target_database_id: int, check_id: int, out: Out
         alerts.emit(hub, "drift.detected", target_database_id=target_database_id, drift_check_id=check_id)
 
 
-def fix_lint(sql_text: str) -> list[dict[str, Any]]:
+def fix_lint(sql_text: str, config: lint_rules.LintConfig = lint_mod.FACTORY) -> list[dict[str, Any]]:
     """O lint do runner no SQL da correção. A cópia que testou a volta não tem dados: é o lint que avisa do custo no
     banco real (lock, reescrita da tabela, índice sem CONCURRENTLY). Sem a regra `irreversible`: os DROP da
-    correção são do que sobrou no banco, e a regra de perda de dados já conferiu que ali não há dados."""
+    correção são do que sobrou no banco, e a regra de perda de dados já conferiu que ali não há dados. Também
+    sem as regras da casa: a correção só recria o que o hub já tinha aceitado."""
     try:
-        found = lint_mod.lint(sql_text)
+        found = lint_mod.lint(sql_text, config=lint_rules.LintConfig(config.changed))
     except lint_mod.SquawkError as e:
         return [{"rule": "lint", "level": lint_mod.WARNING, "message": f"o lint não rodou: {e}", "statement": ""}]
     return [f.to_dict() for f in found if f.rule != "irreversible"]
@@ -218,7 +219,8 @@ def sync_fix(hub: Connection, target_database_id: int, check_id: int, out: Outco
     if out.color == "yellow" and not kept:   # mantido: a correção desfaria o que a requisição oficializa
         fix = hub.execute("""INSERT INTO drift_fixes (target_database_id, drift_check_id, script_sql, lint)
                              VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id""",
-                          (target_database_id, check_id, out.script_sql, Jsonb(fix_lint(out.script_sql)))).fetchone()
+                          (target_database_id, check_id, out.script_sql,
+                           Jsonb(fix_lint(out.script_sql, lint_rules.load(hub))))).fetchone()
         if fix:
             alerts.emit(hub, "drift.fix_proposed", target_database_id=target_database_id, drift_check_id=check_id,
                         drift_fix_id=fix["id"])

@@ -506,6 +506,143 @@ export interface paths {
         patch: operations["patchCargo"];
         trace?: never;
     };
+    "/lint/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Regras do linter (tela Gestão)
+         * @description Só gestor. As regras prontas (Squawk e `irreversible`), na ordem dos grupos, e as da casa.
+         */
+        get: operations["listLintRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Mudar o nível de várias regras
+         * @description Só gestor. Tudo ou nada. Vale para os próximos checks; os já feitos não mudam. `irreversible` não aceita `off`
+         *     (é ela que pede a confirmação do DBA) e `syntax-error` só aceita `error` (400). Cada mudança fica em
+         *     `hub.lint_rule_changes`.
+         *
+         */
+        patch: operations["patchLintLevels"];
+        trace?: never;
+    };
+    "/lint/house-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Criar regra da casa
+         * @description Só gestor. A chave (`casa-...`) sai do nome e não muda. Recusa: padrão inválido, `{tabela}` ou tipo de
+         *     conferência que o objeto não aceita (400), nome repetido (409).
+         *
+         */
+        post: operations["createHouseRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lint/house-rules/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mudar regra da casa
+         * @description Só gestor. Troca a regra inteira; a chave continua a mesma.
+         */
+        put: operations["updateHouseRule"];
+        post?: never;
+        /**
+         * Apagar regra da casa
+         * @description Só gestor. O histórico da regra continua em `hub.lint_rule_changes`.
+         */
+        delete: operations["deleteHouseRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lint/example": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A frase e os exemplos de uma regra montada na tela
+         * @description Só gestor. Os exemplos passam pelo motor antes de voltar; nulos se ele não confirmar.
+         */
+        post: operations["exampleHouseRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lint/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Testar uma regra da casa num SQL
+         * @description Só gestor. A regra não precisa estar salva; nada é gravado. Desligada, é testada como aviso.
+         */
+        post: operations["testHouseRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lint/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conferir os padrões do time antes de enviar
+         * @description Para qualquer pessoa logada. As regras da casa ligadas, conferidas no SQL ou nas operações guiadas (um dos
+         *     dois); não grava nada. Sem o Squawk, que só roda no check. No modo guiado, só as regras de nome são conferidas.
+         *
+         */
+        post: operations["reviewStandards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/alerts/catalog": {
         parameters: {
             query?: never;
@@ -795,6 +932,45 @@ export interface paths {
          *
          */
         post: operations["previewRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A home
+         * @description Quanto há em cada etapa, o que espera por quem chamou (conforme as permissões dele), as últimas requisições
+         *     dele, os bancos e o que aconteceu há pouco. Só leitura.
+         *
+         */
+        get: operations["getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quantas requisições há em cada status */
+        get: operations["getRequestCounts"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2342,6 +2518,163 @@ export interface components {
             check_outdated: boolean;
             created_at: components["schemas"]["Timestamp"];
         };
+        Overview: {
+            stages: {
+                /** @description Publicando, na fila ou rodando os checks. */
+                in_checks: number;
+                awaiting_dba: number;
+                /** Format: date-time */
+                oldest_awaiting_dba: string | null;
+                /** @description Aprovadas antes de a aprovação já pôr na versão. */
+                approved: number;
+                /** @description Aprovadas em versão ainda aberta. */
+                open_requests: number;
+                open_releases: number;
+                /** @description Versões pendentes, somadas em todos os bancos. */
+                pending_deploys: number;
+                /** @description Bancos com alguma versão pendente. */
+                pending_targets: number;
+            };
+            /** @description O que só anda se quem chamou agir. No máximo 12; o total vem em `waiting_total`. */
+            waiting: {
+                /** @enum {string} */
+                kind: "fix_request" | "review" | "drift_fix" | "merge" | "close_release" | "deploy";
+                title: string;
+                /** Format: date-time */
+                since: string | null;
+                /** Format: int64 */
+                request_id: number | null;
+                /** Format: int64 */
+                target_database_id: number | null;
+                jira_key: string | null;
+                /** @description Quem pediu (review). */
+                who: string | null;
+                irreversible: boolean;
+                /** @description Requisições na versão (close_release). */
+                count: number | null;
+                /** @description As versões que já podem ir para o banco (deploy). */
+                versions: string[];
+            }[];
+            waiting_total: number;
+            mine: {
+                /** Format: int64 */
+                id: number;
+                title: string;
+                status: components["schemas"]["RequestStatus"];
+                updated_at: components["schemas"]["Timestamp"];
+                release_label: string | null;
+                /** @description Em quantos bancos ainda falta. Nulo sem versão. */
+                missing_targets: number | null;
+            }[];
+            targets: components["schemas"]["TargetDatabase"][];
+            events: {
+                /** @enum {string} */
+                kind: "deployed" | "deploy_failed" | "rolled_back" | "release_closed" | "approved" | "rejected";
+                title: string;
+                /** @description Nulo no que o hub fez sozinho. */
+                who: string | null;
+                at: components["schemas"]["Timestamp"];
+                /** Format: int64 */
+                request_id: number | null;
+                /** Format: int64 */
+                target_database_id: number | null;
+            }[];
+        };
+        /**
+         * @description `error` reprova o check; `warning` só aparece para o DBA; `off` não roda.
+         * @enum {string}
+         */
+        LintLevel: "off" | "warning" | "error";
+        /**
+         * @description O objeto que a regra confere. `any` é qualquer comando; `constraint`, qualquer tipo de restrição.
+         * @enum {string}
+         */
+        HouseRuleTarget: "table" | "column" | "constraint" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
+        /**
+         * @description O que conferir. Montadas na tela, com `params`: `columns` `{columns}`, `has_pk`, `has_comment`, `format`
+         *     `{prefixes, with_table}`, `type_by_name` `{suffix, type}`, `no_types` `{types}`, `named`, `blocks` e `no_blocks`
+         *     `{items}` (os itens prontos ou um texto) e `no_star`. De expressão regular, com `pattern`: `name` (o nome inteiro
+         *     segue o padrão), `require` (o comando que cria o objeto tem o trecho) e `forbid` (não tem).
+         *
+         * @enum {string}
+         */
+        HouseRuleKind: "name" | "require" | "forbid" | "columns" | "has_pk" | "has_comment" | "format" | "type_by_name" | "no_types" | "named" | "blocks" | "no_blocks" | "no_star";
+        HouseRuleIn: {
+            /** @description Só nas de expressão regular; nas outras o nome é a frase da regra. */
+            name?: string;
+            target: components["schemas"]["HouseRuleTarget"];
+            kind: components["schemas"]["HouseRuleKind"];
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira a tabela. */
+            pattern?: string;
+            /** @default  */
+            message: string;
+            level?: components["schemas"]["LintLevel"];
+        };
+        HouseRule: {
+            key: string;
+            name: string;
+            target: components["schemas"]["HouseRuleTarget"];
+            kind: components["schemas"]["HouseRuleKind"];
+            /** @description Nulo nas de expressão regular. */
+            params: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Vazio nas montadas na tela. */
+            pattern: string;
+            message: string;
+            level: components["schemas"]["LintLevel"];
+            updated_at: components["schemas"]["Timestamp"];
+            /** @description Nulo nas sugestões que vêm com o hub. */
+            updated_by_login: string | null;
+        };
+        StandardsReview: {
+            rules: {
+                key: string;
+                name: string;
+                target: components["schemas"]["HouseRuleTarget"];
+                kind: components["schemas"]["HouseRuleKind"];
+                pattern: string;
+                message: string;
+                /** @description O que fazer no nome, nas de formato (que vêm como `name`, com a expressão). */
+                hint: string | null;
+                /** @description No modo guiado, a regra lê o texto do comando e só é conferida no check. */
+                later: boolean;
+                /** @enum {string} */
+                level: "warning" | "error";
+                /** @description Quantos objetos a regra conferiu. Zero não se aplica. */
+                checked: number;
+            }[];
+            findings: {
+                rule: string;
+                /** @enum {string} */
+                level: "warning" | "error";
+                message: string;
+                statement?: string;
+                /** @description Posição (a partir de 0) do comando ou da operação. */
+                index: number;
+            }[];
+            /** @description Por que a conferência não rodou (regra inválida ou lenta). */
+            error: string | null;
+        };
+        LintRules: {
+            /** @description As regras prontas, na ordem dos grupos. */
+            builtin: {
+                key: string;
+                group: string;
+                title: string;
+                level: components["schemas"]["LintLevel"];
+                default_level: components["schemas"]["LintLevel"];
+                /** @description Os níveis que a regra aceita. */
+                levels: components["schemas"]["LintLevel"][];
+                /** Format: date-time */
+                updated_at: string | null;
+                updated_by_login: string | null;
+            }[];
+            house: components["schemas"]["HouseRule"][];
+        };
         LintFinding: {
             rule: string;
             /** @enum {string} */
@@ -2372,6 +2705,13 @@ export interface components {
              *     `error`).
              *      */
             result?: Record<string, never> | null;
+            /** @description Os passos já terminados, enquanto o check roda. Nulo na fila e depois que ele termina (aí vale o `result`). */
+            progress: {
+                name: string;
+                /** @enum {string} */
+                status: "passed" | "failed" | "skipped";
+                seconds: number;
+            }[] | null;
             log?: string | null;
             created_at: components["schemas"]["Timestamp"];
             started_at?: components["schemas"]["Timestamp"] | null;
@@ -3630,6 +3970,247 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    listLintRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Todas as regras, com o nível de agora. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LintRules"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    patchLintLevels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    changes: {
+                        key: string;
+                        level: components["schemas"]["LintLevel"];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Todas as regras, como ficaram. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LintRules"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HouseRuleIn"];
+            };
+        };
+        responses: {
+            /** @description A regra criada. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HouseRuleIn"];
+            };
+        };
+        responses: {
+            /** @description A regra como ficou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Apagada. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    exampleHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    target: components["schemas"]["HouseRuleTarget"];
+                    kind: components["schemas"]["HouseRuleKind"];
+                    params: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description A frase, um SQL que passa, um que a regra acusa e o motivo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        ok: string | null;
+                        bad: string | null;
+                        why: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    testHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    rule: components["schemas"]["HouseRuleIn"];
+                    sql: string;
+                };
+            };
+        };
+        responses: {
+            /** @description O que a regra acusou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Quantos objetos (ou comandos) do SQL a regra confere. */
+                        matched: number;
+                        findings: components["schemas"]["LintFinding"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    reviewStandards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sql?: string | null;
+                    /** @description As operações de `GuidedInput`. Vazia devolve só as regras. */
+                    operations?: {
+                        [key: string]: unknown;
+                    }[] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description As regras ligadas e o que cada uma acusou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandardsReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     getAlertCatalog: {
         parameters: {
             query?: never;
@@ -4133,6 +4714,55 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O resumo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getRequestCounts: {
+        parameters: {
+            query?: {
+                /** @description Só as de quem chamou. */
+                mine?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status sem nenhuma requisição não aparece. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        counts: {
+                            [key: string]: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     listRequests: {

@@ -89,6 +89,20 @@ def test_migration_boa_vai_para_o_dba(hub, provider, cfg):
         assert admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (f"run_{run['id']}",)).fetchone() is None
 
 
+def test_grava_o_andamento_enquanto_roda_e_limpa_no_fim(hub, provider, cfg, monkeypatch):
+    from app.runner import run as rr
+    seen, real = [], rr._save_progress
+
+    def spy(conn, check_run_id, steps):
+        real(conn, check_run_id, steps)
+        seen.append([s["name"] for s in conn.execute("SELECT progress FROM check_runs WHERE id = %s",
+                                                     (check_run_id,)).fetchone()["progress"]])
+    monkeypatch.setattr(rr, "_save_progress", spy)
+    _, run, _ = checked(hub, provider, cfg, mode="guided", inp=add_column(name="andamento"))
+    assert seen[0] == ["preparar"] and seen[-1] == ["preparar", "dry-run", "lint", "aplicar", "desfazer", "reaplicar"]
+    assert run["progress"] is None and run["status"] == "succeeded"
+
+
 def test_not_null_sem_default_e_reprovado_pelo_lint(hub, provider, cfg):
     req, run, decisions = checked(hub, provider, cfg, mode="guided", inp=add_column(nullable=False))
     assert run["status"] == "failed"
@@ -101,6 +115,29 @@ def test_not_null_sem_default_e_reprovado_pelo_lint(hub, provider, cfg):
     assert "`not null` and has no default" in d["reason"]   # mensagem do Squawk (adding-required-field)
     assert [f["rule"] for f in run["result"]["lint"]] == ["adding-required-field"]
     assert "### lint: squawk --reporter json" in run["log"] and "[error] adding-required-field:" in run["log"]
+
+
+def test_regra_da_casa_em_erro_reprova(hub, provider, cfg):
+    hub.execute("""INSERT INTO lint_house_rules (key, name, target, kind, pattern, message, level)
+                   VALUES ('casa-teste-runner', 'Coluna de teste', 'column', 'name', 'zz_.+', 'Use zz_.', 'error')""")
+    try:
+        req, run, [d] = checked(hub, provider, cfg, mode="guided", inp=add_column())
+    finally:
+        hub.execute("DELETE FROM lint_house_rules WHERE key = 'casa-teste-runner'")
+    assert steps(run)["lint"] == "failed" and req["status"] == "rejected"
+    assert "Coluna de teste (coluna email): Use zz_." in d["reason"]
+    assert "[error] casa-teste-runner:" in run["log"]
+
+
+def test_padrao_lento_e_erro_do_hub_e_nao_reprova(hub, provider, cfg):
+    hub.execute("""INSERT INTO lint_house_rules (key, name, target, kind, pattern, level)
+                   VALUES ('casa-teste-lenta', 'Regra lenta', 'column', 'name', '(a+)+b', 'error')""")
+    try:
+        req, run, decisions = checked(hub, provider, cfg, mode="guided", inp=add_column(name="a" * 50 + "1"))
+    finally:
+        hub.execute("DELETE FROM lint_house_rules WHERE key = 'casa-teste-lenta'")
+    assert run["status"] == "error" and decisions == [] and req["status"] != "rejected"
+    assert "Regra lenta" in run["log"]
 
 
 def test_sql_invalido_falha_no_aplicar_e_pula_o_resto(hub, provider, cfg):

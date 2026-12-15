@@ -1,7 +1,7 @@
 """Formato das requisições HTTP de entrada (espelha api/openapi.yaml)."""
 from __future__ import annotations
 
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
@@ -264,3 +264,55 @@ class CargoCreate(CargoFlags):
 class CargoPatch(CargoFlags):
     """Mudar um cargo: o nome (só dos criados) e as permissões. Vale para todo mundo que tem o cargo."""
     name: CargoName | None = None
+
+
+# --- Linter (Gestão → Linter) -----------------------------------------------------------------------------------
+
+LintLevel = Literal["off", "warning", "error"]
+
+
+class LintLevelChange(Strict):
+    key: str = Field(max_length=80)
+    level: LintLevel
+
+
+class LintLevelsPatch(Strict):
+    """Níveis mudados na tela, das regras prontas e das da casa. Tudo ou nada."""
+    changes: list[LintLevelChange] = Field(min_length=1, max_length=500)
+
+
+class HouseRuleIn(Strict):
+    """Regra da casa. Montada na tela: `kind` e `params`, e o nome sai sozinho. De expressão regular (`name`, `require`,
+    `forbid`): `name` e `pattern`, em que `{tabela}` vira o nome da tabela do objeto."""
+    name: str = Field(default="", max_length=80)
+    target: Literal["table", "column", "constraint", "index", "primary_key", "foreign_key", "unique", "check", "view", "function",
+                    "trigger_function", "procedure", "trigger", "schema", "sequence", "type", "any"]
+    kind: Literal["name", "require", "forbid", "columns", "has_pk", "has_comment", "format", "type_by_name", "no_types",
+                  "named", "blocks", "no_blocks", "no_star"]
+    params: dict[str, Any] | None = None
+    pattern: str = Field(default="", max_length=500)
+    message: str = Field(default="", max_length=300)
+    level: LintLevel = "warning"
+
+
+class HouseRuleTest(Strict):
+    rule: HouseRuleIn
+    sql: str = Field(min_length=1, max_length=100_000)
+
+
+class HouseRuleExample(Strict):
+    target: str = Field(max_length=20)
+    kind: str = Field(max_length=20)
+    params: dict[str, Any]
+
+
+class LintReview(Strict):
+    """O que conferir nos padrões do time: o SQL ou as operações guiadas (vazio devolve só as regras)."""
+    sql: str | None = Field(default=None, max_length=1_000_000)
+    operations: list[Operation] | None = None
+
+    @model_validator(mode="after")
+    def _one(self):
+        if (self.sql is None) == (self.operations is None):
+            raise ValueError("envie sql ou operations, um dos dois")
+        return self

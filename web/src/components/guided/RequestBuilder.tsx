@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api } from "../../api";
 import { CodeEditor } from "../CodeEditor";
-import type { GuidedOp, RequestCreate, RequestJira, RequestPreview, ScopeItem, ScopeSchema, SqlInput, TargetDatabase } from "../../types";
+import { suggestName, type Standard } from "../../standards";
+import { StandardsPanel, StandardsSummary } from "../StandardsPanel";
+import type { GuidedOp, RequestCreate, RequestJira, RequestPreview, ScopeItem, ScopeSchema, SqlInput, StandardsReview, TargetDatabase } from "../../types";
 import { JiraField } from "../jira/JiraField";
 import { useJiraStatus } from "../jira/JiraBits";
 import { cleanOp, opDef } from "./catalog";
@@ -33,8 +35,22 @@ const isBlank = (v: FormValue) => !v.title.trim() && !v.jira && (v.mode === "sql
   ? !(v.input as SqlInput).sql.trim() && !(v.input as SqlInput).rollback_sql.trim()
   : !(v.input as { operations: GuidedOp[] }).operations.length);
 
-function toBody(v: FormValue): RequestCreate {
-  const input = v.mode === "sql" ? v.input as SqlInput : { operations: (v.input as { operations: GuidedOp[] }).operations.map(cleanOp) };
+/** Separa os erros da geração: os de uma operação ("operação 1 (create_table): ...") vão para o cartão dela. */
+export function splitErrors(errors: string[], count: number) {
+  const byOp = new Map<number, string[]>();
+  const rest: string[] = [];
+  for (const e of errors) {
+    const m = /^operação (\d+) \([a-z_]+\): ([\s\S]+)$/.exec(e);
+    const i = m ? Number(m[1]) - 1 : -1;
+    if (m && i < count) byOp.set(i, [...(byOp.get(i) ?? []), m[2]]);
+    else rest.push(e);
+  }
+  return { byOp, rest };
+}
+
+const NO_RULES: Standard[] = [];
+function toBody(v: FormValue, rules: Standard[] = NO_RULES): RequestCreate {
+  const input = v.mode === "sql" ? v.input as SqlInput : { operations: (v.input as { operations: GuidedOp[] }).operations.map((op) => cleanOp(op, (o) => suggestName(o, rules))) };
   const body = { title: v.title, scope: v.scope, mode: v.mode, input } as RequestCreate;
   return v.jira ? { ...body, jira_issue: v.jira.key } : body;
 }
@@ -81,7 +97,29 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   // Validação: pede ao backend a geração (POST /requests/preview) um pouco depois da última mudança e mostra
   // os erros antes de enviar. O arquivo gerado fica só no detalhe da requisição.
   // A demanda do Jira não entra na prévia: não muda o arquivo gerado.
-  const bodyKey = useMemo(() => JSON.stringify(toBody({ ...v, title: v.title.trim() || "prévia", jira: null })), [v]);
+  // As regras ligadas chegam com a conferência e ficam: trocar de modo ou uma falha não muda os nomes sugeridos.
+  const [rules, setRules] = useState<Standard[]>(NO_RULES);
+  const [review, setReview] = useState<StandardsReview | null>(null);
+  const bodyKey = useMemo(() => JSON.stringify(toBody({ ...v, title: v.title.trim() || "prévia", jira: null }, rules)), [v, rules]);
+  const reviewKey = useMemo(() => {
+    const { input } = JSON.parse(bodyKey);
+    return JSON.stringify(v.mode === "sql" ? { sql: input.sql } : { operations: input.operations });
+  }, [bodyKey, v.mode]);
+  useEffect(() => {
+    let alive = true;
+    const t = setTimeout(() => {
+      api.reviewStandards(JSON.parse(reviewKey))
+        .then((r) => {
+          if (!alive) return;
+          setReview(r);
+          // Mesmas regras, mesma lista: sem isso cada resposta mudaria os nomes "de novo" e pediria outra.
+          const plain = r.rules.map((x) => ({ ...x, checked: 0 }));
+          setRules((cur) => (JSON.stringify(cur) === JSON.stringify(plain) ? cur : plain));
+        })
+        .catch(() => { if (alive) setReview(null); });  // é só uma ajuda: sem ela o envio e o check seguem iguais
+    }, PREVIEW_DELAY_MS);
+    return () => { alive = false; clearTimeout(t); };
+  }, [reviewKey]);
   useEffect(() => {
     // Nada para validar ainda (sem operação, ou SQL/rollback em branco): sem aviso. O vazio só é cobrado no envio.
     if ((guided && !guided.length) || (sql && (!sql.sql.trim() || !sql.rollback_sql.trim()))) {
@@ -152,7 +190,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(toBody(v), v.jira);
+      await onSubmit(toBody(v, rules), v.jira);
       if (draft) { try { localStorage.removeItem(draft); } catch { /* bloqueado */ } }
     }
     catch (err) { setError((err as Error).message); }
@@ -160,11 +198,19 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   }
 
 
+  // Com erro de geração a requisição nasceria falhada: não deixa enviar, e os padrões do time esperam a correção.
+  const problems = splitErrors(preview && !preview.file ? preview.errors : [], guided?.length ?? 0);
+  const broken = !!preview && !preview.file;
+
   const opList = guided && (
     <>
       {guided.map((op, i) => {
         const def = opDef(op.type)!;
         const open = active === i;
+        const wrong = problems.byOp.get(i) ?? [];
+        // O nome que nem gera já tem o erro dele: repetir o aviso do padrão só confunde.
+        const found = wrong.length ? [] : review?.findings.filter((f) => f.index === i) ?? [];
+        const named = opDef(op.type)?.suggestName ? suggestName(cleanOp({ ...op, name: "" } as GuidedOp), rules) : "";
         return (
           <div key={i} className={`panel op-card ${open ? "open" : ""}`}>
             <div className="op-row">
@@ -178,7 +224,24 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
                 <button type="button" aria-label={`Remover operação ${i + 1}`} onClick={() => remove(i)}>✕</button>
               </span>
             </div>
-            {open && !eff && <OpEditor op={op} index={i} onChange={(o) => setOps(guided.map((x, k) => (k === i ? o : x)))} />}
+            {wrong.length > 0 && (
+              <div className="std-op" role="alert">
+                {wrong.map((e, k) => <div key={k} className="std-note error"><span><span className="badge bad">erro</span> {e}</span></div>)}
+              </div>
+            )}
+            {!open && found.length > 0 && (
+              <div className="std-op">
+                {found.map((f, k) => (
+                  <div key={k} className={`std-note ${f.level}`}>
+                    <span><span className={`badge ${f.level === "error" ? "bad" : "warn"}`}>{f.level === "error" ? "erro" : "aviso"}</span> {f.message}</span>
+                  </div>
+                ))}
+                {named && named !== (op as { name?: string }).name && (
+                  <button type="button" onClick={() => setOps(guided.map((x, k) => (k === i ? { ...x, name: "" } as GuidedOp : x)))}>Usar {named}</button>
+                )}
+              </div>
+            )}
+            {open && !eff && <OpEditor op={op} index={i} standards={rules} onChange={(o) => setOps(guided.map((x, k) => (k === i ? o : x)))} />}
           </div>
         );
       })}
@@ -205,7 +268,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           <SchemaBrowser key={v.scope} eff={eff} count={guided.length} onAdd={(ops) => { setOps([...guided, ...ops]); setActive(null); }}
             editing={active !== null && guided[active] ? { index: active, op: guided[active] } : null}
             onSave={(i, op) => { setOps(guided.map((x, k) => (k === i ? op : x))); setActive(null); }}
-            onCancelEdit={() => setActive(null)} onPending={setUnsaved} />
+            onCancelEdit={() => setActive(null)} onPending={setUnsaved} standards={rules} />
         )}
         {guided && !eff && (
           <section className="panel schema-wait" role="status" aria-label="Lendo o schema">
@@ -251,14 +314,24 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
             {!guided.length && <span className="muted small">Escolha uma tabela ou coluna e uma operação. Elas aparecem aqui, na ordem em que serão aplicadas.</span>}
           </section>
         )}
-        {preview && !preview.file && (
-          <div className="alert warn small" aria-label="Problemas na requisição">{preview.errors.map((e, i) => <div key={i}>{e}</div>)}</div>
+        {sql && review && review.rules.length > 0 && <StandardsPanel review={review} />}
+        {broken && (
+          <div className="alert bad small" role="group" aria-label="Problemas na requisição">
+            {problems.rest.map((e, i) => <div key={i}>{e}</div>)}
+            {problems.byOp.size > 0 && (
+              <div>{problems.byOp.size === 1 ? `Corrija a operação ${[...problems.byOp.keys()][0] + 1} para enviar.`
+                : `Corrija as operações ${[...problems.byOp.keys()].map((i) => i + 1).join(", ")} para enviar.`}</div>
+            )}
+          </div>
         )}
         {previewError && <div className="alert warn small">{previewError}</div>}
         {warnUnsaved && (
           <div className="alert warn" role="alert">A operação aberta no schema ainda não foi adicionada. Adicione à requisição ou cancele antes de enviar.</div>
         )}
         {error && <div className="alert bad" role="alert">{error}</div>}
+        {!broken && review && review.rules.length > 0 && (sql ? !!sql.sql.trim() : !!guided?.length) && (
+          <StandardsSummary review={review} later={guided ? review.rules.filter((r) => r.later && (r.target === "table" || r.target === "any")).length : 0} />
+        )}
         {needsJira && <span className="muted small">Vincule a demanda do Jira para enviar.</span>}
         {draft && !isBlank(v) && (
           <span className="muted small">
@@ -266,7 +339,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
             <button type="button" className="linklike" onClick={discardDraft}>Limpar</button>
           </span>
         )}
-        <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length) || needsJira}>{busy ? "Enviando…" : submitLabel}</button>
+        <button className="primary block" type="submit" disabled={busy || broken || (!!guided && !guided.length) || needsJira}>{busy ? "Enviando…" : submitLabel}</button>
       </aside>
     </form>
   );

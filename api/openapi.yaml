@@ -34,6 +34,10 @@ tags:
     description: Login com GitHub e sessão do hub.
   - name: users
     description: Usuário logado.
+  - name: overview
+    description: A home e as contagens.
+  - name: lint
+    description: Configuração do linter (tela Gestão).
   - name: tokens
     description: Tokens pessoais da integração com IA (servidor MCP em /mcp).
   - name: requests
@@ -658,6 +662,217 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /lint/rules:
+    get:
+      tags: [lint]
+      operationId: listLintRules
+      summary: Regras do linter (tela Gestão)
+      description: Só gestor. As regras prontas (Squawk e `irreversible`), na ordem dos grupos, e as da casa.
+      responses:
+        "200":
+          description: Todas as regras, com o nível de agora.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LintRules" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      tags: [lint]
+      operationId: patchLintLevels
+      summary: Mudar o nível de várias regras
+      description: |
+        Só gestor. Tudo ou nada. Vale para os próximos checks; os já feitos não mudam. `irreversible` não aceita `off`
+        (é ela que pede a confirmação do DBA) e `syntax-error` só aceita `error` (400). Cada mudança fica em
+        `hub.lint_rule_changes`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [changes]
+              properties:
+                changes:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [key, level]
+                    properties:
+                      key: { type: string, maxLength: 80 }
+                      level: { $ref: "#/components/schemas/LintLevel" }
+      responses:
+        "200":
+          description: Todas as regras, como ficaram.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LintRules" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /lint/house-rules:
+    post:
+      tags: [lint]
+      operationId: createHouseRule
+      summary: Criar regra da casa
+      description: |
+        Só gestor. A chave (`casa-...`) sai do nome e não muda. Recusa: padrão inválido, `{tabela}` ou tipo de
+        conferência que o objeto não aceita (400), nome repetido (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HouseRuleIn" }
+      responses:
+        "201":
+          description: A regra criada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HouseRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /lint/house-rules/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [lint]
+      operationId: updateHouseRule
+      summary: Mudar regra da casa
+      description: Só gestor. Troca a regra inteira; a chave continua a mesma.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HouseRuleIn" }
+      responses:
+        "200":
+          description: A regra como ficou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HouseRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [lint]
+      operationId: deleteHouseRule
+      summary: Apagar regra da casa
+      description: Só gestor. O histórico da regra continua em `hub.lint_rule_changes`.
+      responses:
+        "204": { description: Apagada. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /lint/example:
+    post:
+      tags: [lint]
+      operationId: exampleHouseRule
+      summary: A frase e os exemplos de uma regra montada na tela
+      description: Só gestor. Os exemplos passam pelo motor antes de voltar; nulos se ele não confirmar.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target, kind, params]
+              properties:
+                target: { $ref: "#/components/schemas/HouseRuleTarget" }
+                kind: { $ref: "#/components/schemas/HouseRuleKind" }
+                params: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: A frase, um SQL que passa, um que a regra acusa e o motivo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, ok, bad, why]
+                properties:
+                  name: { type: string }
+                  ok: { type: [string, "null"] }
+                  bad: { type: [string, "null"] }
+                  why: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /lint/test:
+    post:
+      tags: [lint]
+      operationId: testHouseRule
+      summary: Testar uma regra da casa num SQL
+      description: Só gestor. A regra não precisa estar salva; nada é gravado. Desligada, é testada como aviso.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rule, sql]
+              properties:
+                rule: { $ref: "#/components/schemas/HouseRuleIn" }
+                sql: { type: string, minLength: 1, maxLength: 100000 }
+      responses:
+        "200":
+          description: O que a regra acusou.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matched, findings]
+                properties:
+                  matched: { type: integer, description: Quantos objetos (ou comandos) do SQL a regra confere. }
+                  findings:
+                    type: array
+                    items: { $ref: "#/components/schemas/LintFinding" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /lint/review:
+    post:
+      tags: [lint]
+      operationId: reviewStandards
+      summary: Conferir os padrões do time antes de enviar
+      description: |
+        Para qualquer pessoa logada. As regras da casa ligadas, conferidas no SQL ou nas operações guiadas (um dos
+        dois); não grava nada. Sem o Squawk, que só roda no check. No modo guiado, só as regras de nome são conferidas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                sql: { type: [string, "null"], maxLength: 1000000 }
+                operations:
+                  type: [array, "null"]
+                  description: As operações de `GuidedInput`. Vazia devolve só as regras.
+                  items: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: As regras ligadas e o que cada uma acusou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StandardsReview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /alerts/catalog:
     get:
       tags: [alerts]
@@ -1113,6 +1328,41 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /overview:
+    get:
+      tags: [overview]
+      operationId: getOverview
+      summary: A home
+      description: |
+        Quanto há em cada etapa, o que espera por quem chamou (conforme as permissões dele), as últimas requisições
+        dele, os bancos e o que aconteceu há pouco. Só leitura.
+      responses:
+        "200":
+          description: O resumo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Overview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /requests/counts:
+    get:
+      tags: [overview]
+      operationId: getRequestCounts
+      summary: Quantas requisições há em cada status
+      parameters:
+        - { name: mine, in: query, schema: { type: boolean, default: false }, description: Só as de quem chamou. }
+      responses:
+        "200":
+          description: Status sem nenhuma requisição não aparece.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counts]
+                properties:
+                  counts: { type: object, additionalProperties: { type: integer } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /requests:
     post:
@@ -3342,18 +3592,192 @@ components:
             também pode usar o "testar agora".
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
+    Overview:
+      type: object
+      required: [stages, waiting, waiting_total, mine, targets, events]
+      properties:
+        stages:
+          type: object
+          required: [in_checks, awaiting_dba, oldest_awaiting_dba, approved, open_requests, open_releases,
+                     pending_deploys, pending_targets]
+          properties:
+            in_checks: { type: integer, description: "Publicando, na fila ou rodando os checks." }
+            awaiting_dba: { type: integer }
+            oldest_awaiting_dba: { type: [string, "null"], format: date-time }
+            approved: { type: integer, description: Aprovadas antes de a aprovação já pôr na versão. }
+            open_requests: { type: integer, description: Aprovadas em versão ainda aberta. }
+            open_releases: { type: integer }
+            pending_deploys: { type: integer, description: "Versões pendentes, somadas em todos os bancos." }
+            pending_targets: { type: integer, description: Bancos com alguma versão pendente. }
+        waiting:
+          type: array
+          description: O que só anda se quem chamou agir. No máximo 12; o total vem em `waiting_total`.
+          items:
+            type: object
+            required: [kind, title, since, request_id, target_database_id, jira_key, who, irreversible, count, versions]
+            properties:
+              kind: { type: string, enum: [fix_request, review, drift_fix, merge, close_release, deploy] }
+              title: { type: string }
+              since: { type: [string, "null"], format: date-time }
+              request_id: { type: [integer, "null"], format: int64 }
+              target_database_id: { type: [integer, "null"], format: int64 }
+              jira_key: { type: [string, "null"] }
+              who: { type: [string, "null"], description: Quem pediu (review). }
+              irreversible: { type: boolean }
+              count: { type: [integer, "null"], description: Requisições na versão (close_release). }
+              versions: { type: array, items: { type: string }, description: As versões que já podem ir para o banco (deploy). }
+        waiting_total: { type: integer }
+        mine:
+          type: array
+          items:
+            type: object
+            required: [id, title, status, updated_at, release_label, missing_targets]
+            properties:
+              id: { type: integer, format: int64 }
+              title: { type: string }
+              status: { $ref: "#/components/schemas/RequestStatus" }
+              updated_at: { $ref: "#/components/schemas/Timestamp" }
+              release_label: { type: [string, "null"] }
+              missing_targets: { type: [integer, "null"], description: Em quantos bancos ainda falta. Nulo sem versão. }
+        targets:
+          type: array
+          items: { $ref: "#/components/schemas/TargetDatabase" }
+        events:
+          type: array
+          items:
+            type: object
+            required: [kind, title, who, at, request_id, target_database_id]
+            properties:
+              kind: { type: string, enum: [deployed, deploy_failed, rolled_back, release_closed, approved, rejected] }
+              title: { type: string }
+              who: { type: [string, "null"], description: Nulo no que o hub fez sozinho. }
+              at: { $ref: "#/components/schemas/Timestamp" }
+              request_id: { type: [integer, "null"], format: int64 }
+              target_database_id: { type: [integer, "null"], format: int64 }
+
+    LintLevel:
+      type: string
+      enum: ["off", warning, error]
+      description: "`error` reprova o check; `warning` só aparece para o DBA; `off` não roda."
+
+    HouseRuleTarget:
+      type: string
+      enum: [table, column, constraint, index, primary_key, foreign_key, unique, check, view, function, trigger_function,
+             procedure, trigger, schema, sequence, type, any]
+      description: "O objeto que a regra confere. `any` é qualquer comando; `constraint`, qualquer tipo de restrição."
+
+    HouseRuleKind:
+      type: string
+      enum: [name, require, forbid, columns, has_pk, has_comment, format, type_by_name, no_types, named, blocks, no_blocks,
+             no_star]
+      description: |
+        O que conferir. Montadas na tela, com `params`: `columns` `{columns}`, `has_pk`, `has_comment`, `format`
+        `{prefixes, with_table}`, `type_by_name` `{suffix, type}`, `no_types` `{types}`, `named`, `blocks` e `no_blocks`
+        `{items}` (os itens prontos ou um texto) e `no_star`. De expressão regular, com `pattern`: `name` (o nome inteiro
+        segue o padrão), `require` (o comando que cria o objeto tem o trecho) e `forbid` (não tem).
+
+    HouseRuleIn:
+      type: object
+      additionalProperties: false
+      required: [target, kind]
+      properties:
+        name: { type: string, maxLength: 80, description: Só nas de expressão regular; nas outras o nome é a frase da regra. }
+        target: { $ref: "#/components/schemas/HouseRuleTarget" }
+        kind: { $ref: "#/components/schemas/HouseRuleKind" }
+        params: { type: [object, "null"], additionalProperties: true }
+        pattern:
+          type: string
+          maxLength: 500
+          description: "Expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira a tabela."
+        message: { type: string, maxLength: 300, default: "" }
+        level: { $ref: "#/components/schemas/LintLevel" }
+
+    HouseRule:
+      type: object
+      required: [key, name, target, kind, params, pattern, message, level, updated_at, updated_by_login]
+      properties:
+        key: { type: string, examples: [casa-trigger-prefixo] }
+        name: { type: string }
+        target: { $ref: "#/components/schemas/HouseRuleTarget" }
+        kind: { $ref: "#/components/schemas/HouseRuleKind" }
+        params: { type: [object, "null"], additionalProperties: true, description: Nulo nas de expressão regular. }
+        pattern: { type: string, description: Vazio nas montadas na tela. }
+        message: { type: string }
+        level: { $ref: "#/components/schemas/LintLevel" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_by_login: { type: [string, "null"], description: Nulo nas sugestões que vêm com o hub. }
+
+    StandardsReview:
+      type: object
+      required: [rules, findings, error]
+      properties:
+        rules:
+          type: array
+          items:
+            type: object
+            required: [key, name, target, kind, pattern, message, level, checked, hint, later]
+            properties:
+              key: { type: string }
+              name: { type: string }
+              target: { $ref: "#/components/schemas/HouseRuleTarget" }
+              kind: { $ref: "#/components/schemas/HouseRuleKind" }
+              pattern: { type: string }
+              message: { type: string }
+              hint: { type: [string, "null"], description: "O que fazer no nome, nas de formato (que vêm como `name`, com a expressão)." }
+              later: { type: boolean, description: "No modo guiado, a regra lê o texto do comando e só é conferida no check." }
+              level: { type: string, enum: [warning, error] }
+              checked: { type: integer, description: Quantos objetos a regra conferiu. Zero não se aplica. }
+        findings:
+          type: array
+          items:
+            type: object
+            required: [rule, level, message, index]
+            properties:
+              rule: { type: string }
+              level: { type: string, enum: [warning, error] }
+              message: { type: string }
+              statement: { type: string }
+              index: { type: integer, description: Posição (a partir de 0) do comando ou da operação. }
+        error: { type: [string, "null"], description: Por que a conferência não rodou (regra inválida ou lenta). }
+
+    LintRules:
+      type: object
+      required: [builtin, house]
+      properties:
+        builtin:
+          type: array
+          description: As regras prontas, na ordem dos grupos.
+          items:
+            type: object
+            required: [key, group, title, level, default_level, levels, updated_at, updated_by_login]
+            properties:
+              key: { type: string, examples: [require-concurrent-index-creation] }
+              group: { type: string }
+              title: { type: string }
+              level: { $ref: "#/components/schemas/LintLevel" }
+              default_level: { $ref: "#/components/schemas/LintLevel" }
+              levels:
+                type: array
+                description: Os níveis que a regra aceita.
+                items: { $ref: "#/components/schemas/LintLevel" }
+              updated_at: { type: [string, "null"], format: date-time }
+              updated_by_login: { type: [string, "null"] }
+        house:
+          type: array
+          items: { $ref: "#/components/schemas/HouseRule" }
+
     LintFinding:
       type: object
       required: [rule, level, message, statement]
       properties:
-        rule: { type: string, examples: [irreversible, adding-required-field, require-concurrent-index-creation] }
+        rule: { type: string, examples: [casa-trigger-prefixo, irreversible, adding-required-field, require-concurrent-index-creation] }
         level: { type: string, enum: [error, warning] }
         message: { type: string }
         statement: { type: string }
 
     CheckRun:
       type: object
-      required: [id, migration_id, scope, batch, status, requested_by, created_at]
+      required: [id, migration_id, scope, batch, status, requested_by, created_at, progress]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         migration_id: { type: integer, format: int64 }
@@ -3380,6 +3804,16 @@ components:
             `liquibase rollback-count-sql`; base da reversão da versão), `lint` e `warnings` (achados com `rule`, `level`,
             `message`, `statement`), `schema_diff` (antes → depois de aplicar) e `error` (quando o status é
             `error`).
+        progress:
+          type: [array, "null"]
+          description: Os passos já terminados, enquanto o check roda. Nulo na fila e depois que ele termina (aí vale o `result`).
+          items:
+            type: object
+            required: [name, status, seconds]
+            properties:
+              name: { type: string }
+              status: { type: string, enum: [passed, failed, skipped] }
+              seconds: { type: number }
         log: { type: [string, "null"] }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         started_at:
