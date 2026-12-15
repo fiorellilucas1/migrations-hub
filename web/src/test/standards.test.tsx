@@ -7,7 +7,7 @@ import { ANA, DEV_USERS, fakeApi, SCHEMA_ROUTE } from "./fakeApi";
 import { renderAt } from "./render";
 
 const rule = (o: Partial<Standard> = {}): Standard => ({ key: "casa-indice", name: "Nome do índice", target: "index", kind: "name",
-  pattern: "(ix|uq)_{tabela}_[a-z0-9_]+", message: "Use ix_, a tabela e as colunas.", level: "warning", checked: 0, ...o });
+  pattern: "(ix|uq)_{tabela}_[a-z0-9_]+", message: "Use ix_, a tabela e as colunas.", level: "warning", checked: 0, hint: null, later: false, ...o });
 const index = (o: object = {}) => ({ type: "create_index", table: "iam.member", columns: ["name"], name: "", unique: false, ...o }) as GuidedOp;
 
 describe("nome no padrão do time", () => {
@@ -76,8 +76,9 @@ describe("padrões do time na nova requisição", () => {
 
   it("SQL: o painel mostra o que vale para o SQL; Ver todos mostra o resto", async () => {
     const calls = fakeApi([...base, review({
-      rules: [rule(), rule({ key: "casa-fn", name: "search_path fixo", target: "function", kind: "require", pattern: "SET search_path", message: "", level: "error", checked: 1 })],
-      findings: [{ rule: "casa-fn", level: "error", message: "m", index: 0 }],
+      rules: [rule(), rule({ key: "casa-fn", name: "search_path fixo", target: "function", kind: "require", pattern: "SET search_path", message: "", level: "error", checked: 1 }),
+        rule({ key: "casa-cols", name: "Toda tabela precisa ter a coluna x", target: "table", kind: "columns", pattern: "", message: "", checked: 1 })],
+      findings: [{ rule: "casa-fn", level: "error", message: "m", index: 0 }, { rule: "casa-cols", level: "warning", message: "Tabela a: falta a coluna x", index: 1 }],
     })]);
     renderAt("/requests/new");
     await userEvent.click(await screen.findByRole("radio", { name: "SQL" }));
@@ -85,10 +86,11 @@ describe("padrões do time na nova requisição", () => {
     const panel = await screen.findByRole("region", { name: "Padrões do time" });
     expect(within(panel).getByText("search_path fixo")).toBeInTheDocument();
     expect(within(panel).getByText("Precisa ter: SET search_path")).toBeInTheDocument();
+    expect(within(panel).getByText("Tabela a: falta a coluna x")).toBeInTheDocument();   // a montada na tela diz o motivo
     expect(within(panel).queryByText("Nome do índice")).not.toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Ver todos" }));
     expect(within(panel).getByText("Nome do índice")).toBeInTheDocument();
-    expect(await screen.findByText("O check vai reprovar: 1 erro nos padrões do time.")).toBeInTheDocument();
+    expect(await screen.findByText(/^O check vai reprovar: 1 erro/)).toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.path === "/lint/review").at(-1)!.body).toEqual({ sql: "CREATE FUNCTION f()" }));
   });
 

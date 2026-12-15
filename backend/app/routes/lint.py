@@ -3,6 +3,7 @@
 - `GET /lint/rules`: as regras prontas (Squawk e `irreversible`) e as da casa, com o nível de cada uma.
 - `PATCH /lint/rules`: vários níveis de uma vez, numa transação (tudo ou nada).
 - `POST /lint/house-rules`, `PUT|DELETE /lint/house-rules/{key}`: as regras da casa.
+- `POST /lint/example`: a frase de uma regra montada na tela e um SQL que passa e um que ela acusa.
 - `POST /lint/test`: roda uma regra da casa (salva ou não) num SQL de exemplo, sem gravar nada.
 - `POST /lint/review`: os padrões do time conferidos no que está sendo pedido (tela de requisição). Qualquer pessoa
   logada: é quem escreve a migration que precisa ver as regras.
@@ -17,16 +18,16 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from .. import lint_rules, standards
+from .. import lint_guided, lint_rules, standards
 from ..auth import current_user, require_manager
 from ..db import get_conn
 from ..runner import house
-from ..schemas import HouseRuleIn, HouseRuleTest, LintLevelsPatch, LintReview
+from ..schemas import HouseRuleExample, HouseRuleIn, HouseRuleTest, LintLevelsPatch, LintReview
 from .users import _cargo_key as slug_key
 
 router = APIRouter(prefix="/lint", tags=["lint"])
 
-FIELDS = ("name", "target", "kind", "pattern", "message", "level")
+FIELDS = ("name", "target", "kind", "params", "pattern", "message", "level")
 HOUSE = f"""SELECT {', '.join(f'r.{c}' for c in ('key', *FIELDS))}, r.updated_at, u.github_login AS updated_by_login
             FROM lint_house_rules r LEFT JOIN users u ON u.id = r.updated_by"""
 
@@ -59,11 +60,33 @@ def _house(conn: Connection, key: str) -> dict[str, Any]:
     return row
 
 
-def _checked(conn: Connection, body: HouseRuleIn, key: str | None = None) -> dict[str, Any]:
+def _valid(body: HouseRuleIn, *, named: bool = True) -> dict[str, Any]:
+    """A regra conferida (400 com o motivo). Na montada na tela, o nome é a frase dela."""
     rule = {**body.model_dump(), "name": body.name.strip(), "message": body.message.strip()}
-    problem = house.problem(rule["target"], rule["kind"], rule["pattern"])
+    if rule["kind"] in house.GUIDED:
+        rule |= {"params": rule["params"] or {}, "pattern": ""}
+        problem = house.guided_problem(rule["target"], rule["kind"], rule["params"])
+        if not problem:
+            rule["name"] = lint_guided.sentence(rule["target"], rule["kind"], rule["params"])
+            if len(rule["name"]) > 300:
+                problem = "A regra ficou grande demais. Divida em duas."
+    elif rule["target"] == "constraint":
+        problem = "Escolha o tipo de constraint para usar expressão regular."
+    else:
+        rule["params"] = None
+        problem = ("Dê um nome para a regra." if named and not rule["name"] else "Escreva a expressão." if not rule["pattern"]
+                   else house.problem(rule["target"], rule["kind"], rule["pattern"]))
     if problem:
         raise HTTPException(400, problem)
+    return rule
+
+
+def _db(rule: dict[str, Any], field: str) -> Any:
+    return Jsonb(rule[field]) if field == "params" and rule[field] is not None else rule[field]
+
+
+def _checked(conn: Connection, body: HouseRuleIn, key: str | None = None) -> dict[str, Any]:
+    rule = _valid(body)
     if conn.execute("SELECT 1 FROM lint_house_rules WHERE lower(name) = lower(%s) AND key IS DISTINCT FROM %s",
                     (rule["name"], key)).fetchone():
         raise HTTPException(409, f"Já existe uma regra chamada '{rule['name']}'.")
@@ -109,7 +132,7 @@ def create_house_rule(body: HouseRuleIn, user=Depends(require_manager),
     key = "casa-" + slug_key(rule["name"], taken)
     conn.execute(f"""INSERT INTO lint_house_rules (key, {', '.join(FIELDS)}, updated_by)
                      VALUES (%s, {', '.join(['%s'] * len(FIELDS))}, %s)""",
-                 [key, *(rule[f] for f in FIELDS), user["id"]])
+                 [key, *(_db(rule, f) for f in FIELDS), user["id"]])
     _log(conn, user, key, None, rule)
     return conn.execute(f"{HOUSE} WHERE r.key = %s", (key,)).fetchone()
 
@@ -122,7 +145,7 @@ def update_house_rule(key: str, body: HouseRuleIn, user=Depends(require_manager)
     changed = [f for f in FIELDS if rule[f] != old[f]]
     if changed:
         conn.execute(f"""UPDATE lint_house_rules SET {', '.join(f'{f} = %s' for f in changed)}, updated_by = %s,
-                         updated_at = now() WHERE key = %s""", [*(rule[f] for f in changed), user["id"], key])
+                         updated_at = now() WHERE key = %s""", [*(_db(rule, f) for f in changed), user["id"], key])
         _log(conn, user, key, {f: old[f] for f in changed}, {f: rule[f] for f in changed})
     return conn.execute(f"{HOUSE} WHERE r.key = %s", (key,)).fetchone()
 
@@ -139,10 +162,7 @@ def delete_house_rule(key: str, user=Depends(require_manager),
 @router.post("/test")
 def test_house_rule(body: HouseRuleTest, user=Depends(require_manager)):
     """`matched`: quantos objetos (ou comandos, no alvo `any`) a regra conferiu. Zero: o SQL não tem o que conferir."""
-    rule = {**body.rule.model_dump(), "key": "casa-teste"}
-    problem = house.problem(rule["target"], rule["kind"], rule["pattern"])
-    if problem:
-        raise HTTPException(400, problem)
+    rule = {**_valid(body.rule, named=False), "key": "casa-teste"}
     if rule["level"] == "off":
         rule["level"] = "warning"
     try:
@@ -150,6 +170,15 @@ def test_house_rule(body: HouseRuleTest, user=Depends(require_manager)):
     except house.HouseRulesError as e:
         raise HTTPException(400, str(e)) from e
     return {"matched": result["checked"][rule["key"]], "findings": result["findings"]}
+
+
+@router.post("/example")
+def example(body: HouseRuleExample, user=Depends(require_manager)):
+    problem = house.guided_problem(body.target, body.kind, body.params)
+    if problem:
+        raise HTTPException(400, problem)
+    return {"name": lint_guided.sentence(body.target, body.kind, body.params),
+            **lint_guided.example(body.target, body.kind, body.params)}
 
 
 @router.post("/review")

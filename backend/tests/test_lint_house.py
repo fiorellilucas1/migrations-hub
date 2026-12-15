@@ -1,7 +1,7 @@
 """Regras da casa do linter (app/runner/house.py): leitura do SQL e cada tipo de regra. Sem banco."""
 import pytest
 
-from app import lint_rules
+from app import lint_guided, lint_rules
 from app.runner import house
 from app.runner import lint as lint_mod
 
@@ -107,3 +107,74 @@ def test_catalogo_e_comando_do_squawk():
     assert "renaming-column" in exclude and "ban-revoke" in include and not set(exclude) & set(include)
     assert lint_mod._own_rules("DROP TABLE a", cfg)[0].level == "error"
     assert cfg.level("regra-de-um-squawk-novo") == "warning"
+
+
+# --- regras montadas na tela --------------------------------------------------------------------------------------
+
+def guided(target, kind, **params):
+    assert house.guided_problem(target, kind, params) is None
+    return rule(target, kind, "", params=params)
+
+
+PEDIDO = ("CREATE TABLE iam.pedido (id bigint PRIMARY KEY, nome varchar(20), aprovado_at timestamp, "
+          "n numeric(10,2) CHECK (n > 0), m int, CONSTRAINT fk_a FOREIGN KEY (m) REFERENCES t (id));")
+CREATED = guided("table", "columns", columns=["created_at", "created_by"])
+COMMANDS = guided("any", "no_blocks", items=list(house.ANY_ITEMS))
+
+
+@pytest.mark.parametrize("sql, rules, expected", [
+    (PEDIDO, CREATED, ["Tabela pedido: faltam as colunas created_at e created_by"]),
+    (PEDIDO + "ALTER TABLE iam.pedido ADD created_at timestamptz, ADD created_by bigint", CREATED, []),
+    ("CREATE TABLE a AS SELECT 1; CREATE TABLE b (LIKE c); CREATE TABLE d PARTITION OF e DEFAULT", CREATED, []),
+    ("CREATE TABLE a (id int)", guided("table", "has_pk"), ["Tabela a: não tem chave primária"]),
+    ("CREATE TABLE a (id int); ALTER TABLE a ADD PRIMARY KEY (id)", guided("table", "has_pk"), []),
+    ("CREATE TABLE a (id int)", guided("table", "has_comment"), ["Tabela a: falta o COMMENT ON TABLE"]),
+    ("CREATE TABLE a (id int); COMMENT ON TABLE a IS 'x'", guided("table", "has_comment"), []),
+    (PEDIDO, guided("column", "type_by_name", suffix="_at", type="timestamptz"),
+     ["Coluna aprovado_at: deveria ser timestamptz, é timestamp"]),
+    ("ALTER TABLE a ALTER COLUMN x_at TYPE timestamp with time zone USING x_at::timestamptz",
+     guided("column", "type_by_name", suffix="_at", type="timestamptz"), []),
+    (PEDIDO, guided("column", "no_types", types=["varchar"]), ["Coluna nome: o tipo varchar não é usado aqui"]),
+    (PEDIDO, guided("constraint", "named"), ["Chave primária em pedido: escreva o nome com CONSTRAINT",
+                                             "Check em pedido: escreva o nome com CONSTRAINT"]),
+    ("CREATE INDEX idx ON a.b (x); CREATE UNIQUE INDEX uq_b_x ON a.b (x)", guided("index", "format", prefixes=["ix", "uq"], with_table=True),
+     ["Índice idx: comece com ix_b_ ou uq_b_, em minúsculas"]),
+    ("CREATE VIEW v AS SELECT id, b.* FROM b", guided("view", "no_star"), ["View v: use a lista de colunas no lugar do *"]),
+    ("CREATE VIEW v AS SELECT count(*), 2 * 3 FROM b", guided("view", "no_star"), []),
+    ("CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'", guided("function", "blocks", items=["search_path", "exception"]),
+     ["Function f: falta search_path fixo e bloco EXCEPTION"]),
+    ("CREATE TRIGGER t BEFORE UPDATE ON a EXECUTE FUNCTION f()", guided("any", "no_blocks", items=["dynamic_sql"]), []),
+    ("UPDATE a SET x = (SELECT 1 FROM b WHERE c); WITH q AS (SELECT 1) DELETE FROM a; DELETE FROM a WHERE b", COMMANDS,
+     ["Comando: não pode ter UPDATE sem WHERE", "Comando: não pode ter DELETE sem WHERE"]),
+])
+def test_regra_montada(sql, rules, expected):
+    assert flagged(sql, rules) == expected
+
+
+@pytest.mark.parametrize("target, kind, params", [
+    ("column", "columns", {"columns": ["a"]}), ("table", "columns", {"columns": []}), ("table", "columns", {"columns": ["A b"]}),
+    ("table", "has_pk", {"x": 1}), ("table", "format", {"prefixes": ["a"], "with_table": True}),
+    ("index", "format", {"prefixes": ["ix_"]}), ("column", "type_by_name", {"suffix": "_at"}), ("any", "no_blocks", {"items": "x"}),
+])
+def test_regra_montada_recusada(target, kind, params):
+    assert house.guided_problem(target, kind, params)
+
+
+def test_toda_conferencia_tem_frase_e_exemplo_que_o_motor_confirma():
+    params = {"columns": {"columns": ["created_at", "created_by"]}, "type_by_name": {"suffix": "_at", "type": "timestamptz"},
+              "no_types": {"types": ["money", "numeric"]}, "format": {"prefixes": ["ab", "cd"]},
+              "blocks": {"items": [*house.BLOCK_ITEMS, "PERFORM x()"]}, "no_blocks": {"items": [*house.NO_BLOCK_ITEMS]}}
+    names = []
+    for target, kinds in house.KINDS.items():
+        for kind in kinds:
+            p = {"items": [*house.ANY_ITEMS]} if target == "any" else params.get(kind, {})
+            names.append(lint_guided.sentence(target, kind, p))
+            ex = lint_guided.example(target, kind, p)
+            assert ex["ok"] and ex["bad"] and ex["why"], (target, kind)
+    assert len(names) == len(set(names)) and "Toda tabela precisa ter as colunas created_at e created_by" in names
+
+
+def test_o_titulo_da_requisicao_nao_conta_como_comentario_da_function():
+    sql = "-- Cria a function\nCREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'"
+    cfg = lint_rules.LintConfig({k: "off" for k in lint_rules.DEFAULTS}, [guided("function", "blocks", items=["header_comment"])])
+    assert [f["message"] for f in house.run(lint_mod._without_title(sql), cfg.house)] == ["Function f: falta comentário no topo"]

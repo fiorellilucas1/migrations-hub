@@ -774,6 +774,41 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /lint/example:
+    post:
+      tags: [lint]
+      operationId: exampleHouseRule
+      summary: A frase e os exemplos de uma regra montada na tela
+      description: Só gestor. Os exemplos passam pelo motor antes de voltar; nulos se ele não confirmar.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target, kind, params]
+              properties:
+                target: { $ref: "#/components/schemas/HouseRuleTarget" }
+                kind: { $ref: "#/components/schemas/HouseRuleKind" }
+                params: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: A frase, um SQL que passa, um que a regra acusa e o motivo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, ok, bad, why]
+                properties:
+                  name: { type: string }
+                  ok: { type: [string, "null"] }
+                  bad: { type: [string, "null"] }
+                  why: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /lint/test:
     post:
       tags: [lint]
@@ -3556,26 +3591,33 @@ components:
       enum: ["off", warning, error]
       description: "`error` reprova o check; `warning` só aparece para o DBA; `off` não roda."
 
+    HouseRuleTarget:
+      type: string
+      enum: [table, column, constraint, index, primary_key, foreign_key, unique, check, view, function, trigger_function,
+             procedure, trigger, schema, sequence, type, any]
+      description: "O objeto que a regra confere. `any` é qualquer comando; `constraint`, qualquer tipo de restrição."
+
+    HouseRuleKind:
+      type: string
+      enum: [name, require, forbid, columns, has_pk, has_comment, format, type_by_name, no_types, named, blocks, no_blocks,
+             no_star]
+      description: |
+        O que conferir. Montadas na tela, com `params`: `columns` `{columns}`, `has_pk`, `has_comment`, `format`
+        `{prefixes, with_table}`, `type_by_name` `{suffix, type}`, `no_types` `{types}`, `named`, `blocks` e `no_blocks`
+        `{items}` (os itens prontos ou um texto) e `no_star`. De expressão regular, com `pattern`: `name` (o nome inteiro
+        segue o padrão), `require` (o comando que cria o objeto tem o trecho) e `forbid` (não tem).
+
     HouseRuleIn:
       type: object
       additionalProperties: false
-      required: [name, target, kind, pattern]
+      required: [target, kind]
       properties:
-        name: { type: string, minLength: 1, maxLength: 80 }
-        target:
-          type: string
-          enum: [table, column, index, primary_key, foreign_key, unique, check, view, function, trigger_function,
-                 procedure, trigger, schema, sequence, type, any]
-          description: O objeto que a regra confere. `any` é qualquer comando, só com `forbid`.
-        kind:
-          type: string
-          enum: [name, require, forbid]
-          description: |
-            `name`: o nome inteiro segue o padrão. `require`: o comando que cria o objeto tem o trecho. `forbid`: não
-            tem. Os dois últimos só em view, function, procedure, trigger e tabela.
+        name: { type: string, maxLength: 80, description: Só nas de expressão regular; nas outras o nome é a frase da regra. }
+        target: { $ref: "#/components/schemas/HouseRuleTarget" }
+        kind: { $ref: "#/components/schemas/HouseRuleKind" }
+        params: { type: [object, "null"], additionalProperties: true }
         pattern:
           type: string
-          minLength: 1
           maxLength: 500
           description: "Expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira a tabela."
         message: { type: string, maxLength: 300, default: "" }
@@ -3583,14 +3625,14 @@ components:
 
     HouseRule:
       type: object
-      required: [key, name, target, kind, pattern, message, level, updated_at, updated_by_login]
+      required: [key, name, target, kind, params, pattern, message, level, updated_at, updated_by_login]
       properties:
         key: { type: string, examples: [casa-trigger-prefixo] }
         name: { type: string }
-        target: { type: string, enum: [table, column, index, primary_key, foreign_key, unique, check, view, function,
-                                       trigger_function, procedure, trigger, schema, sequence, type, any] }
-        kind: { type: string, enum: [name, require, forbid] }
-        pattern: { type: string }
+        target: { $ref: "#/components/schemas/HouseRuleTarget" }
+        kind: { $ref: "#/components/schemas/HouseRuleKind" }
+        params: { type: [object, "null"], additionalProperties: true, description: Nulo nas de expressão regular. }
+        pattern: { type: string, description: Vazio nas montadas na tela. }
         message: { type: string }
         level: { $ref: "#/components/schemas/LintLevel" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
@@ -3604,15 +3646,16 @@ components:
           type: array
           items:
             type: object
-            required: [key, name, target, kind, pattern, message, level, checked]
+            required: [key, name, target, kind, pattern, message, level, checked, hint, later]
             properties:
               key: { type: string }
               name: { type: string }
-              target: { type: string, enum: [table, column, index, primary_key, foreign_key, unique, check, view,
-                                             function, trigger_function, procedure, trigger, schema, sequence, type, any] }
-              kind: { type: string, enum: [name, require, forbid] }
+              target: { $ref: "#/components/schemas/HouseRuleTarget" }
+              kind: { $ref: "#/components/schemas/HouseRuleKind" }
               pattern: { type: string }
               message: { type: string }
+              hint: { type: [string, "null"], description: "O que fazer no nome, nas de formato (que vêm como `name`, com a expressão)." }
+              later: { type: boolean, description: "No modo guiado, a regra lê o texto do comando e só é conferida no check." }
               level: { type: string, enum: [warning, error] }
               checked: { type: integer, description: Quantos objetos a regra conferiu. Zero não se aplica. }
         findings:

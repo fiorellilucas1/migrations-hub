@@ -911,14 +911,42 @@ select.role.changed { border-color: var(--warn-mark); }
 .lint-level button.off[aria-pressed="true"] { background: var(--badge-bg); color: var(--fg); }
 .lint-level button.warning[aria-pressed="true"] { background: var(--warn-bg); color: var(--warn); }
 .lint-level button.error[aria-pressed="true"] { background: var(--bad-bg); color: var(--bad); }
-.lint-table table { min-width: 760px; table-layout: fixed; }
-.lint-table th:nth-child(2) { width: 32%; }
-.lint-table th:nth-child(3) { width: 250px; }
 .lint-editor { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; align-items: start; }
 .lint-editor input, .lint-editor select, .lint-editor textarea { width: 100%; }
 .lint-editor [role="status"] { display: grid; gap: 8px; }
 .lint-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 @media (max-width: 760px) { .lint-house { grid-template-columns: minmax(0, 1fr); } }
+
+@media (max-width: 760px) {
+  .lint-objects { display: flex; flex-flow: row wrap; gap: 4px; }
+  .lint-objects button { width: auto; gap: 6px; padding: 6px 10px; }
+}
+
+/* Nova regra, passo a passo (components/GuidedRuleEditor.tsx). */
+.rule-steps { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 420px); gap: 16px; align-items: start; }
+@media (max-width: 1250px) { .rule-steps { grid-template-columns: 180px minmax(0, 1fr); } .rule-steps > aside { grid-column: 1 / -1; } }
+@media (max-width: 760px) { .rule-steps { grid-template-columns: minmax(0, 1fr); } }
+.rule-options { display: grid; gap: 8px; }
+.rule-option { display: flex; align-items: center; gap: 12px; padding: 12px 15px; border-radius: 10px; text-align: left; font-weight: 600; }
+.rule-option i { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--line-hover); }
+.rule-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); }
+.rule-option[aria-pressed="true"] i { border: 6px solid var(--btn); background: #fff; }
+.rule-fields { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rule-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rule-chips input { width: 140px; }
+.rule-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 5px 4px 11px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 500; overflow-wrap: anywhere; }
+.rule-chip button { width: 22px; height: 22px; padding: 0; flex: none; display: grid; place-items: center; border: none; border-radius: 50%; background: transparent; color: inherit; line-height: 1; }
+.rule-chip button:hover:not(:disabled) { background: var(--accent-wash-line); }
+.rule-suggest { padding: 4px 11px; border-radius: 999px; border: 1px dashed var(--dash); background: transparent; color: var(--muted); }
+.rule-suggest:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.rule-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.rule-sentence { font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.rule-example { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code-bg); }
+.rule-example p { margin: 0; padding: 7px 12px; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.rule-example pre { border: none; border-radius: 0; background: transparent; }
+.rule-example .rule-why { border: none; border-top: 1px solid var(--line); color: var(--warn); font-weight: 500; }
+.lint-code { font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .lint-code { display: none; } }
 
 /* Requisição criada por um cliente de IA (MCP) */
 .badge.ai { background: var(--accent-soft); color: var(--accent); }

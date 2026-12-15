@@ -199,23 +199,29 @@ Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (ins
 
 Cada regra tem um nível: **Erro** reprova o check, **Aviso** só aparece para o DBA e **Desligada** não roda. As mudanças de nível se acumulam nas duas subabas e vão juntas em **Salvar alterações**. Valem a partir do próximo check; os já feitos não mudam.
 
-**Padrões da casa.** As regras do time, por objeto (tabela, coluna, índice, constraint, view, function, procedure, trigger e outros). São de três tipos:
+**Padrões da casa.** As regras do time, por objeto. **Nova regra** monta uma passo a passo, sem código: escolha o objeto, o que conferir e os detalhes. Ao lado aparecem a regra em português (que vira o nome dela), um SQL que passa e um que ela acusa, com o motivo.
 
-| Tipo | O que confere | Exemplo |
-| --- | --- | --- |
-| Nome | O nome inteiro do objeto que a migration cria ou renomeia | `trg_{tabela}_[a-z0-9_]+` |
-| Precisa ter | Um trecho obrigatório no comando que cria o objeto | `SET search_path`, `EXCEPTION WHEN` |
-| Não pode ter | Um trecho proibido | `SELECT\s+\*` numa view |
+| Objeto | O que dá para conferir |
+| --- | --- |
+| Tabela | Ter certas colunas, ter chave primária, ter comentário, nome |
+| Coluna | Tipo conforme o fim do nome (`_at` é `timestamptz`), tipos proibidos, nome |
+| Constraint | Ter o nome escrito; nome de chave primária, chave estrangeira, restrição única e check |
+| View | Não usar `SELECT *`, nome |
+| Function, function de trigger e procedure | Blocos que precisa ter (`search_path`, `EXCEPTION`, comentário no topo), o que não pode ter (`SECURITY DEFINER`, `EXECUTE`, `COMMIT`), nome |
+| Índice, trigger, sequence, schema e tipo | Nome |
+| Qualquer comando | O que não pode aparecer (`GRANT` para `PUBLIC`, `UPDATE` e `DELETE` sem `WHERE`, `TRUNCATE`, `DISABLE TRIGGER`) |
 
-O padrão é uma expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira o nome da tabela. Nos trechos, maiúsculas não importam e uma quebra de linha conta como um espaço; "Precisa ter" também olha os comentários (dá para exigir um cabeçalho), "Não pode ter" não olha. Ao criar ou editar, a tela testa a regra num SQL de exemplo com o mesmo motor do check. Criar, editar e apagar uma regra vale na hora, sem o Salvar dos níveis.
+Nas listas dá para escrever um item que não está nas sugestões. O formato do nome é o começo (um ou mais, como `ix` e `uq`) e, em índice, constraint e trigger, o nome da tabela. Colunas, chave primária e comentário valem pela migration inteira: uma coluna que entra num `ALTER` depois conta. **Testar num SQL seu** roda a regra num SQL colado.
 
-O hub já vem com 15 sugestões **desligadas** (prefixos `pk_`, `fk_`, `uq_`, `ck_`, `ix_`, `vw_`, `fn_`, `sp_` e `trg_`, snake_case e blocos de function): ajuste ao padrão do time antes de ligar.
+Para o que não couber aí, **Escrever uma expressão** abre o editor de expressão regular, com nome, trecho obrigatório ou trecho proibido. Nele `{tabela}` vira o nome da tabela em coluna, índice, constraint e trigger, e nos trechos maiúsculas não importam. As regras que já eram de expressão continuam valendo e aparecem na lista com a expressão.
 
-O que as regras da casa não veem: o que já existe no banco e a migration não toca, o SQL montado por `DO` ou `EXECUTE` e as restrições e índices sem nome escrito (o Postgres escolhe o nome). `CREATE OR REPLACE` de um objeto antigo fora do padrão acusa. No modo guiado, a chave primária da tabela nova sai como `<tabela>_pkey`: se a regra de chave primária não aceitar esse nome em Erro, o modo guiado não cria mais tabela.
+Criar, editar e apagar uma regra vale na hora, sem o Salvar dos níveis. O hub já vem com 15 sugestões **desligadas** (prefixos, minúsculas e blocos de function): ajuste ao padrão do time antes de ligar.
 
-**Na hora de pedir.** Quem cria ou corrige uma requisição vê as regras ligadas antes de enviar. No modo SQL, o painel **Padrões do time** mostra as que valem para o que está escrito, cada uma como Ok, Aviso ou Erro (**Ver todos** mostra as outras). No modo guiado, o nome do índice, da restrição única, da chave primária e da chave estrangeira sai pronto no padrão, e cada operação fora dele ganha o aviso na lista, com o botão que põe o nome certo. O hub só monta o nome quando o padrão é simples (letras, `{tabela}`, alternativas como `(ix|uq)` e um trecho livre); nos outros fica a sugestão de sempre e o aviso. Nada disso bloqueia o envio: quem reprova é o check, que também roda o Squawk. Pela integração com o Claude, a prévia traz os mesmos avisos.
+O que as regras da casa não veem: o que já existe no banco e a migration não toca, o SQL montado por `DO` ou `EXECUTE` e o nome de índice que não foi escrito (o Postgres escolhe). Para as restrições, há a regra “Precisa ter o nome escrito”. `CREATE OR REPLACE` de um objeto antigo fora do padrão acusa. No modo guiado, a chave primária da tabela nova sai como `<tabela>_pkey`: o formato montado na tela aceita esse nome; uma expressão que não aceite, em Erro, impede o modo guiado de criar tabela. O mesmo vale para “Precisa ter comentário” em Erro, porque o modo guiado não escreve comentário.
 
-**Regras do Squawk.** As regras prontas, em grupos, com busca. Duas são travadas: `irreversible` não desliga, porque é ela que pede a confirmação do DBA em `DROP` e `TRUNCATE`, e `syntax-error` é sempre erro.
+**Na hora de pedir.** Quem cria ou corrige uma requisição vê as regras ligadas antes de enviar. No modo SQL, o painel **Padrões do time** mostra as que valem para o que está escrito, cada uma como Ok, Aviso ou Erro (**Ver todos** mostra as outras). No modo guiado, o nome do índice, da restrição única, da chave primária e da chave estrangeira sai pronto no padrão, e cada operação fora dele ganha o aviso na lista, com o botão que põe o nome certo. Coluna que falta, tipo errado e tabela sem chave primária também aparecem ali; o que depende do texto do SQL fica para o check. O hub só monta o nome quando o padrão é simples (letras, `{tabela}`, alternativas como `(ix|uq)` e um trecho livre); nos outros fica a sugestão de sempre e o aviso. Nada disso bloqueia o envio: quem reprova é o check, que também roda o Squawk. Pela integração com o Claude, a prévia traz os mesmos avisos.
+
+**Proteções prontas.** As regras do Squawk, em grupos, com busca: a chave liga e desliga, e ao lado se escolhe Aviso ou Erro. Duas são travadas: `irreversible` não desliga, porque é ela que pede a confirmação do DBA em `DROP` e `TRUNCATE`, e `syntax-error` é sempre erro.
 
 A correção automática de drift usa os níveis do Squawk como aviso, sem as regras da casa. Toda mudança fica em `hub.lint_rule_changes`:
 

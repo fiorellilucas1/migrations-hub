@@ -148,3 +148,70 @@ def test_review_com_regra_lenta_diz_qual(client, gestor):  # noqa: F811
     rule = gestor[0].post(f"{API}/lint/house-rules", json=body(target="table", pattern="(a+)+b")).json()
     out = login(client).post(f"{API}/lint/review", json={"sql": f"CREATE TABLE {'a' * 50}1 (id int)"}).json()
     assert out["findings"] == [] and rule["name"] in out["error"]
+
+
+# --- regras montadas na tela --------------------------------------------------------------------------------------
+
+@pytest.fixture()
+def montada(client, gestor):  # noqa: F811
+    cli, made = gestor[0], []
+
+    def post(target, kind, params, **over):
+        r = cli.post(f"{API}/lint/house-rules", json={"target": target, "kind": kind, "params": params, "level": "error", **over})
+        if r.status_code == 201:
+            made.append(r.json()["key"])
+        return r
+    yield post
+    for key in made:
+        cli.delete(f"{API}/lint/house-rules/{key}")
+
+
+def test_regra_montada_ganha_a_frase_como_nome(client, gestor, montada):  # noqa: F811
+    cli, params = gestor[0], {"columns": ["zz_um", "zz_dois"]}
+    r = montada("table", "columns", params)
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert (out["name"], out["params"], out["pattern"]) == ("Toda tabela precisa ter as colunas zz_um e zz_dois", params, "")
+    assert montada("table", "columns", params).status_code == 409
+    assert montada("table", "columns", {"columns": []}).status_code == 400
+    assert montada("constraint", "name", None, name="x", pattern="x").status_code == 400
+    assert cli.post(f"{API}/lint/house-rules", json={"target": "table", "kind": "name", "pattern": "x", "level": "off"}).status_code == 400
+    r = cli.put(f"{API}/lint/house-rules/{out['key']}", json={"target": "table", "kind": "columns", "params": {"columns": ["zz_um"]},
+                                                              "level": "warning"})
+    assert r.status_code == 200 and r.json()["name"] == "Toda tabela precisa ter a coluna zz_um"
+    assert changes(client, out["key"])[-1][1]["params"] == {"columns": ["zz_um"]}
+
+
+def test_exemplo(client, gestor):  # noqa: F811
+    cli = gestor[0]
+    r = cli.post(f"{API}/lint/example", json={"target": "table", "kind": "has_pk", "params": {}}).json()
+    assert r["name"] == "Toda tabela precisa ter chave primária" and "PRIMARY KEY" in r["ok"] and "PRIMARY KEY" not in r["bad"]
+    assert cli.post(f"{API}/lint/example", json={"target": "any", "kind": "has_pk", "params": {}}).status_code == 400
+    assert login(client).post(f"{API}/lint/example", json={"target": "table", "kind": "has_pk", "params": {}}).status_code == 403
+
+
+def test_review_do_guiado_com_regra_montada(client, montada):  # noqa: F811
+    keys = {k: montada(*v).json()["key"] for k, v in {
+        "cols": ("table", "columns", {"columns": ["zz_at"]}), "pk": ("table", "has_pk", {}),
+        "tipo": ("column", "type_by_name", {"suffix": "zz_at", "type": "timestamptz"}),
+        "ix": ("index", "format", {"prefixes": ["zz"], "with_table": True}),
+        "bloco": ("any", "no_blocks", {"items": ["zz proibido"]})}.items()}
+    ops = [{"type": "create_table", "table": "iam.pedido", "columns": [{"name": "id", "data_type": "bigint", "primary_key": True}]},
+           {"type": "create_index", "table": "iam.pedido", "columns": ["id"], "name": "idx"}]
+    cli = login(client)
+    out = cli.post(f"{API}/lint/review", json={"operations": ops}).json()
+    assert {(f["rule"], f["index"]) for f in out["findings"]} == {(keys["cols"], 0), (keys["ix"], 1)}
+    shown = {r["key"]: r for r in out["rules"]}
+    assert (shown[keys["ix"]]["kind"], shown[keys["ix"]]["pattern"]) == ("name", "zz_{tabela}_[a-z0-9_]+")
+    assert shown[keys["ix"]]["hint"] == "Comece com zz_tabela_, em minúsculas"
+    assert shown[keys["bloco"]]["later"] is True and shown[keys["pk"]]["later"] is False
+    ops.append({"type": "add_column", "table": "iam.pedido", "column": {"name": "zz_at", "data_type": "date"}})
+    out = cli.post(f"{API}/lint/review", json={"operations": ops}).json()
+    assert {(f["rule"], f["index"]) for f in out["findings"]} == {(keys["ix"], 1), (keys["tipo"], 2)}
+
+
+def test_sugestoes_de_fabrica_viraram_regras_montadas(client, gestor):  # noqa: F811
+    house = {h["key"]: h for h in gestor[0].get(f"{API}/lint/rules").json()["house"]}
+    ix = house["casa-indice-prefixo"]
+    assert (ix["kind"], ix["params"], ix["pattern"]) == ("format", {"prefixes": ["ix", "uq"], "with_table": True}, "")
+    assert all(h["params"] is not None for h in house.values() if h["updated_by_login"] is None)

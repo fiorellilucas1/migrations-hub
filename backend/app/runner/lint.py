@@ -150,7 +150,14 @@ def squawk(sql: str, pg_version: str | None = None, config: LintConfig = FACTORY
     return out
 
 
+def _without_title(sql: str) -> str:
+    """Sem o título da requisição, que o Liquibase escreve como comentário na primeira linha do changeset: ele contaria
+    como o "comentário no topo" da primeira function."""
+    first, _, rest = sql.lstrip().partition("\n")
+    return rest if first.startswith("-- ") else sql
+
+
 def lint(sql: str, pg_version: str | None = None, config: LintConfig = FACTORY) -> list[Finding]:
     """Todos os achados. Levanta SquawkError ou HouseRulesError se uma das partes não rodar."""
     return (squawk(sql, pg_version, config) + _own_rules(sql, config)
-            + [Finding(**f) for f in house.run(sql, config.house)])
+            + [Finding(**f) for f in house.run(_without_title(sql), config.house)])

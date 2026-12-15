@@ -116,7 +116,7 @@ DEFAULTS: dict[str, str] = {key: level for rules in GROUPS.values() for key, _, 
 ALLOWED: dict[str, tuple[str, ...]] = {IRREVERSIBLE: (WARNING, ERROR), SYNTAX_ERROR: (ERROR,)}
 SQUAWK_RULES = tuple(k for k in DEFAULTS if k not in ALLOWED)
 
-HOUSE_COLS = "key, name, target, kind, pattern, message, level"
+HOUSE_COLS = "key, name, target, kind, params, pattern, message, level"
 
 
 def allowed(key: str) -> tuple[str, ...]:

@@ -1,6 +1,6 @@
 import type {
   GuidedOp, Overview,
-  HouseRule, HouseRuleIn, HouseRuleTestResult, LintLevel, LintRules, StandardsReview,
+  HouseRule, HouseRuleIn, HouseRuleTestResult, HouseRuleExample, HouseRuleKind, HouseRuleTarget, LintLevel, LintRules, StandardsReview,
   ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
@@ -87,6 +87,8 @@ export const api = {
   updateHouseRule: (key: string, body: HouseRuleIn) =>
     call<HouseRule>(`/lint/house-rules/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteHouseRule: (key: string) => call<void>(`/lint/house-rules/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  exampleHouseRule: (target: HouseRuleTarget, kind: HouseRuleKind, params: Record<string, unknown>) =>
+    call<HouseRuleExample>("/lint/example", { method: "POST", body: JSON.stringify({ target, kind, params }) }),
   testHouseRule: (rule: HouseRuleIn, sql: string) =>
     call<HouseRuleTestResult>("/lint/test", { method: "POST", body: JSON.stringify({ rule, sql }) }),
 

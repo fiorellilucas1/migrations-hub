@@ -7,7 +7,7 @@ import { renderAt } from "./render";
 
 const NOW = "2026-12-15T12:00:00Z";
 const house = (o: Partial<HouseRule> = {}): HouseRule => ({ key: "casa-tabela", name: "Tabela em snake_case", target: "table", kind: "name",
-  pattern: "[a-z][a-z0-9_]*", message: "", level: "off", updated_at: NOW, updated_by_login: null, ...o });
+  params: null, pattern: "[a-z][a-z0-9_]*", message: "", level: "off", updated_at: NOW, updated_by_login: null, ...o });
 const builtin = (o: Partial<LintRules["builtin"][number]> = {}) => ({ key: "renaming-table", group: "Quebra de compatibilidade",
   title: "Renomear tabela", level: "warning" as const, default_level: "warning" as const, levels: ["off", "warning", "error"] as LintRules["builtin"][number]["levels"],
   updated_at: null, updated_by_login: null, ...o });
@@ -35,9 +35,12 @@ describe("Gestão > Linter", () => {
     const calls = fakeApi([...base, { method: "PATCH", path: "/lint/rules", body: RULES }]);
     await open();
     await userEvent.click(level("Tabela em snake_case", "Erro"));
-    await userEvent.click(screen.getByRole("button", { name: "Regras do Squawk" }));
-    expect(level("irreversible", "Desligada")).toBeDisabled();
-    await userEvent.click(level("renaming-table", "Desligada"));
+    await userEvent.click(screen.getByRole("button", { name: "Proteções prontas" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Renomear tabela (renaming-table)" }));
+    expect(screen.queryByRole("group", { name: "Nível de renaming-table" })).not.toBeInTheDocument();   // desligada: só a chave
+    await userEvent.click(screen.getByRole("button", { name: /^Apagar objetos e dados/ }));
+    expect(screen.getByRole("switch", { name: /irreversible/ })).toBeDisabled();
+    expect(screen.queryByText("Renomear tabela")).not.toBeInTheDocument();
     expect(screen.getByText("2 níveis não salvos")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ changes: [
@@ -48,21 +51,51 @@ describe("Gestão > Linter", () => {
   it("separa as regras por objeto", async () => {
     fakeApi(base);
     await open();
-    expect(screen.getByRole("region", { name: "Precisa ter" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^Constraint/ }));
     expect(screen.getByText("Nome da FK")).toBeInTheDocument();
     expect(screen.queryByText("Tabela em snake_case")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Precisa ter" })).not.toBeInTheDocument();   // constraint só tem nome
+    expect(screen.getByText("fk_{tabela}_.+")).toBeInTheDocument();   // de expressão: mostra qual
   });
 
-  it("cria uma regra testando num SQL", async () => {
+  it("monta uma regra passo a passo, sem código", async () => {
+    const example = { method: "POST", path: "/lint/example", body: { name: "Toda tabela precisa ter as colunas a e b", ok: "SQL BOM", bad: "SQL RUIM", why: "falta a coluna b" } };
+    const calls = fakeApi([...base, example, { method: "POST", path: "/lint/house-rules", status: 201,
+      body: house({ key: "casa-cols", name: "Toda tabela precisa ter a coluna x", kind: "columns", params: { columns: ["x"] }, pattern: "" }) }]);
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Nova regra" }));
+    expect(screen.getByRole("button", { name: "Precisa ter as colunas" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("SQL RUIM")).toBeInTheDocument();
+    expect(screen.getByText("falta a coluna b")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "+ created_by" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Adicionar em Precisa ter as colunas" }), "Tenant_ID{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Tirar created_at" }));
+    await userEvent.click(screen.getByRole("button", { name: "Precisa ter chave primária" }));   // olhar outra e voltar não apaga
+    await userEvent.click(screen.getByRole("button", { name: "Precisa ter as colunas" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Quando acusar" }), "error");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar regra" }));
+    expect(await screen.findByText(/Regra “Toda tabela precisa ter a coluna x” salva/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/lint/house-rules")?.body).toEqual({ target: "table", kind: "columns",
+      params: { columns: ["created_by", "tenant_id"] }, level: "error", message: "" });
+  });
+
+  it("não salva regra incompleta e diz o que falta", async () => {
+    fakeApi([...base, { method: "POST", path: "/lint/example", status: 400, body: { detail: "Escolha ao menos uma coluna, em minúsculas." } }]);
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Nova regra" }));
+    expect(await screen.findByText("Escolha ao menos uma coluna, em minúsculas.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar regra" })).toBeDisabled();
+  });
+
+  it("deixa escrever uma expressão quando a tela não cobre", async () => {
     const calls = fakeApi([...base,
+      { method: "POST", path: "/lint/example", body: { name: "x", ok: null, bad: null, why: null } },
       { method: "POST", path: "/lint/test", body: { matched: 1, findings: [{ rule: "casa-teste", level: "warning", message: "Regra (trigger x)", statement: "" }] } },
       { method: "POST", path: "/lint/house-rules", status: 201, body: house({ key: "casa-trg", name: "Trigger", target: "trigger" }) },
     ]);
     await open();
     await userEvent.click(screen.getByRole("button", { name: /^Trigger/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar regra em Nome" }));
+    await userEvent.click(screen.getByRole("button", { name: "Nova regra" }));
+    await userEvent.click(screen.getByRole("button", { name: "Escrever uma expressão" }));
     expect(screen.getByRole("combobox", { name: "Objeto" })).toHaveValue("trigger");
     await userEvent.type(screen.getByRole("textbox", { name: "Nome da regra" }), "Trigger");
     await userEvent.type(screen.getByRole("textbox", { name: /^Padrão/ }), "trg_{{tabela}_.+");
@@ -81,7 +114,7 @@ describe("Gestão > Linter", () => {
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(ask).toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "Editar regra" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Editar expressão" })).toBeInTheDocument();
     ask.mockRestore();
   });
 });
