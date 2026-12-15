@@ -312,19 +312,22 @@ def _short(text: str) -> str:
     return text if len(text) <= 300 else text[:297] + "..."
 
 
-def apply_rule(rule: dict, parsed: list[tuple[Statement, list[Obj]]]) -> list[dict]:
+def apply_rule(rule: dict, parsed: list[tuple[Statement, list[Obj]]]) -> tuple[int, list[dict]]:
+    """Quantos objetos (ou comandos, no alvo `any`) a regra conferiu e o que ela acusou. `index`: a posição do
+    comando (ou da operação guiada)."""
     target, kind, pattern = rule["target"], rule["kind"], rule["pattern"]
-    out = []
+    out, checked = [], 0
 
-    def found(stmt: Statement, what: str) -> None:
+    def found(index: int, stmt: Statement, what: str) -> None:
         detail = f": {rule['message']}" if rule["message"] else ""
         out.append({"rule": rule["key"], "level": rule["level"], "message": f"{rule['name']} ({what}){detail}",
-                    "statement": _short(stmt.code)})
+                    "statement": _short(stmt.code), "index": index})
 
-    for stmt, objs in parsed:
+    for index, (stmt, objs) in enumerate(parsed):
         if target == "any":
+            checked += 1
             if re.search(pattern, stmt.code, re.I):
-                found(stmt, "qualquer comando")
+                found(index, stmt, "qualquer comando")
             continue
         for o in objs:
             if o.target != target:
@@ -339,25 +342,32 @@ def apply_rule(rule: dict, parsed: list[tuple[Statement, list[Obj]]]) -> list[di
                 bad = not re.search(pattern, stmt.raw, re.I)
             else:
                 bad = bool(re.search(pattern, stmt.code, re.I))
+            checked += 1
             if bad:
-                found(stmt, f"{LABEL[target]} {o.name}")
-    return out
+                found(index, stmt, f"{LABEL[target]} {o.name}")
+    return checked, out
 
 
 def run(sql: str, rules: list[dict]) -> list[dict]:
     """Os achados das regras ligadas, na ordem das regras. Levanta HouseRulesError se uma não rodar."""
-    rules = [r for r in rules if r["level"] != "off"]
+    return [{k: v for k, v in f.items() if k != "index"} for f in inspect(rules, sql=sql)["findings"]]
+
+
+def inspect(rules: list[dict], *, sql: str | None = None, objects: list[list[dict]] | None = None) -> dict:
+    """{checked: {regra: quantos objetos conferiu}, findings}. Confere um SQL ou, sem SQL (modo guiado), os objetos de
+    cada operação (os campos de Obj); aí só as regras de nome valem."""
+    rules = [r for r in rules if r["level"] != "off" and (objects is None or r["kind"] == "name")]
     if not rules:
-        return []
+        return {"checked": {}, "findings": []}
     try:
-        r = subprocess.run([sys.executable, "-I", __file__], input=json.dumps({"sql": sql, "rules": rules}),
+        r = subprocess.run([sys.executable, "-I", __file__], input=json.dumps({"sql": sql, "objects": objects, "rules": rules}),
                            capture_output=True, text=True, timeout=TOTAL_SECONDS)
         answer = json.loads(r.stdout)
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
         raise HouseRulesError(f"as regras da casa não rodaram: {e}") from e
     if answer.get("error"):
         raise HouseRulesError(answer["error"])
-    return answer["findings"]
+    return answer
 
 
 class _Slow(Exception):
@@ -371,13 +381,17 @@ def _alarm(*_):
 def main() -> None:
     job = json.load(sys.stdin)
     signal.signal(signal.SIGALRM, _alarm)
-    parsed = [(s, objects(s)) for s in statements(job["sql"])]
-    findings = []
+    if job["objects"] is None:
+        parsed = [(s, objects(s)) for s in statements(job["sql"])]
+    else:
+        parsed = [(Statement("", ""), [Obj(**o) for o in objs]) for objs in job["objects"]]
+    checked, findings = {}, []
     for rule in job["rules"]:
         try:
             signal.setitimer(signal.ITIMER_REAL, RULE_SECONDS)
-            findings += apply_rule(rule, parsed)
+            checked[rule["key"]], found = apply_rule(rule, parsed)
             signal.setitimer(signal.ITIMER_REAL, 0)
+            findings += found
         except _Slow:
             json.dump({"error": f"a regra da casa “{rule['name']}” demorou mais de {RULE_SECONDS:g} s. "
                                 "Simplifique o padrão em Gestão → Linter."}, sys.stdout)
@@ -385,7 +399,7 @@ def main() -> None:
         except re.error as e:
             json.dump({"error": f"a regra da casa “{rule['name']}” tem um padrão inválido: {e}"}, sys.stdout)
             return
-    json.dump({"findings": findings}, sys.stdout)
+    json.dump({"checked": checked, "findings": findings}, sys.stdout)
 
 
 if __name__ == "__main__":

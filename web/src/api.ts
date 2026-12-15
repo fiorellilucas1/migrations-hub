@@ -1,5 +1,6 @@
 import type {
-  HouseRule, HouseRuleIn, HouseRuleTestResult, LintLevel, LintRules,
+  GuidedOp,
+  HouseRule, HouseRuleIn, HouseRuleTestResult, LintLevel, LintRules, StandardsReview,
   ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
@@ -71,6 +72,10 @@ export const api = {
   patchCargo: (key: string, body: CargoPatch) =>
     call<Cargo>(`/cargos/${encodeURIComponent(key)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteCargo: (key: string) => call<void>(`/cargos/${encodeURIComponent(key)}`, { method: "DELETE" }),
+
+  /** Os padrões do time conferidos no que está sendo pedido: o SQL ou as operações guiadas. */
+  reviewStandards: (body: { sql: string } | { operations: GuidedOp[] }) =>
+    call<StandardsReview>("/lint/review", { method: "POST", body: JSON.stringify(body) }),
 
   // Gestão > Linter (só gestor).
   listLintRules: () => call<LintRules>("/lint/rules"),

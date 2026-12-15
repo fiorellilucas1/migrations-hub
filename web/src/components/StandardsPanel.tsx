@@ -1,0 +1,44 @@
+import { useState } from "react";
+import { how, stateOf, summaryOf, type State } from "../standards";
+import type { StandardsReview } from "../types";
+
+const MARK: Record<State, { mark: string; word: string }> = {
+  error: { mark: "✗", word: "Erro" }, warning: { mark: "!", word: "Aviso" }, ok: { mark: "✓", word: "Ok" },
+  none: { mark: "·", word: "Não se aplica" },
+};
+const ORDER: State[] = ["error", "warning", "ok", "none"];
+
+/** Modo SQL: as regras do time que valem para o que está escrito, com o estado de cada uma. */
+export function StandardsPanel({ review }: { review: StandardsReview }) {
+  const [all, setAll] = useState(false);
+  const rows = review.rules.map((rule) => ({ rule, state: stateOf(rule, review) }))
+    .filter((r) => all || r.state !== "none").sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+  return (
+    <section className="panel std-panel" aria-label="Padrões do time">
+      <div className="row spread">
+        <span className="eyebrow">Padrões do time</span>
+        <button type="button" aria-pressed={all} onClick={() => setAll(!all)}>{all ? "Só os deste SQL" : "Ver todos"}</button>
+      </div>
+      {rows.map(({ rule, state }) => (
+        <div key={rule.key} className="std-rule">
+          <span className={`std-mark ${state}`} role="img" aria-label={MARK[state].word}>{MARK[state].mark}</span>
+          <div>{rule.name}<small className="muted">{how(rule)}</small></div>
+        </div>
+      ))}
+      {!rows.length && <span className="muted small">As regras aparecem aqui conforme o que você escreve.</span>}
+      <span className="muted small">O check também roda o Squawk, que não aparece aqui.</span>
+    </section>
+  );
+}
+
+/** O resumo antes do botão de enviar, nos dois modos. Só avisa: quem reprova é o check. */
+export function StandardsSummary({ review, later = 0 }: { review: StandardsReview; later?: number }) {
+  if (review.error) return <div className="alert warn small" role="status">Não deu para conferir os padrões do time: {review.error}</div>;
+  const s = summaryOf(review);
+  return (
+    <>
+      {s && <div className={`alert ${s.tone} small`} role="status">{s.text}</div>}
+      {later > 0 && <span className="muted small">{later === 1 ? "1 regra só é conferida" : `${later} regras só são conferidas`} no check.</span>}
+    </>
+  );
+}

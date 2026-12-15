@@ -160,7 +160,7 @@ O lint fica em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py). O 
   - `GROUPS`, em `lint_rules.py`: o catálogo, com o grupo, o texto da tela e o nível de fábrica de cada regra. `hub.lint_levels` só guarda o que foi mudado.
   - `ALLOWED`: os níveis das regras travadas (`irreversible` e `syntax-error`).
 - **`irreversible`**, regra própria por regex. Fica porque é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
-- **Regras da casa** (`hub.lint_house_rules`), no motor [`house.py`](../backend/app/runner/house.py): lê os objetos do SQL e confere nome e trechos. Roda num processo à parte, com 2 s por regra, porque a expressão regular é escrita por uma pessoa.
+- **Regras da casa** (`hub.lint_house_rules`), no motor [`house.py`](../backend/app/runner/house.py): lê os objetos do SQL e confere nome e trechos. Roda num processo à parte, com 2 s por regra, porque a expressão regular é escrita por uma pessoa. A tela de requisição e a prévia do MCP usam o mesmo motor ([`standards.py`](../backend/app/standards.py)); o nome sugerido no guiado sai do padrão em `web/src/standards.ts`.
 
 Se o Squawk ou uma regra da casa não rodar, o check termina em `error` (problema do hub, não reprova), no passo lint, com o nome da regra no log.
 

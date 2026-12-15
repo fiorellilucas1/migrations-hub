@@ -1,9 +1,11 @@
-"""Gestão → Linter: o nível das regras prontas e as regras da casa. Só gestor (`can_manage_users`).
+"""Gestão → Linter: o nível das regras prontas e as regras da casa. Só gestor (`can_manage_users`), menos o review.
 
 - `GET /lint/rules`: as regras prontas (Squawk e `irreversible`) e as da casa, com o nível de cada uma.
 - `PATCH /lint/rules`: vários níveis de uma vez, numa transação (tudo ou nada).
 - `POST /lint/house-rules`, `PUT|DELETE /lint/house-rules/{key}`: as regras da casa.
 - `POST /lint/test`: roda uma regra da casa (salva ou não) num SQL de exemplo, sem gravar nada.
+- `POST /lint/review`: os padrões do time conferidos no que está sendo pedido (tela de requisição). Qualquer pessoa
+  logada: é quem escreve a migration que precisa ver as regras.
 
 Vale para os próximos checks; os já feitos ficam como estão. Toda mudança vai para `hub.lint_rule_changes`.
 """
@@ -15,11 +17,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from .. import lint_rules
-from ..auth import require_manager
+from .. import lint_rules, standards
+from ..auth import current_user, require_manager
 from ..db import get_conn
 from ..runner import house
-from ..schemas import HouseRuleIn, HouseRuleTest, LintLevelsPatch
+from ..schemas import HouseRuleIn, HouseRuleTest, LintLevelsPatch, LintReview
 from .users import _cargo_key as slug_key
 
 router = APIRouter(prefix="/lint", tags=["lint"])
@@ -144,10 +146,14 @@ def test_house_rule(body: HouseRuleTest, user=Depends(require_manager)):
     if rule["level"] == "off":
         rule["level"] = "warning"
     try:
-        findings = house.run(body.sql, [rule])
+        result = house.inspect([rule], sql=body.sql)
     except house.HouseRulesError as e:
         raise HTTPException(400, str(e)) from e
-    parsed = house.statements(body.sql)
-    matched = len(parsed) if rule["target"] == "any" else sum(
-        o.target == rule["target"] and (o.created or rule["kind"] == "name") for s in parsed for o in house.objects(s))
-    return {"matched": matched, "findings": findings}
+    return {"matched": result["checked"][rule["key"]], "findings": result["findings"]}
+
+
+@router.post("/review")
+def review_request(body: LintReview, user=Depends(current_user),
+                   conn: Connection = Depends(get_conn, scope="function")):
+    ops = None if body.operations is None else [o.model_dump() for o in body.operations]
+    return standards.review(conn, sql=body.sql, operations=ops)
