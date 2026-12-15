@@ -287,3 +287,15 @@ class HouseRuleIn(Strict):
 class HouseRuleTest(Strict):
     rule: HouseRuleIn
     sql: str = Field(min_length=1, max_length=100_000)
+
+
+class LintReview(Strict):
+    """O que conferir nos padrões do time: o SQL ou as operações guiadas (vazio devolve só as regras)."""
+    sql: str | None = Field(default=None, max_length=1_000_000)
+    operations: list[Operation] | None = None
+
+    @model_validator(mode="after")
+    def _one(self):
+        if (self.sql is None) == (self.operations is None):
+            raise ValueError("envie sql ou operations, um dos dois")
+        return self

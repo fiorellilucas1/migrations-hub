@@ -18,6 +18,7 @@ export type LintLevel = S["LintLevel"];
 export type LintRules = S["LintRules"];
 export type HouseRule = S["HouseRule"];
 export type HouseRuleIn = S["HouseRuleIn"];
+export type StandardsReview = S["StandardsReview"];
 export type HouseRuleTarget = HouseRule["target"];
 export type HouseRuleKind = HouseRule["kind"];
 export type HouseRuleTestResult = paths["/lint/test"]["post"]["responses"]["200"]["content"]["application/json"];

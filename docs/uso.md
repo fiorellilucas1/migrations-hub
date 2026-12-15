@@ -209,6 +209,8 @@ O hub já vem com 15 sugestões **desligadas** (prefixos `pk_`, `fk_`, `uq_`, `c
 
 O que as regras da casa não veem: o que já existe no banco e a migration não toca, o SQL montado por `DO` ou `EXECUTE` e as restrições e índices sem nome escrito (o Postgres escolhe o nome). `CREATE OR REPLACE` de um objeto antigo fora do padrão acusa. No modo guiado, a chave primária da tabela nova sai como `<tabela>_pkey`: se a regra de chave primária não aceitar esse nome em Erro, o modo guiado não cria mais tabela.
 
+**Na hora de pedir.** Quem cria ou corrige uma requisição vê as regras ligadas antes de enviar. No modo SQL, o painel **Padrões do time** mostra as que valem para o que está escrito, cada uma como Ok, Aviso ou Erro (**Ver todos** mostra as outras). No modo guiado, o nome do índice, da restrição única, da chave primária e da chave estrangeira sai pronto no padrão, e cada operação fora dele ganha o aviso na lista, com o botão que põe o nome certo. O hub só monta o nome quando o padrão é simples (letras, `{tabela}`, alternativas como `(ix|uq)` e um trecho livre); nos outros fica a sugestão de sempre e o aviso. Nada disso bloqueia o envio: quem reprova é o check, que também roda o Squawk. Pela integração com o Claude, a prévia traz os mesmos avisos.
+
 **Regras do Squawk.** As regras prontas, em grupos, com busca. Duas são travadas: `irreversible` não desliga, porque é ela que pede a confirmação do DBA em `DROP` e `TRUNCATE`, e `syntax-error` é sempre erro.
 
 A correção automática de drift usa os níveis do Squawk como aviso, sem as regras da casa. Toda mudança fica em `hub.lint_rule_changes`:

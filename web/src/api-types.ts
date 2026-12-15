@@ -601,6 +601,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lint/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conferir os padrões do time antes de enviar
+         * @description Para qualquer pessoa logada. As regras da casa ligadas, conferidas no SQL ou nas operações guiadas (um dos
+         *     dois); não grava nada. Sem o Squawk, que só roda no check. No modo guiado, só as regras de nome são conferidas.
+         *
+         */
+        post: operations["reviewStandards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/alerts/catalog": {
         parameters: {
             query?: never;
@@ -2440,6 +2462,33 @@ export interface components {
             /** @description Nulo nas sugestões que vêm com o hub. */
             updated_by_login: string | null;
         };
+        StandardsReview: {
+            rules: {
+                key: string;
+                name: string;
+                /** @enum {string} */
+                target: "table" | "column" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
+                /** @enum {string} */
+                kind: "name" | "require" | "forbid";
+                pattern: string;
+                message: string;
+                /** @enum {string} */
+                level: "warning" | "error";
+                /** @description Quantos objetos a regra conferiu. Zero não se aplica. */
+                checked: number;
+            }[];
+            findings: {
+                rule: string;
+                /** @enum {string} */
+                level: "warning" | "error";
+                message: string;
+                statement?: string;
+                /** @description Posição (a partir de 0) do comando ou da operação. */
+                index: number;
+            }[];
+            /** @description Por que a conferência não rodou (regra inválida ou lenta). */
+            error: string | null;
+        };
         LintRules: {
             /** @description As regras prontas, na ordem dos grupos. */
             builtin: {
@@ -3892,6 +3941,38 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    reviewStandards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sql?: string | null;
+                    /** @description As operações de `GuidedInput`. Vazia devolve só as regras. */
+                    operations?: {
+                        [key: string]: unknown;
+                    }[] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description As regras ligadas e o que cada uma acusou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandardsReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
         };
     };
     getAlertCatalog: {

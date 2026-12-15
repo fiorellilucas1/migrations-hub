@@ -25,7 +25,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from . import tokens
+from . import standards, tokens
 from .routes import jira as jira_routes
 from .routes import requests as req_routes
 from .routes.scopes import list_scopes, schema_tree
@@ -152,6 +152,8 @@ def build(app: FastAPI) -> FastMCP:
     async def previa_requisicao(ctx: Context, requisicao: RequestCreate) -> dict:
         """Gera o arquivo (changeset do Liquibase) da requisição sem gravar nada e devolve os erros, se houver.
         Sem erros, devolve o `preview_id` que criar_requisicao/corrigir_requisicao exigem para este conteúdo.
+        `padroes` traz o que está fora dos padrões do time: `error` reprova no check (corrija antes de criar);
+        `warning` vai para o DBA como aviso (mostre ao usuário).
         Mostre ao usuário o resumo das operações e peça confirmação antes de criar."""
         def fn(conn, user):
             out = req_routes.preview(conn, user, requisicao)
@@ -159,6 +161,11 @@ def build(app: FastAPI) -> FastMCP:
                 return {"ok": False, "errors": out["errors"]}
             res = {"ok": True, "preview_id": preview_id(app.state.settings.session_secret, user["id"], requisicao),
                    "file": out["file"]}
+            inp = requisicao.input.model_dump()
+            found = standards.review(conn, sql=inp.get("sql"), operations=inp.get("operations"))
+            res["padroes"] = [{"level": f["level"], "message": f["message"]} for f in found["findings"]]
+            if found["error"]:
+                res["padroes_erro"] = found["error"]
             # confere a demanda já na prévia e mostra para o usuário confirmar (obrigatória com o Jira ligado)
             issue = req_routes.jira_link(app, user, requisicao.jira_issue, creating=True)
             if issue:

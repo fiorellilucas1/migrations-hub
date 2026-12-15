@@ -134,6 +134,18 @@ def test_fluxo_schema_previa_e_criacao(state):
     assert mine["items"][0]["id"] == created["id"]
 
 
+def test_previa_traz_os_padroes_do_time(state):
+    token = new_token(login(state))["token"]
+    sql(state, """INSERT INTO lint_house_rules (key, name, target, kind, pattern, message, level)
+                  VALUES ('casa-teste-mcp', 'Coluna do MCP', 'column', 'name', 'zz_.+', 'Use zz_.', 'error')""")
+    try:
+        _, out = call(state, token, "previa_requisicao", {"requisicao": REQ})
+    finally:
+        sql(state, "DELETE FROM lint_house_rules WHERE key = 'casa-teste-mcp'")
+    assert out["ok"] and [p["level"] for p in out["padroes"]] == ["error"]
+    assert out["padroes"][0]["message"].startswith("Coluna do MCP (coluna ") and "Use zz_." in out["padroes"][0]["message"]
+
+
 def test_previa_com_erro_nao_da_preview_id(state):
     token = new_token(login(state))["token"]
     bad = {**REQ, "input": {"operations": [{"type": "set_not_null", "table": "iam.member", "column": "name"}]}}
