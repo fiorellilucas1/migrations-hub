@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { CheckRun, RequestDetail } from "../types";
 import { batchesOf, batchStatus, findingsOf, fmtHour, fmtTime, pickRun, resultOf, stepTone, who } from "./CheckRunView";
+import { STEPS } from "./LiveCheck";
 import { StatusBadge } from "./StatusBadge";
 
 type Event = { key: string; at: string; order: number; dot: string; body: ReactNode };
@@ -75,11 +76,17 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
 }
 
 export function StepBar({ runs, mini = false }: { runs: CheckRun[]; mini?: boolean }) {
-  const segs = runs.flatMap((r) => (resultOf(r).steps ?? []).map((st, i) => ({ r, st, i })));
+  // Rodando, o resultado ainda não existe: os passos prontos vêm do andamento, e os que faltam ficam cinza.
+  const segs = runs.flatMap((r) => {
+    const done = (r.status === "running" ? r.progress : resultOf(r).steps) ?? [];
+    const left = r.status === "running" ? STEPS.slice(done.length).map((name) => ({ name, status: "falta" })) : [];
+    return [...done.map((st) => ({ r, name: st.name, status: st.status as string, tone: stepTone(st, r) as string })),
+      ...left.map((st) => ({ r, ...st, tone: "na" }))];
+  });
   return (
     <span className={`step-bar ${mini ? "mini" : ""}`} aria-hidden="true">
-      {segs.length ? segs.map(({ r, st, i }) => <span key={`${r.id}-${i}`} className={`seg ${stepTone(st, r)}`}
-        title={`${r.scope ? `${r.scope} · ` : ""}${st.name}: ${st.status}`} />)
+      {segs.length ? segs.map(({ r, name, status, tone }, i) => <span key={`${r.id}-${i}`} className={`seg ${tone}`}
+        title={`${r.scope ? `${r.scope} · ` : ""}${name}: ${status}`} />)
         : <span className="seg na" style={{ flex: 6 }} />}
     </span>
   );
@@ -95,7 +102,7 @@ function CheckCard({ run, selected, onSelect }: { run: CheckRun; selected: boole
   return (
     <button type="button" className={`check-card ${selected ? "selected" : ""}`} aria-pressed={selected}
       aria-label={`Check #${run.id}`} onClick={onSelect}>
-      <span className="check-card-head"><strong>Check #{run.id}</strong>{run.scope && <code className="small">{run.scope}</code>}
+      <span className="check-card-head"><span className="check-card-title"><strong>Check #{run.id}</strong>{run.scope && <code>{run.scope}</code>}</span>
         <StatusBadge status={run.status} /></span>
       <StepBar runs={[run]} />
       <span className="tl-meta">{who(run)} · {fmtHour(run.finished_at ?? run.created_at)}{n > 0 && ` · ${lint(n)}`}</span>
@@ -124,7 +131,7 @@ function BatchCard({ batch, selected, onSelect }: { batch: CheckRun[]; selected:
   return (
     <div className={`check-card batch ${inside ? "selected" : ""}`}>
       <button type="button" className="batch-head" aria-pressed={inside} aria-label={label} onClick={() => onSelect(pickRun(batch))}>
-        <span className="check-card-head"><strong>{label}</strong><span className="muted small">{batch.length} bancos{where}</span>
+        <span className="check-card-head"><span className="check-card-title"><strong>{label}</strong><span className="muted small">{batch.length} bancos{where}</span></span>
           <StatusBadge status={st} /></span>
         <StepBar runs={batch} />
         <span className="tl-meta">{who(batch[0])} · {fmtHour(batch[batch.length - 1].finished_at ?? batch[0].created_at)}

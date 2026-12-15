@@ -12,7 +12,7 @@ export const who = (run: CheckRun) => (run.requested_by ? `rodado por ${run.requ
 export type StepTone = "ok" | "warn" | "bad" | "na";
 
 /** Cor de um passo: lint que passou com achado é aviso, como em toda a tela. */
-export function stepTone(step: CheckStep, run: CheckRun): StepTone {
+export function stepTone(step: Pick<CheckStep, "name" | "status">, run: CheckRun): StepTone {
   if (step.status === "failed") return "bad";
   if (step.status === "skipped") return "na";
   return step.name === "lint" && findingsOf(run).length > 0 ? "warn" : "ok";

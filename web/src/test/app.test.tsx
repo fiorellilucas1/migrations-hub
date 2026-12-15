@@ -522,6 +522,16 @@ describe("linha do tempo e passos e log", () => {
       .toEqual(["seg ok", "seg warn", "seg ok"]);
   });
 
+  it("rodando, a barrinha enche com o andamento e mostra o que falta", async () => {
+    const d = detail({ status: "checking" });
+    d.migrations[0].check_runs = [checkRun({ id: 9, status: "running", finished_at: null, result: null,
+      progress: [{ name: "preparar", status: "passed", seconds: 1 }, { name: "dry-run", status: "passed", seconds: 1 }] })];
+    fakeApi([...base(ANA), { path: "/requests/7", body: d }]);
+    renderAt("/requests/7");
+    const card = await screen.findByRole("button", { name: "Check #9" });
+    expect([...card.querySelectorAll(".seg")].map((s) => s.className)).toEqual(["seg ok", "seg ok", "seg na", "seg na", "seg na", "seg na"]);
+  });
+
   it("check na fila avisa nos passos", async () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "awaiting_checks", migrations: [{ ...detail().migrations[0],
       check_runs: [checkRun({ status: "queued", result: null, log: null, finished_at: null })] }] }) }]);
