@@ -92,6 +92,22 @@ describe("padrões do time na nova requisição", () => {
     await waitFor(() => expect(calls.filter((c) => c.path === "/lint/review").at(-1)!.body).toEqual({ sql: "CREATE FUNCTION f()" }));
   });
 
+  it("nome que nem gera: um erro só, no cartão, e não deixa enviar", async () => {
+    fakeApi([...base.slice(0, 3),
+      { method: "POST", path: "/requests/preview", body: { file: null, errors: ["operação 1 (create_index): nome do índice 'idxNome' inválido", "escopo inválido"] } },
+      review({ findings: [{ rule: "casa-indice", level: "warning", message: "Nome do índice (índice idxNome)", index: 0 }] })]);
+    const browser = await openIndex();
+    await userEvent.click(within(browser).getByRole("button", { name: "Adicionar à requisição" }));
+    const list = screen.getByRole("region", { name: "Nesta requisição" });
+    expect(await within(list).findByText("nome do índice 'idxNome' inválido")).toBeInTheDocument();
+    const box = screen.getByRole("group", { name: "Problemas na requisição" });
+    expect(box).toHaveTextContent("escopo inválido");
+    expect(box).toHaveTextContent("Corrija a operação 1 para enviar.");
+    expect(screen.queryByText(/Nome do índice \(índice/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Dá para enviar/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Criar requisição" })).toBeDisabled();
+  });
+
   it("sem regra ligada, ou se a conferência falha, a tela fica como antes", async () => {
     fakeApi([...base, review({ rules: [] })]);
     const browser = await openIndex();
