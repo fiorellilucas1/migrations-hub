@@ -525,8 +525,8 @@ Tudo pede `can_manage_users` (403 para os outros).
   novo (`retesting: true` na requisição) conta em `checking`, e o filtro `GET /requests?status=` segue a mesma regra.
   Assim o menu, a home, a lista e a fila dão o mesmo número.
 
-Enquanto um check roda, `progress` no check traz os passos já terminados (`name`, `status`, `seconds`); no fim volta a
-nulo e vale o `result`.
+Enquanto um check roda, `progress` no check traz os passos já terminados (`name`, `status`, `seconds` e, no
+`lint`, `findings`: quantos achados); no fim volta a nulo e vale o `result`.
 
 ## Linter (`/lint`, gestor)
 

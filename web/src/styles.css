@@ -436,7 +436,11 @@ details > summary { cursor: pointer; }
 @media (max-width: 760px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stages a { border-left: none; border-top: 1px solid var(--line); } }
 
 /* Check ao vivo (components/LiveCheck.tsx). */
+.live-slot { position: relative; z-index: 2; min-width: 0; }
 .live-check { gap: 12px; padding-bottom: 6px; }
+.live-check.succeeded .track > div { background: var(--ok); }
+.live-check.failed .track > div, .live-check.error .track > div { background: var(--bad); }
+.live-mark { width: 16px; text-align: center; font-weight: 700; line-height: 1; }
 .track { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .track > div { height: 100%; border-radius: 2px; background: var(--btn); transform-origin: left; transition: transform .6s cubic-bezier(.3, .7, .3, 1); }
 .live-check ol { list-style: none; margin: 0 -18px; padding: 0; }
@@ -444,6 +448,7 @@ details > summary { cursor: pointer; }
 .live-check li.now { color: var(--fg); background: var(--panel-raised); }
 .live-check li.passed, .live-check li.failed { color: var(--fg); }
 .live-check li.passed svg { color: var(--ok); }
+.live-check li.warn .live-mark { color: var(--warn); }
 .live-check li.failed svg { color: var(--bad); }
 .live-check .spinner { width: 16px; height: 16px; }
 .live-check .todo { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); }
