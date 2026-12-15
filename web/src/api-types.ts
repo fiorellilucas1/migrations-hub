@@ -918,6 +918,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A home
+         * @description Quanto há em cada etapa, o que espera por quem chamou (conforme as permissões dele), as últimas requisições
+         *     dele, os bancos e o que aconteceu há pouco. Só leitura.
+         *
+         */
+        get: operations["getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quantas requisições há em cada status */
+        get: operations["getRequestCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests": {
         parameters: {
             query?: never;
@@ -2423,6 +2462,68 @@ export interface components {
             check_outdated: boolean;
             created_at: components["schemas"]["Timestamp"];
         };
+        Overview: {
+            stages: {
+                /** @description Publicando, na fila ou rodando os checks. */
+                in_checks: number;
+                awaiting_dba: number;
+                /** Format: date-time */
+                oldest_awaiting_dba: string | null;
+                /** @description Aprovadas que faltam mergear. */
+                approved: number;
+                /** @description Mergeadas em versão ainda aberta. */
+                open_requests: number;
+                open_releases: number;
+                /** @description Versões pendentes, somadas em todos os bancos. */
+                pending_deploys: number;
+                /** @description Bancos com alguma versão pendente. */
+                pending_targets: number;
+            };
+            /** @description O que só anda se quem chamou agir. No máximo 12; o total vem em `waiting_total`. */
+            waiting: {
+                /** @enum {string} */
+                kind: "fix_request" | "review" | "drift_fix" | "merge" | "close_release" | "deploy";
+                title: string;
+                /** Format: date-time */
+                since: string | null;
+                /** Format: int64 */
+                request_id: number | null;
+                /** Format: int64 */
+                target_database_id: number | null;
+                jira_key: string | null;
+                /** @description Quem pediu (review). */
+                who: string | null;
+                irreversible: boolean;
+                /** @description Requisições na versão (close_release). */
+                count: number | null;
+                /** @description As versões que já podem ir para o banco (deploy). */
+                versions: string[];
+            }[];
+            waiting_total: number;
+            mine: {
+                /** Format: int64 */
+                id: number;
+                title: string;
+                status: components["schemas"]["RequestStatus"];
+                updated_at: components["schemas"]["Timestamp"];
+                release_label: string | null;
+                /** @description Em quantos bancos ainda falta. Nulo sem versão. */
+                missing_targets: number | null;
+            }[];
+            targets: components["schemas"]["TargetDatabase"][];
+            events: {
+                /** @enum {string} */
+                kind: "deployed" | "deploy_failed" | "rolled_back" | "merged" | "release_closed" | "approved" | "rejected";
+                title: string;
+                /** @description Nulo no que o hub fez sozinho e no merge. */
+                who: string | null;
+                at: components["schemas"]["Timestamp"];
+                /** Format: int64 */
+                request_id: number | null;
+                /** Format: int64 */
+                target_database_id: number | null;
+            }[];
+        };
         /**
          * @description `error` reprova o check; `warning` só aparece para o DBA; `off` não roda.
          * @enum {string}
@@ -2535,6 +2636,13 @@ export interface components {
              *     `error`).
              *      */
             result?: Record<string, never> | null;
+            /** @description Os passos já terminados, enquanto o check roda. Nulo na fila e depois que ele termina (aí vale o `result`). */
+            progress: {
+                name: string;
+                /** @enum {string} */
+                status: "passed" | "failed" | "skipped";
+                seconds: number;
+            }[] | null;
             log?: string | null;
             created_at: components["schemas"]["Timestamp"];
             started_at?: components["schemas"]["Timestamp"] | null;
@@ -4478,6 +4586,55 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O resumo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getRequestCounts: {
+        parameters: {
+            query?: {
+                /** @description Só as de quem chamou. */
+                mine?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status sem nenhuma requisição não aparece. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        counts: {
+                            [key: string]: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     listRequests: {

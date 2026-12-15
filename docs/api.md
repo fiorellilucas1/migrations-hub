@@ -496,6 +496,17 @@ Tudo pede `can_manage_users` (403 para os outros).
   ninguém (409 sem o Discord vinculado ou "como outra pessoa"). Responde `{sent: [{kind, to}]}`. 503 sem o bot, 502 se
   o Discord recusa (sem permissão no canal, DM fechada).
 
+## Home (`/overview`) e contagens
+
+- `GET /overview`: o que a home mostra. `stages` (quanto há em cada etapa, dos checks ao deploy), `waiting` (o que só
+  anda se quem chamou agir, conforme as permissões dele: `fix_request`, `review`, `drift_fix`, `merge`, `close_release`,
+  `deploy`; no máximo 12, com o total em `waiting_total`), `mine` (as últimas requisições dele), `targets` (como em
+  `GET /target-databases`) e `events` (os 6 últimos). Reprovada há mais de 30 dias sai do `waiting`.
+- `GET /requests/counts?mine=`: `{counts: {status: n}}`. Status sem requisição não aparece.
+
+Enquanto um check roda, `progress` no check traz os passos já terminados (`name`, `status`, `seconds`); no fim volta a
+nulo e vale o `result`.
+
 ## Linter (`/lint`, gestor)
 
 Tudo pede `can_manage_users` (403 para os outros), menos o `review`. Vale para os próximos checks.

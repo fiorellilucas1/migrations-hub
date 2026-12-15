@@ -12,7 +12,7 @@ MIGRATION_COLUMNS = """m.id, m.request_id, m.changeset_id, m.file_path, m.scope,
     m.id = (SELECT max(id) FROM migrations l WHERE l.request_id = m.request_id) AS is_latest_commit"""
 
 
-CHECK_RUN_SELECT = """SELECT c.id, c.migration_id, c.scope, c.batch, c.status, c.result, c.log, c.created_at, c.started_at,
+CHECK_RUN_SELECT = """SELECT c.id, c.migration_id, c.scope, c.batch, c.status, c.result, c.progress, c.log, c.created_at, c.started_at,
                               c.finished_at, u.id AS user_id, u.github_login AS user_login, u.name AS user_name
                        FROM check_runs c LEFT JOIN users u ON u.id = c.requested_by"""
 

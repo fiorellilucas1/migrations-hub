@@ -88,6 +88,20 @@ def test_migration_boa_vai_para_o_dba(hub, provider, cfg):
         assert admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (f"run_{run['id']}",)).fetchone() is None
 
 
+def test_grava_o_andamento_enquanto_roda_e_limpa_no_fim(hub, provider, cfg, monkeypatch):
+    from app.runner import run as rr
+    seen, real = [], rr._save_progress
+
+    def spy(conn, check_run_id, steps):
+        real(conn, check_run_id, steps)
+        seen.append([s["name"] for s in conn.execute("SELECT progress FROM check_runs WHERE id = %s",
+                                                     (check_run_id,)).fetchone()["progress"]])
+    monkeypatch.setattr(rr, "_save_progress", spy)
+    _, run, _ = checked(hub, provider, cfg, mode="guided", inp=add_column(name="andamento"))
+    assert seen[0] == ["preparar"] and seen[-1] == ["preparar", "dry-run", "lint", "aplicar", "desfazer", "reaplicar"]
+    assert run["progress"] is None and run["status"] == "succeeded"
+
+
 def test_not_null_sem_default_e_reprovado_pelo_lint(hub, provider, cfg):
     req, run, decisions = checked(hub, provider, cfg, mode="guided", inp=add_column(nullable=False))
     assert run["status"] == "failed"

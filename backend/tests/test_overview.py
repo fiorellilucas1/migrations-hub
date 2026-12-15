@@ -1,0 +1,94 @@
+"""A home (GET /overview) e as contagens: o que espera por cada pessoa segue as permissões dela."""
+import pytest
+
+from tests.test_api import API, client_as, login, new_request, user_id
+from tests.test_deployments import applied, hub, merged, target  # noqa: F401 (hub é fixture)
+from tests.test_merge import approved, merge, provider  # noqa: F401 (provider é fixture)
+from tests.test_review import client, sql  # noqa: F401 (client é fixture)
+from tests.test_users import make_user
+
+
+def overview(cli):
+    r = cli.get(f"{API}/overview")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def waiting(cli, kind):
+    return [w for w in overview(cli)["waiting"] if w["kind"] == kind]
+
+
+@pytest.fixture()
+def limpo(hub):  # noqa: F811
+    """Os outros testes deixam requisições na fila: tira do caminho (a lista da home corta em 12)."""
+    sql(hub, "UPDATE requests SET status = 'merged' WHERE status <> 'merged'")
+    sql(hub, "DELETE FROM drift_fixes WHERE status = 'awaiting_dba'")
+    yield hub
+    sql(hub, "UPDATE requests SET status = 'merged' WHERE status <> 'merged'")
+
+
+def test_pede_login(client):  # noqa: F811
+    client.cookies.clear()
+    assert client.get(f"{API}/overview").status_code == 401
+    assert client.get(f"{API}/requests/counts").status_code == 401
+
+
+def test_contagens_de_todas_e_das_minhas(limpo):
+    cli = login(limpo)
+    rid = new_request(cli).json()["id"]
+    sql(limpo, "UPDATE requests SET status = 'awaiting_dba' WHERE id = %s", (rid,))
+    other = client_as(limpo, 1002)
+    assert cli.get(f"{API}/requests/counts").json()["counts"]["awaiting_dba"] == 1
+    assert cli.get(f"{API}/requests/counts", params={"mine": True}).json()["counts"]["awaiting_dba"] == 1
+    assert "awaiting_dba" not in other.get(f"{API}/requests/counts", params={"mine": True}).json()["counts"]
+
+
+def test_reprovada_espera_quem_pediu(limpo):
+    cli = login(limpo)
+    rid = new_request(cli).json()["id"]
+    sql(limpo, "UPDATE requests SET status = 'rejected' WHERE id = %s", (rid,))
+    assert [w["request_id"] for w in waiting(cli, "fix_request")] == [rid]
+    assert waiting(client_as(limpo, 1002), "fix_request") == []
+    sql(limpo, "UPDATE requests SET updated_at = now() - interval '40 days' WHERE id = %s", (rid,))
+    assert waiting(cli, "fix_request") == []            # abandonada
+
+
+def test_fila_so_para_quem_aprova_e_sem_a_propria(limpo, provider):  # noqa: F811
+    rid, mid = approved(limpo, provider, "Revisar isto", decided=False)
+    sql(limpo, "UPDATE requests SET status = 'awaiting_dba' WHERE id = %s", (rid,))
+    sql(limpo, """UPDATE check_runs SET status = 'succeeded', result = result || '{"warnings": [{"rule": "irreversible"}]}'
+                  WHERE migration_id = %s""", (mid,))
+    [w] = waiting(client_as(limpo, 1002), "review")
+    assert (w["request_id"], w["who"], w["irreversible"]) == (rid, "dev-ana", True)
+    assert overview(client_as(limpo, 1002))["stages"]["awaiting_dba"] == 1
+    assert waiting(login(limpo), "review") == []
+    sql(limpo, "UPDATE requests SET requester_id = %s WHERE id = %s", (user_id(limpo, 1002), rid))
+    assert waiting(client_as(limpo, 1002), "review") == []
+
+
+def test_merge_e_versao_aberta_so_para_quem_mergeia(limpo, provider):  # noqa: F811
+    dba = client_as(limpo, 1002)
+    a, _ = approved(limpo, provider, "Mergear isto", jira="DB-777")
+    assert a in [w["request_id"] for w in waiting(dba, "merge")]
+    assert waiting(login(limpo), "merge") == []
+    assert merge(dba, a).status_code == 200
+    [rel] = [w for w in waiting(dba, "close_release") if w["jira_key"] == "DB-777"]
+    assert rel["count"] == 1
+    assert "merged" in [e["kind"] for e in overview(dba)["events"]]
+
+
+def test_deploy_respeita_ordem_e_permissao(limpo):
+    v, mid = merged(limpo)
+    dev, prod = target(limpo, "dev"), target(limpo, "prod")
+    gid, _ = make_user(limpo, "dep-home", role="dba", can_deploy_dev=True)
+    so_dev, dba = client_as(limpo, gid), client_as(limpo, 1002)
+    assert [w["target_database_id"] for w in waiting(dba, "deploy")] == [dev]      # prod espera o dev
+    assert waiting(dba, "deploy")[0]["versions"] == [f"v{v}"]
+    applied(limpo, mid, dev)
+    assert [w["target_database_id"] for w in waiting(dba, "deploy")] == [prod]
+    assert waiting(so_dev, "deploy") == []
+    out = overview(dba)
+    assert out["stages"]["pending_targets"] == 1
+    assert out["events"][0]["kind"] in ("deployed", "merged")
+    mine = next(m for m in overview(login(limpo))["mine"] if m["release_label"] is None and m["missing_targets"] is not None)
+    assert mine["missing_targets"] == 1
