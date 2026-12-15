@@ -27,6 +27,7 @@ from .. import alerts
 from ..auth import current_user
 from ..db import get_conn
 from .. import drift
+from ..drift_keep import keep_request
 from ..schemas import DriftFixDecision, DriftKeep
 from .deployments import _target_or_404
 
@@ -74,19 +75,7 @@ def get_drift(target_database_id: int, user=Depends(current_user),
     fix = conn.execute(f"SELECT {FIX_COLS} WHERE f.target_database_id = %s ORDER BY f.id DESC LIMIT 1",
                        (target_database_id,)).fetchone()
     return {"latest": _out(latest) if latest else None, "history": history, "fix": _fix_out(fix) if fix else None,
-            "keep_request": _keep_request(conn, target_database_id)}
-
-
-# Requisição de manter o drift deste banco ainda sem efeito nele: não recusada e não aplicada (sincronizada) no banco.
-KEEP_OPEN = """SELECT r.id, r.title, r.status FROM requests r
-                WHERE r.keeps_drift_target_id = %(t)s AND r.status <> 'rejected'
-                  AND NOT EXISTS (SELECT 1 FROM migrations m JOIN applied_migrations a ON a.migration_id = m.id
-                                  WHERE m.request_id = r.id AND a.target_database_id = %(t)s)
-                ORDER BY r.id DESC LIMIT 1"""
-
-
-def _keep_request(conn: Connection, target_database_id: int) -> dict | None:
-    return conn.execute(KEEP_OPEN, {"t": target_database_id}).fetchone()
+            "keep_request": keep_request(conn, target_database_id)}
 
 
 @router.post("/target-databases/{target_database_id}/drift/keep", status_code=201)
@@ -101,7 +90,7 @@ def keep_drift(target_database_id: int, body: DriftKeep, request: Request, user=
                      (target_database_id,)).fetchone()
     if t is None or not t["is_active"]:
         raise HTTPException(404, f"Banco de destino {target_database_id} não encontrado.")
-    keep = _keep_request(conn, target_database_id)
+    keep = keep_request(conn, target_database_id)
     if keep:
         raise HTTPException(409, f"O drift deste banco já está sendo mantido pela requisição #{keep['id']}.")
     check = conn.execute("""SELECT id, status, color, items FROM drift_checks WHERE target_database_id = %s
@@ -160,6 +149,8 @@ def list_drift_fixes(status: str = Query("awaiting_dba"), user=Depends(current_u
     if status not in FIX_STATUSES:
         raise HTTPException(400, f"status inválido: use {', '.join(FIX_STATUSES)}")
     rows = conn.execute(f"SELECT {FIX_COLS} WHERE f.status = %s AND t.is_active ORDER BY f.id", (status,)).fetchall()
+    if status == "awaiting_dba":   # o drift que uma requisição está mantendo não é para desfazer
+        rows = [r for r in rows if not keep_request(conn, r["target_database_id"])]
     return {"items": [_fix_out(r) for r in rows]}
 
 
@@ -168,11 +159,15 @@ def decide_drift_fix(fix_id: int, body: DriftFixDecision, user=Depends(current_u
                      conn: Connection = Depends(get_conn, scope="function")):
     if not user.get("can_approve"):
         raise HTTPException(403, "Só DBA com permissão de aprovar (can_approve) decide a correção de drift.")
-    fix = conn.execute("SELECT id, status FROM drift_fixes WHERE id = %s FOR UPDATE", (fix_id,)).fetchone()
+    fix = conn.execute("SELECT id, status, target_database_id FROM drift_fixes WHERE id = %s FOR UPDATE", (fix_id,)).fetchone()
     if fix is None:
         raise HTTPException(404, f"Correção de drift {fix_id} não encontrada.")
     if fix["status"] != "awaiting_dba":
         raise HTTPException(409, f"A correção {fix_id} não está esperando o DBA (está {fix['status']}).")
+    kept = keep_request(conn, fix["target_database_id"]) if body.decision == "approved" else None
+    if kept:
+        raise HTTPException(409, f"O drift deste banco está sendo mantido pela requisição #{kept['id']}; desfazer agora "
+                                 "apagaria o que ela oficializa. Reprove a requisição antes.")
     reason = (body.reason or "").strip() or None
     if body.decision == "rejected" and not reason:
         raise HTTPException(400, "Recusar pede o motivo.")

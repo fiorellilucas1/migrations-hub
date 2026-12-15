@@ -5,6 +5,7 @@ import { GestaoCargos } from "../components/GestaoCargos";
 import { GestaoEscopos } from "../components/GestaoEscopos";
 import { GestaoLinter } from "../components/GestaoLinter";
 import { GestaoAlertas } from "./GestaoAlertas";
+import { Pager } from "../components/Pager";
 import { Switch } from "../components/Switch";
 import { useSession } from "../session";
 import { confirmLeave, useUnsaved } from "../unsaved";
@@ -122,7 +123,6 @@ function GestaoUsuarios() {
   }, [search, page]);
   useEffect(load, [load]);
 
-  const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const effective = (u: UserAdmin): UserAdmin => ({ ...u, ...drafts[u.id] });
 
   const changes: UserChange[] = useMemo(() => Object.entries(drafts).flatMap(([id, d]) => {
@@ -164,8 +164,6 @@ function GestaoUsuarios() {
       .finally(() => setSaving(false));
   };
 
-  const first = total ? (page - 1) * PER_PAGE + 1 : 0;
-  const last = Math.min(total, page * PER_PAGE);
 
   return (
     <section className="stack gestao" style={{ gap: 16 }}>
@@ -250,17 +248,7 @@ function GestaoUsuarios() {
           )}
         </div>
         {total > 0 && (
-          <div className="pager">
-            <span className="muted small">{first}–{last} de {total}</span>
-            <nav aria-label="Paginação" className="row" style={{ gap: 6 }}>
-              <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>
-              {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
-                <button key={n} type="button" className={n === page ? "current" : undefined}
-                  aria-current={n === page ? "page" : undefined} onClick={() => setPage(n)}>{n}</button>
-              ))}
-              <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>Próxima</button>
-            </nav>
-          </div>
+          <Pager page={page} perPage={PER_PAGE} total={total} onPage={setPage} />
         )}
       </div>
 

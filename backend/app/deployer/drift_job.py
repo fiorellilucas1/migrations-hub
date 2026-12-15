@@ -32,6 +32,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import alerts, drift, lint_rules, schema_catalog
+from ..drift_keep import keep_request
 from ..git import GitProvider
 from ..runner import lint as lint_mod
 from ..runner import schema
@@ -205,16 +206,17 @@ def sync_fix(hub: Connection, target_database_id: int, check_id: int, out: Outco
         return
     waiting = hub.execute("""SELECT id, script_sql FROM drift_fixes WHERE target_database_id = %s
                              AND status = 'awaiting_dba'""", (target_database_id,)).fetchone()
-    if out.color == "yellow" and waiting and waiting["script_sql"] == out.script_sql:
+    kept = keep_request(hub, target_database_id)
+    if out.color == "yellow" and not kept and waiting and waiting["script_sql"] == out.script_sql:
         return
     if waiting:
-        why = {"yellow": "o drift mudou: a comparação #{c} abriu outra correção",
+        why = f"o drift está sendo mantido pela requisição #{kept['id']}" if kept else {"yellow": "o drift mudou: a comparação #{c} abriu outra correção",
                "ok": "o banco voltou ao esperado (comparação #{c})",
                "red": "a comparação #{c} deu vermelho: a volta não é mais automática"}.get(
                    out.color or "", "a comparação #{c} não comparou (escopo sem v0)").format(c=check_id)
         hub.execute("""UPDATE drift_fixes SET status = 'superseded', reason = %s, finished_at = now()
                        WHERE id = %s""", (why, waiting["id"]))
-    if out.color == "yellow":
+    if out.color == "yellow" and not kept:   # mantido: a correção desfaria o que a requisição oficializa
         fix = hub.execute("""INSERT INTO drift_fixes (target_database_id, drift_check_id, script_sql, lint)
                              VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id""",
                           (target_database_id, check_id, out.script_sql,

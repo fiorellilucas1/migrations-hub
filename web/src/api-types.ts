@@ -1513,6 +1513,7 @@ export interface paths {
          * @description Só DBA com `can_approve`. Aprovada, o deployer compara o banco de novo e, se o SQL de volta ainda for o mesmo,
          *     roda no banco (numa transação) e compara depois: `applied` se o banco voltou ao esperado, senão `failed`. Se o
          *     drift mudou, a correção fica `superseded`. Recusar pede `reason`.
+         *     Aprovar dá 409 enquanto uma requisição está mantendo o drift deste banco ("Manter no banco").
          *
          */
         post: operations["decideDriftFix"];

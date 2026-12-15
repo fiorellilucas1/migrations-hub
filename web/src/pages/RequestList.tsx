@@ -86,13 +86,13 @@ export function RequestList() {
             {(items ?? []).map((r) => (
               <tr key={r.id}>
                 <td className="num">{r.id}</td>
-                <td><Link to={`/requests/${r.id}`}>{r.title}</Link>
+                <td><Link className="clamp" title={r.title} to={`/requests/${r.id}`}>{r.title}</Link>
                   {r.jira && <> <code className="muted small">{r.jira.key}</code></>}
                   {r.created_via === "mcp" && <> <span className="badge ai" title="Criada por um cliente de IA (MCP)">via IA</span></>}</td>
                 <td><StatusBadge status={r.status} /></td>
-                <td>{r.requester.github_login}</td>
+                <td className="nowrap">{r.requester.github_login}</td>
                 <td><code>{r.scope}</code></td>
-                <td className="muted small">{fmtTime(r.updated_at)}</td>
+                <td className="muted small nowrap">{fmtTime(r.updated_at)}</td>
               </tr>
             ))}
             {!items && !error && <tr><td colSpan={6} className="muted">Carregando…</td></tr>}

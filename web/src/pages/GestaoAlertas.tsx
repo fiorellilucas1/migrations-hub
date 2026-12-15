@@ -3,6 +3,7 @@ import { api } from "../api";
 import { RuleEditor } from "../alerts/RuleEditor";
 import type { AlertCatalog, AlertDiscord, AlertRule } from "../alerts/types";
 import { hex } from "../alerts/render";
+import { Pager } from "../components/Pager";
 import { Switch } from "../components/Switch";
 
 const PER_PAGE = 8;
@@ -44,8 +45,6 @@ export function GestaoAlertas() {
   const pages = Math.max(1, Math.ceil(matched.length / PER_PAGE));
   const current = Math.min(page, pages);
   const shown = matched.slice((current - 1) * PER_PAGE, current * PER_PAGE);
-  const first = matched.length ? (current - 1) * PER_PAGE + 1 : 0;
-  const last = Math.min(matched.length, current * PER_PAGE);
 
   function destinations(r: AlertRule): { text: string; kind: "channel" | "role" | "dm" }[] {
     const out: { text: string; kind: "channel" | "role" | "dm" }[] = [];
@@ -161,17 +160,7 @@ export function GestaoAlertas() {
           )}
         </div>
         {matched.length > 0 && (
-          <div className="pager">
-            <span className="muted small">{first}–{last} de {matched.length}</span>
-            <nav aria-label="Paginação" className="row" style={{ gap: 6 }}>
-              <button type="button" disabled={current <= 1} onClick={() => setPage(current - 1)}>Anterior</button>
-              {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
-                <button key={n} type="button" className={n === current ? "current" : undefined}
-                  aria-current={n === current ? "page" : undefined} onClick={() => setPage(n)}>{n}</button>
-              ))}
-              <button type="button" disabled={current >= pages} onClick={() => setPage(current + 1)}>Próxima</button>
-            </nav>
-          </div>
+          <Pager page={current} perPage={PER_PAGE} total={matched.length} onPage={setPage} />
         )}
       </div>
     </section>
