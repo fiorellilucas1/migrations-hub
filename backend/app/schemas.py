@@ -256,3 +256,34 @@ class CargoCreate(CargoFlags):
 class CargoPatch(CargoFlags):
     """Mudar um cargo: o nome (só dos criados) e as permissões. Vale para todo mundo que tem o cargo."""
     name: CargoName | None = None
+
+
+# --- Linter (Gestão → Linter) -----------------------------------------------------------------------------------
+
+LintLevel = Literal["off", "warning", "error"]
+
+
+class LintLevelChange(Strict):
+    key: str = Field(max_length=80)
+    level: LintLevel
+
+
+class LintLevelsPatch(Strict):
+    """Níveis mudados na tela, das regras prontas e das da casa. Tudo ou nada."""
+    changes: list[LintLevelChange] = Field(min_length=1, max_length=500)
+
+
+class HouseRuleIn(Strict):
+    """Regra da casa. `pattern` é uma expressão regular; `{tabela}` vira o nome da tabela do objeto."""
+    name: Annotated[str, Field(min_length=1, max_length=80, pattern=r"\S")]
+    target: Literal["table", "column", "index", "primary_key", "foreign_key", "unique", "check", "view", "function",
+                    "trigger_function", "procedure", "trigger", "schema", "sequence", "type", "any"]
+    kind: Literal["name", "require", "forbid"]
+    pattern: str = Field(min_length=1, max_length=500)
+    message: str = Field(default="", max_length=300)
+    level: LintLevel = "warning"
+
+
+class HouseRuleTest(Strict):
+    rule: HouseRuleIn
+    sql: str = Field(min_length=1, max_length=100_000)

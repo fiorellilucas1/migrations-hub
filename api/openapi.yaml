@@ -34,6 +34,8 @@ tags:
     description: Login com GitHub e sessão do hub.
   - name: users
     description: Usuário logado.
+  - name: lint
+    description: Configuração do linter (tela Gestão).
   - name: tokens
     description: Tokens pessoais da integração com IA (servidor MCP em /mcp).
   - name: requests
@@ -657,6 +659,152 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+
+  /lint/rules:
+    get:
+      tags: [lint]
+      operationId: listLintRules
+      summary: Regras do linter (tela Gestão)
+      description: Só gestor. As regras prontas (Squawk e `irreversible`), na ordem dos grupos, e as da casa.
+      responses:
+        "200":
+          description: Todas as regras, com o nível de agora.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LintRules" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      tags: [lint]
+      operationId: patchLintLevels
+      summary: Mudar o nível de várias regras
+      description: |
+        Só gestor. Tudo ou nada. Vale para os próximos checks; os já feitos não mudam. `irreversible` não aceita `off`
+        (é ela que pede a confirmação do DBA) e `syntax-error` só aceita `error` (400). Cada mudança fica em
+        `hub.lint_rule_changes`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [changes]
+              properties:
+                changes:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [key, level]
+                    properties:
+                      key: { type: string, maxLength: 80 }
+                      level: { $ref: "#/components/schemas/LintLevel" }
+      responses:
+        "200":
+          description: Todas as regras, como ficaram.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LintRules" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /lint/house-rules:
+    post:
+      tags: [lint]
+      operationId: createHouseRule
+      summary: Criar regra da casa
+      description: |
+        Só gestor. A chave (`casa-...`) sai do nome e não muda. Recusa: padrão inválido, `{tabela}` ou tipo de
+        conferência que o objeto não aceita (400), nome repetido (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HouseRuleIn" }
+      responses:
+        "201":
+          description: A regra criada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HouseRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /lint/house-rules/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [lint]
+      operationId: updateHouseRule
+      summary: Mudar regra da casa
+      description: Só gestor. Troca a regra inteira; a chave continua a mesma.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HouseRuleIn" }
+      responses:
+        "200":
+          description: A regra como ficou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HouseRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [lint]
+      operationId: deleteHouseRule
+      summary: Apagar regra da casa
+      description: Só gestor. O histórico da regra continua em `hub.lint_rule_changes`.
+      responses:
+        "204": { description: Apagada. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /lint/test:
+    post:
+      tags: [lint]
+      operationId: testHouseRule
+      summary: Testar uma regra da casa num SQL
+      description: Só gestor. A regra não precisa estar salva; nada é gravado. Desligada, é testada como aviso.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rule, sql]
+              properties:
+                rule: { $ref: "#/components/schemas/HouseRuleIn" }
+                sql: { type: string, minLength: 1, maxLength: 100000 }
+      responses:
+        "200":
+          description: O que a regra acusou.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matched, findings]
+                properties:
+                  matched: { type: integer, description: Quantos objetos (ou comandos) do SQL a regra confere. }
+                  findings:
+                    type: array
+                    items: { $ref: "#/components/schemas/LintFinding" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /alerts/catalog:
     get:
@@ -3272,11 +3420,82 @@ components:
             automático fica para depois; por enquanto o DBA usa o "testar agora".
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
+    LintLevel:
+      type: string
+      enum: ["off", warning, error]
+      description: "`error` reprova o check; `warning` só aparece para o DBA; `off` não roda."
+
+    HouseRuleIn:
+      type: object
+      additionalProperties: false
+      required: [name, target, kind, pattern]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        target:
+          type: string
+          enum: [table, column, index, primary_key, foreign_key, unique, check, view, function, trigger_function,
+                 procedure, trigger, schema, sequence, type, any]
+          description: O objeto que a regra confere. `any` é qualquer comando, só com `forbid`.
+        kind:
+          type: string
+          enum: [name, require, forbid]
+          description: |
+            `name`: o nome inteiro segue o padrão. `require`: o comando que cria o objeto tem o trecho. `forbid`: não
+            tem. Os dois últimos só em view, function, procedure, trigger e tabela.
+        pattern:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: "Expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira a tabela."
+        message: { type: string, maxLength: 300, default: "" }
+        level: { $ref: "#/components/schemas/LintLevel" }
+
+    HouseRule:
+      type: object
+      required: [key, name, target, kind, pattern, message, level, updated_at, updated_by_login]
+      properties:
+        key: { type: string, examples: [casa-trigger-prefixo] }
+        name: { type: string }
+        target: { type: string, enum: [table, column, index, primary_key, foreign_key, unique, check, view, function,
+                                       trigger_function, procedure, trigger, schema, sequence, type, any] }
+        kind: { type: string, enum: [name, require, forbid] }
+        pattern: { type: string }
+        message: { type: string }
+        level: { $ref: "#/components/schemas/LintLevel" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_by_login: { type: [string, "null"], description: Nulo nas sugestões que vêm com o hub. }
+
+    LintRules:
+      type: object
+      required: [builtin, house]
+      properties:
+        builtin:
+          type: array
+          description: As regras prontas, na ordem dos grupos.
+          items:
+            type: object
+            required: [key, group, title, level, default_level, levels, updated_at, updated_by_login]
+            properties:
+              key: { type: string, examples: [require-concurrent-index-creation] }
+              group: { type: string }
+              title: { type: string }
+              level: { $ref: "#/components/schemas/LintLevel" }
+              default_level: { $ref: "#/components/schemas/LintLevel" }
+              levels:
+                type: array
+                description: Os níveis que a regra aceita.
+                items: { $ref: "#/components/schemas/LintLevel" }
+              updated_at: { type: [string, "null"], format: date-time }
+              updated_by_login: { type: [string, "null"] }
+        house:
+          type: array
+          items: { $ref: "#/components/schemas/HouseRule" }
+
     LintFinding:
       type: object
       required: [rule, level, message, statement]
       properties:
-        rule: { type: string, examples: [irreversible, adding-required-field, require-concurrent-index-creation] }
+        rule: { type: string, examples: [casa-trigger-prefixo, irreversible, adding-required-field, require-concurrent-index-creation] }
         level: { type: string, enum: [error, warning] }
         message: { type: string }
         statement: { type: string }

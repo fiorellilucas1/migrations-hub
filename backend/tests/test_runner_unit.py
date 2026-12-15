@@ -6,6 +6,7 @@ import shutil
 
 import pytest
 
+from app.lint_rules import SQUAWK_RULES, LintConfig
 from app.runner import lint as lint_mod
 from app.runner.liquibase import changeset_rollback_sql, changeset_sql
 from app.runner.lint import ERROR, WARNING, SquawkError, lint, split_statements
@@ -110,6 +111,23 @@ def test_achado_traz_o_comando_inteiro():
                                  "DROP SCHEMA iam CASCADE;"])
 def test_drop_aparece_uma_vez_so_como_irreversivel(sql):
     assert rules(sql) == [("irreversible", WARNING)]
+
+
+@needs_squawk
+def test_catalogo_bate_com_o_squawk_da_imagem():
+    """O Squawk recusa nome de regra que não conhece: ligar e desligar todas prova o catálogo inteiro."""
+    for level in ("warning", "off"):
+        cfg = LintConfig({k: level for k in SQUAWK_RULES})
+        assert lint_mod.squawk("SELECT 1;", "16", cfg) == []
+
+
+@needs_squawk
+def test_nivel_configurado():
+    sql = "ALTER TABLE iam.member RENAME COLUMN name TO nome; REVOKE SELECT ON iam.member FROM x;"
+    found = {f.rule: f.level for f in lint(sql, "16")}
+    assert found["renaming-column"] == WARNING and "ban-revoke" not in found
+    found = {f.rule: f.level for f in lint(sql, "16", LintConfig({"renaming-column": "off", "ban-revoke": "error"}))}
+    assert "renaming-column" not in found and found["ban-revoke"] == ERROR
 
 
 def test_sem_squawk_e_erro_do_hub(monkeypatch):

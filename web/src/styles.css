@@ -722,6 +722,38 @@ select.role.changed { border-color: var(--warn-mark); }
 .savebar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }
 .savebar.dirty { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
 
+/* Gestão > Linter: padrões da casa por objeto, regras do Squawk e o editor com teste. */
+.lint-views button { border-color: transparent; background: transparent; color: var(--muted); }
+.lint-views button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.lint-house { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
+.lint-objects { padding: 8px; gap: 2px; }
+.lint-objects button { display: flex; justify-content: space-between; align-items: center; border-color: transparent; background: transparent; text-align: left; padding: 9px 12px; }
+.lint-objects button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.lint-group { padding: 0; gap: 0; }
+.lint-group h3 { margin: 0; font-size: 14px; }
+.lint-group-head { padding: 12px 16px; }
+.lint-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 11px 16px; border-top: 1px solid var(--line-soft); }
+.lint-rule-text { flex: 1 1 240px; min-width: 0; }
+.lint-rule-text .badge { margin-left: 8px; }
+.lint-rule-text code { color: var(--muted); overflow-wrap: anywhere; }
+.lint-empty { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
+.lint-level { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.lint-level.changed { border-color: var(--warn-mark); }
+.lint-level button { border: none; border-radius: 0; background: transparent; color: var(--muted); padding: 6px 11px; font-size: 12.5px; }
+.lint-level button:focus-visible { outline-offset: -2px; }
+.lint-level button[aria-pressed="true"] { font-weight: 600; opacity: 1; }
+.lint-level button.off[aria-pressed="true"] { background: var(--badge-bg); color: var(--fg); }
+.lint-level button.warning[aria-pressed="true"] { background: var(--warn-bg); color: var(--warn); }
+.lint-level button.error[aria-pressed="true"] { background: var(--bad-bg); color: var(--bad); }
+.lint-table table { min-width: 760px; table-layout: fixed; }
+.lint-table th:nth-child(2) { width: 32%; }
+.lint-table th:nth-child(3) { width: 250px; }
+.lint-editor { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; align-items: start; }
+.lint-editor input, .lint-editor select, .lint-editor textarea { width: 100%; }
+.lint-editor [role="status"] { display: grid; gap: 8px; }
+.lint-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .lint-house { grid-template-columns: minmax(0, 1fr); } }
+
 /* Requisição criada por um cliente de IA (MCP) */
 .badge.ai { background: var(--accent-soft); color: var(--accent); }
 
@@ -740,8 +772,8 @@ select.role.changed { border-color: var(--warn-mark); }
 .integrar td { padding: 7px 8px; border-top: 1px solid var(--line-soft); }
 
 /* Abas de página (Gestão) */
-.page-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-soft); margin: 0 0 12px; }
-.page-tabs button { font: inherit; background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; display: inline-flex; gap: 6px; align-items: center; }
+.page-tabs { display: flex; overflow-x: auto; gap: 2px; border-bottom: 1px solid var(--line-soft); margin: 0 0 12px; }
+.page-tabs button { flex: none; font: inherit; background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; display: inline-flex; gap: 6px; align-items: center; }
 .page-tabs button[aria-selected="true"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--brand-2); }
 .tab-icon { width: 16px; height: 16px; flex: none; }
 /* O ícone da IA é uma máscara: pega a cor do texto da aba (cinza inativa, clara/escura ativa, conforme o tema). */

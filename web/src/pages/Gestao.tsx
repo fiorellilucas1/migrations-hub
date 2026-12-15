@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import { GestaoCargos } from "../components/GestaoCargos";
 import { GestaoEscopos } from "../components/GestaoEscopos";
+import { GestaoLinter } from "../components/GestaoLinter";
 import { GestaoAlertas } from "./GestaoAlertas";
 import { Switch } from "../components/Switch";
 import { useSession } from "../session";
@@ -49,9 +50,9 @@ function lockReason(u: UserAdmin, flag: Flag, isSelf: boolean): string | null {
 const initials = (u: UserAdmin) =>
   (u.name || u.github_login).split(/[\s-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
-/** Gestão: quatro abas, Usuários (permissões), Cargos (pacotes de permissão), Escopos (cada escopo com a v0 e os bancos dele) e Alertas (regras do Discord). Só gestor. */
-type Tab = "users" | "cargos" | "targets" | "alerts";
-const TAB_HASH: Record<Tab, string | null> = { users: null, cargos: "#cargos", targets: "#escopos", alerts: "#alertas" };
+/** Gestão: cinco abas, Usuários (permissões), Cargos (pacotes de permissão), Escopos (cada escopo com a v0 e os bancos dele), Alertas (regras do Discord) e Linter (regras do check). Só gestor. */
+type Tab = "users" | "cargos" | "targets" | "alerts" | "linter";
+const TAB_HASH: Record<Tab, string | null> = { users: null, cargos: "#cargos", targets: "#escopos", alerts: "#alertas", linter: "#linter" };
 const tabFromHash = (): Tab => (Object.keys(TAB_HASH) as Tab[]).find((t) => TAB_HASH[t] === window.location.hash) ?? "users";
 
 export function Gestao() {
@@ -71,8 +72,9 @@ export function Gestao() {
         <button type="button" role="tab" aria-selected={tab === "cargos"} onClick={() => pick("cargos")}>Cargos</button>
         <button type="button" role="tab" aria-selected={tab === "targets"} onClick={() => pick("targets")}>Escopos</button>
         <button type="button" role="tab" aria-selected={tab === "alerts"} onClick={() => pick("alerts")}>Alertas</button>
+        <button type="button" role="tab" aria-selected={tab === "linter"} onClick={() => pick("linter")}>Linter</button>
       </div>
-      {tab === "users" ? <GestaoUsuarios /> : tab === "cargos" ? <GestaoCargos /> : tab === "targets" ? <GestaoEscopos /> : <GestaoAlertas />}
+      {tab === "users" ? <GestaoUsuarios /> : tab === "cargos" ? <GestaoCargos /> : tab === "targets" ? <GestaoEscopos /> : tab === "alerts" ? <GestaoAlertas /> : <GestaoLinter />}
     </>
   );
 }

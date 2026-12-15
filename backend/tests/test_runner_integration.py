@@ -102,6 +102,29 @@ def test_not_null_sem_default_e_reprovado_pelo_lint(hub, provider, cfg):
     assert "### lint: squawk --reporter json" in run["log"] and "[error] adding-required-field:" in run["log"]
 
 
+def test_regra_da_casa_em_erro_reprova(hub, provider, cfg):
+    hub.execute("""INSERT INTO lint_house_rules (key, name, target, kind, pattern, message, level)
+                   VALUES ('casa-teste-runner', 'Coluna de teste', 'column', 'name', 'zz_.+', 'Use zz_.', 'error')""")
+    try:
+        req, run, [d] = checked(hub, provider, cfg, mode="guided", inp=add_column())
+    finally:
+        hub.execute("DELETE FROM lint_house_rules WHERE key = 'casa-teste-runner'")
+    assert steps(run)["lint"] == "failed" and req["status"] == "rejected"
+    assert "Coluna de teste (coluna email): Use zz_." in d["reason"]
+    assert "[error] casa-teste-runner:" in run["log"]
+
+
+def test_padrao_lento_e_erro_do_hub_e_nao_reprova(hub, provider, cfg):
+    hub.execute("""INSERT INTO lint_house_rules (key, name, target, kind, pattern, level)
+                   VALUES ('casa-teste-lenta', 'Regra lenta', 'column', 'name', '(a+)+b', 'error')""")
+    try:
+        req, run, decisions = checked(hub, provider, cfg, mode="guided", inp=add_column(name="a" * 50 + "1"))
+    finally:
+        hub.execute("DELETE FROM lint_house_rules WHERE key = 'casa-teste-lenta'")
+    assert run["status"] == "error" and decisions == [] and req["status"] != "rejected"
+    assert "Regra lenta" in run["log"]
+
+
 def test_sql_invalido_falha_no_aplicar_e_pula_o_resto(hub, provider, cfg):
     req, run, decisions = checked(hub, provider, cfg, mode="sql",
                                   inp={"sql": "ALTER TABLE iam.nao_existe ADD x int;",

@@ -506,6 +506,101 @@ export interface paths {
         patch: operations["patchCargo"];
         trace?: never;
     };
+    "/lint/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Regras do linter (tela Gestão)
+         * @description Só gestor. As regras prontas (Squawk e `irreversible`), na ordem dos grupos, e as da casa.
+         */
+        get: operations["listLintRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Mudar o nível de várias regras
+         * @description Só gestor. Tudo ou nada. Vale para os próximos checks; os já feitos não mudam. `irreversible` não aceita `off`
+         *     (é ela que pede a confirmação do DBA) e `syntax-error` só aceita `error` (400). Cada mudança fica em
+         *     `hub.lint_rule_changes`.
+         *
+         */
+        patch: operations["patchLintLevels"];
+        trace?: never;
+    };
+    "/lint/house-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Criar regra da casa
+         * @description Só gestor. A chave (`casa-...`) sai do nome e não muda. Recusa: padrão inválido, `{tabela}` ou tipo de
+         *     conferência que o objeto não aceita (400), nome repetido (409).
+         *
+         */
+        post: operations["createHouseRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lint/house-rules/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mudar regra da casa
+         * @description Só gestor. Troca a regra inteira; a chave continua a mesma.
+         */
+        put: operations["updateHouseRule"];
+        post?: never;
+        /**
+         * Apagar regra da casa
+         * @description Só gestor. O histórico da regra continua em `hub.lint_rule_changes`.
+         */
+        delete: operations["deleteHouseRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lint/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Testar uma regra da casa num SQL
+         * @description Só gestor. A regra não precisa estar salva; nada é gravado. Desligada, é testada como aviso.
+         */
+        post: operations["testHouseRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/alerts/catalog": {
         parameters: {
             query?: never;
@@ -2305,6 +2400,61 @@ export interface components {
             check_outdated: boolean;
             created_at: components["schemas"]["Timestamp"];
         };
+        /**
+         * @description `error` reprova o check; `warning` só aparece para o DBA; `off` não roda.
+         * @enum {string}
+         */
+        LintLevel: "off" | "warning" | "error";
+        HouseRuleIn: {
+            name: string;
+            /**
+             * @description O objeto que a regra confere. `any` é qualquer comando, só com `forbid`.
+             * @enum {string}
+             */
+            target: "table" | "column" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
+            /**
+             * @description `name`: o nome inteiro segue o padrão. `require`: o comando que cria o objeto tem o trecho. `forbid`: não
+             *     tem. Os dois últimos só em view, function, procedure, trigger e tabela.
+             *
+             * @enum {string}
+             */
+            kind: "name" | "require" | "forbid";
+            /** @description Expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira a tabela. */
+            pattern: string;
+            /** @default  */
+            message: string;
+            level?: components["schemas"]["LintLevel"];
+        };
+        HouseRule: {
+            key: string;
+            name: string;
+            /** @enum {string} */
+            target: "table" | "column" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
+            /** @enum {string} */
+            kind: "name" | "require" | "forbid";
+            pattern: string;
+            message: string;
+            level: components["schemas"]["LintLevel"];
+            updated_at: components["schemas"]["Timestamp"];
+            /** @description Nulo nas sugestões que vêm com o hub. */
+            updated_by_login: string | null;
+        };
+        LintRules: {
+            /** @description As regras prontas, na ordem dos grupos. */
+            builtin: {
+                key: string;
+                group: string;
+                title: string;
+                level: components["schemas"]["LintLevel"];
+                default_level: components["schemas"]["LintLevel"];
+                /** @description Os níveis que a regra aceita. */
+                levels: components["schemas"]["LintLevel"][];
+                /** Format: date-time */
+                updated_at: string | null;
+                updated_by_login: string | null;
+            }[];
+            house: components["schemas"]["HouseRule"][];
+        };
         LintFinding: {
             rule: string;
             /** @enum {string} */
@@ -3570,6 +3720,177 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listLintRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Todas as regras, com o nível de agora. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LintRules"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    patchLintLevels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    changes: {
+                        key: string;
+                        level: components["schemas"]["LintLevel"];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Todas as regras, como ficaram. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LintRules"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HouseRuleIn"];
+            };
+        };
+        responses: {
+            /** @description A regra criada. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HouseRuleIn"];
+            };
+        };
+        responses: {
+            /** @description A regra como ficou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Apagada. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    rule: components["schemas"]["HouseRuleIn"];
+                    sql: string;
+                };
+            };
+        };
+        responses: {
+            /** @description O que a regra acusou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Quantos objetos (ou comandos) do SQL a regra confere. */
+                        matched: number;
+                        findings: components["schemas"]["LintFinding"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getAlertCatalog: {
