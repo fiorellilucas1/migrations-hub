@@ -806,6 +806,36 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /lint/review:
+    post:
+      tags: [lint]
+      operationId: reviewStandards
+      summary: Conferir os padrões do time antes de enviar
+      description: |
+        Para qualquer pessoa logada. As regras da casa ligadas, conferidas no SQL ou nas operações guiadas (um dos
+        dois); não grava nada. Sem o Squawk, que só roda no check. No modo guiado, só as regras de nome são conferidas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                sql: { type: [string, "null"], maxLength: 1000000 }
+                operations:
+                  type: [array, "null"]
+                  description: As operações de `GuidedInput`. Vazia devolve só as regras.
+                  items: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: As regras ligadas e o que cada uma acusou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StandardsReview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /alerts/catalog:
     get:
       tags: [alerts]
@@ -3465,6 +3495,38 @@ components:
         level: { $ref: "#/components/schemas/LintLevel" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
         updated_by_login: { type: [string, "null"], description: Nulo nas sugestões que vêm com o hub. }
+
+    StandardsReview:
+      type: object
+      required: [rules, findings, error]
+      properties:
+        rules:
+          type: array
+          items:
+            type: object
+            required: [key, name, target, kind, pattern, message, level, checked]
+            properties:
+              key: { type: string }
+              name: { type: string }
+              target: { type: string, enum: [table, column, index, primary_key, foreign_key, unique, check, view,
+                                             function, trigger_function, procedure, trigger, schema, sequence, type, any] }
+              kind: { type: string, enum: [name, require, forbid] }
+              pattern: { type: string }
+              message: { type: string }
+              level: { type: string, enum: [warning, error] }
+              checked: { type: integer, description: Quantos objetos a regra conferiu. Zero não se aplica. }
+        findings:
+          type: array
+          items:
+            type: object
+            required: [rule, level, message, index]
+            properties:
+              rule: { type: string }
+              level: { type: string, enum: [warning, error] }
+              message: { type: string }
+              statement: { type: string }
+              index: { type: integer, description: Posição (a partir de 0) do comando ou da operação. }
+        error: { type: [string, "null"], description: Por que a conferência não rodou (regra inválida ou lenta). }
 
     LintRules:
       type: object

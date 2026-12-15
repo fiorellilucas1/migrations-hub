@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type PointerEvent as RPointerEvent } from "react";
+import type { Standard } from "../../standards";
 import type { GuidedOp } from "../../types";
 import { newOp, type OpType } from "./catalog";
 import { ColumnEdit } from "./ColumnEdit";
@@ -27,10 +28,11 @@ const tag = (m: Mark) => (m === "new" ? <span className="mark-tag new">nova</spa
  * aberta ao lado com as ações da tabela, as colunas e os índices. Clicar numa coluna abre, na própria linha,
  * as operações dela. Tabela e coluna vêm preenchidas; o formulário pede só o resto.
  */
-export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCancelEdit, onPending }: {
+export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCancelEdit, onPending, standards }: {
   eff: Eff; count: number; onAdd: (ops: GuidedOp[]) => void;
   editing?: { index: number; op: GuidedOp } | null;
   onSave?: (index: number, op: GuidedOp) => void; onCancelEdit?: () => void;
+  standards?: Standard[];
   onPending?: (pending: boolean) => void;  // há operação aberta que ainda não foi para a requisição
 }) {
   const [schema, setSchema] = useState<string>(eff.schemas[0] ?? "");
@@ -113,7 +115,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
   const draftEditor = (hide: string[]) => draft && (
     <div className="draft panel" aria-label={draft.index !== undefined ? `Editar operação ${draft.index + 1}` : "Nova operação"}>
       {draft.index !== undefined && <span className="eyebrow">Editando a operação {draft.index + 1}</span>}
-      <OpEditor op={draft.op} index={n} hide={hide} options={options} onChange={(op) => setDraft({ ...draft, op })}
+      <OpEditor key={`${draft.op.type}-${draft.index ?? "nova"}`} op={draft.op} index={n} hide={hide} options={options} standards={standards} onChange={(op) => setDraft({ ...draft, op })}
         schemaLock={draft.where === "schema" ? schema : undefined} />
       <div className="row">
         <button type="button" className="primary" onClick={() => add(draft.op)}>

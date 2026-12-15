@@ -736,6 +736,23 @@ select.role.changed { border-color: var(--warn-mark); }
 .savebar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }
 .savebar.dirty { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
 
+/* Padrões do time na requisição: painel do SQL, nome pronto e aviso por operação. */
+.std-panel { gap: 8px; }
+.std-panel .spread button, .std-name button, .std-note button, .std-op button { padding: 3px 9px; font-size: 12px; }
+.std-rule { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 13px; }
+.std-rule small { display: block; font-size: 12px; overflow-wrap: anywhere; }
+.std-mark { font-weight: 700; text-align: center; color: var(--muted); }
+.std-mark.ok { color: var(--ok); }
+.std-mark.warning, .std-note.warning { color: var(--warn); }
+.std-mark.error, .std-note.error { color: var(--bad); }
+.std-name { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 8px; background: var(--accent-wash); border: 1px solid var(--accent-wash-line); }
+.std-name code { font-size: 13.5px; font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
+.std-name button { margin-left: auto; }
+.std-typed { grid-column: 1 / -1; display: grid; gap: 6px; }
+.std-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.std-op { display: grid; gap: 6px; justify-items: start; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.builder input.std-off { border-color: var(--warn-mark); }
+
 /* Gestão > Linter: padrões da casa por objeto, regras do Squawk e o editor com teste. */
 .lint-views button { border-color: transparent; background: transparent; color: var(--muted); }
 .lint-views button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { followsStandards, suggestName, type Standard } from "../../standards";
 import type { ColumnDef, GuidedOp } from "../../types";
 import { newColumn, opDef, type Field } from "./catalog";
 import { DefaultInput, isSerial, keepDefault, TypeSelect } from "./ColumnType";
@@ -9,9 +11,10 @@ export type SchemaOptions = { columns?: string[]; tables?: string[]; columnsOf?:
  * Editor dos campos de uma operação. `hide` esconde campos já escolhidos na navegação (tabela, coluna).
  * Com `options`, as listas de colunas viram caixas de seleção e a tabela referenciada vira um select.
  */
-export function OpEditor({ op, index, onChange, hide = [], options, schemaLock }: {
+export function OpEditor({ op, index, onChange, hide = [], options, schemaLock, standards = [] }: {
   op: GuidedOp; index: number; onChange: (o: GuidedOp) => void; hide?: string[]; options?: SchemaOptions;
   schemaLock?: string;
+  standards?: Standard[];  // as regras de nome do time: o nome do índice e das restrições já sai no padrão
 }) {
   const n = index + 1;
   // Criar tabela ou sequência num schema escolhido na navegação: o schema é um prefixo travado do nome; apagar o
@@ -99,15 +102,44 @@ export function OpEditor({ op, index, onChange, hide = [], options, schemaLock }
   }
   return (
     <div className="field-grid">
-      {def.fields.filter((f) => !hide.includes(f.key)).map((f) => f.kind === "default" && options?.columnType !== undefined ? (
+      {def.fields.filter((f) => !hide.includes(f.key) && !(f.key === "name" && def.suggestName)).map((f) => f.kind === "default" && options?.columnType !== undefined ? (
         <DefaultInput key={f.key} type={options.columnType} value={o.default || null} label={`${f.label} da operação ${n}`}
           onChange={(d) => set("default", d ?? "")} />
       ) : (
         <FieldInput key={f.key} f={f} n={n} value={o[f.key]} choices={optionsFor(f)}
           set={(x) => (f.key === "references_table" ? onChange({ ...o, references_table: x, references_columns: [] }) : set(f.key, x))}
-          placeholder={f.key === "name" && def.suggestName ? def.suggestName(o) : f.placeholder} />
+          placeholder={f.placeholder} />
       ))}
-      {def.suggestName && <span className="muted small" style={{ gridColumn: "1 / -1" }}>Nome em branco usa a sugestão (o rollback automático precisa do nome).</span>}
+      {def.suggestName && <NameField op={op} n={n} standards={standards} set={(x) => set("name", x)} />}
+    </div>
+  );
+}
+
+/** O nome do índice ou da restrição: sai pronto das colunas, no padrão do time. Só digita quem clica em "Mudar nome". */
+function NameField({ op, n, standards, set }: { op: GuidedOp; n: number; standards: Standard[]; set: (name: string) => void }) {
+  const name = (op as { name?: string }).name ?? "";
+  const [typing, setTyping] = useState(!!name);
+  const suggestion = suggestName(op, standards);
+  const pending = !((op as { columns?: string[] }).columns ?? []).some((c) => c.trim())
+    || (op.type === "add_foreign_key" && !op.references_table.trim());
+  if (!typing && !name) {
+    return (
+      <div className="std-name">
+        <span className="muted small">Nome</span>
+        {pending ? <span className="muted small">sai pronto quando você escolher {op.type === "add_foreign_key" ? "as colunas e a tabela" : "as colunas"}</span> : <code>{suggestion}</code>}
+        <button type="button" onClick={() => { setTyping(true); if (!pending) set(suggestion); }}>Mudar nome</button>
+      </div>
+    );
+  }
+  const off = !!name.trim() && followsStandards(op, name.trim(), standards) === false;
+  return (
+    <div className="std-typed">
+      <label>Nome<input aria-label={`Nome da operação ${n}`} className={`mono${off ? " std-off" : ""}`} value={name} autoFocus={!name}
+        placeholder={suggestion} onChange={(e) => set(e.target.value)} /></label>
+      <div className={`std-note${off ? " warning" : ""}`}>
+        {off && <span>Fora do padrão do time.</span>}
+        {!pending && name !== suggestion && <button type="button" onClick={() => { setTyping(false); set(""); }}>Usar {suggestion}</button>}
+      </div>
     </div>
   );
 }

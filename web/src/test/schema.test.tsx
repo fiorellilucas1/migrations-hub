@@ -102,7 +102,7 @@ describe("modo guiado pelo schema (AB1)", () => {
     await userEvent.click(within(browser).getByRole("button", { name: "+ Índice" }));
     const idx = within(browser).getByRole("group", { name: "Colunas da operação 2" });
     await userEvent.click(within(idx).getByRole("checkbox", { name: "phone" }));
-    expect(within(browser).getByLabelText("Nome da operação 2")).toHaveAttribute("placeholder", "ix_member_phone");
+    expect(within(browser).getByText("ix_member_phone")).toBeInTheDocument();   // o nome já sai pronto
     await userEvent.click(within(browser).getByRole("button", { name: "Adicionar à requisição" }));
 
     await userEvent.click(within(browser).getByRole("button", { name: "+ Chave estrangeira" }));

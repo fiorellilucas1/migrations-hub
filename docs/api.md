@@ -498,7 +498,7 @@ Tudo pede `can_manage_users` (403 para os outros).
 
 ## Linter (`/lint`, gestor)
 
-Tudo pede `can_manage_users` (403 para os outros). Vale para os próximos checks.
+Tudo pede `can_manage_users` (403 para os outros), menos o `review`. Vale para os próximos checks.
 
 - `GET /lint/rules`: `{builtin, house}`. `builtin` são as regras prontas (Squawk e `irreversible`), com `group`,
   `title`, `level`, `default_level` e `levels` (os níveis aceitos); `house`, as da casa.
@@ -508,6 +508,9 @@ Tudo pede `can_manage_users` (403 para os outros). Vale para os próximos checks
   objeto), `kind` (`name`, `require` ou `forbid`), `pattern`, `message` e `level`. 400 para expressão regular inválida
   ou combinação que o objeto não aceita; 409 para nome repetido.
 - `POST /lint/test` com `{rule, sql}`: roda a regra, salva ou não, e responde `{matched, findings}`. Não grava nada.
+- `POST /lint/review` com `{sql}` ou `{operations}` (as do modo guiado), para qualquer pessoa logada: as regras da casa
+  ligadas e o que elas acusam, `{rules, findings, error}`. `checked` em cada regra diz quantos objetos ela conferiu e
+  `index` em cada achado, o comando ou a operação. Sem o Squawk. No guiado, só as regras de nome.
 
 ## MCP (`/api/v1/mcp`)
 

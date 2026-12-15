@@ -104,3 +104,47 @@ def test_testar(client, gestor):  # noqa: F811
     assert run("SELECT 1").json() == {"matched": 0, "findings": []}
     slow = run(f"CREATE TABLE {'a' * 50}1 (id int)", target="table", pattern="(a+)+b")
     assert slow.status_code == 400 and "demorou" in slow.json()["detail"]
+
+
+# --- POST /lint/review: os padrões na tela de requisição ----------------------------------------------------------
+
+@pytest.fixture()
+def regras(client, gestor):  # noqa: F811
+    cli, _ = gestor
+    return {k: cli.post(f"{API}/lint/house-rules", json=body(**v)).json()["key"] for k, v in {
+        "index": {"target": "index", "pattern": "ix_{tabela}_.+"},
+        "column": {"target": "column", "pattern": "[a-z_]+", "level": "error"},
+        "any": {"target": "any", "kind": "forbid", "pattern": "TO PUBLIC"},
+        "off": {"target": "table", "pattern": "x", "level": "off"}}.items()}
+
+
+def test_review_do_sql_para_quem_pede(client, regras):  # noqa: F811
+    cli = login(client)   # dev-ana: não é gestora
+    r = cli.post(f"{API}/lint/review", json={"sql": "CREATE TABLE iam.a (id1 int);\nCREATE INDEX x ON iam.a (id1);"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    mine = {x["key"]: x["checked"] for x in out["rules"] if x["key"] in regras.values()}
+    assert mine == {regras["index"]: 1, regras["column"]: 1, regras["any"]: 2}   # desligada não aparece
+    assert {(f["rule"], f["level"], f["index"]) for f in out["findings"]} == {
+        (regras["column"], "error", 0), (regras["index"], "warning", 1)}
+    assert out["error"] is None
+
+
+def test_review_do_guiado_por_operacao(client, regras):  # noqa: F811
+    cli = login(client)
+    ops = [{"type": "create_table", "table": "iam.pedido", "columns": [{"name": "id", "data_type": "bigint"}]},
+           {"type": "create_index", "table": "iam.pedido", "columns": ["id"], "name": "idx"},
+           {"type": "rename_column", "table": "iam.pedido", "column": "id", "new_name": "id2"},
+           {"type": "set_not_null", "table": "iam.pedido", "column": "id9"}]
+    out = cli.post(f"{API}/lint/review", json={"operations": ops}).json()
+    assert {(f["rule"], f["index"]) for f in out["findings"]} == {(regras["index"], 1), (regras["column"], 2)}
+    assert next(x for x in out["rules"] if x["key"] == regras["any"])["checked"] == 0
+    assert cli.post(f"{API}/lint/review", json={"operations": []}).json()["findings"] == []
+    assert cli.post(f"{API}/lint/review", json={}).status_code == 400
+    assert cli.post(f"{API}/lint/review", json={"operations": [], "sql": "x"}).status_code == 400
+
+
+def test_review_com_regra_lenta_diz_qual(client, gestor):  # noqa: F811
+    rule = gestor[0].post(f"{API}/lint/house-rules", json=body(target="table", pattern="(a+)+b")).json()
+    out = login(client).post(f"{API}/lint/review", json={"sql": f"CREATE TABLE {'a' * 50}1 (id int)"}).json()
+    assert out["findings"] == [] and rule["name"] in out["error"]
