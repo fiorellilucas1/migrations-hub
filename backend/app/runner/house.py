@@ -1,6 +1,16 @@
-"""Regras da casa do linter (Gestão → Linter): nome de objeto, trecho obrigatório e trecho proibido.
+"""Regras da casa do linter (Gestão → Linter).
 
-Uma regra é {key, name, target, kind, pattern, message, level}:
+Uma regra é {key, name, target, kind, params, pattern, message, level}. Quase todas são montadas na tela, sem escrever
+código: `kind` diz o que conferir e `params`, com o quê.
+- `columns` {columns}, `has_pk`, `has_comment`: a tabela criada tem as colunas, a chave primária e o comentário. Vale o
+  que a migration inteira faz (uma coluna que entra num ALTER depois conta);
+- `format` {prefixes, with_table}: o nome começa com um dos prefixos, leva a tabela e o resto é minúsculo;
+- `type_by_name` {suffix, type}: coluna com esse final de nome é desse tipo. `no_types` {types}: tipos proibidos;
+- `named`: a restrição tem o nome escrito;
+- `blocks` / `no_blocks` {items}: o que a function, a procedure ou o comando precisa ter ou não pode ter (as chaves de
+  ITEMS ou um texto solto). `no_star`: view sem `SELECT *`.
+
+As de expressão regular continuam, para o que não cabe acima:
 - `name`: o nome inteiro do objeto que a migration cria ou renomeia bate com o padrão (diferencia maiúsculas, como o
   Postgres: sem aspas o nome vira minúsculo). `{tabela}` no padrão vira o nome da tabela do objeto;
 - `require`: o comando que cria o objeto tem o trecho (com os comentários: dá para exigir um cabeçalho);
@@ -19,6 +29,7 @@ import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from typing import Callable
 
 TABLE_TARGETS = ("column", "index", "primary_key", "foreign_key", "unique", "check", "trigger")  # aceitam {tabela}
 NAME_ONLY = ("column", "index", "primary_key", "foreign_key", "unique", "check", "schema", "sequence", "type")
@@ -61,6 +72,9 @@ class Obj:
     name: str
     table: str | None = None
     created: bool = True
+    type: str | None = None       # da coluna, já no nome canônico (norm_type)
+    retyped: bool = False         # ALTER COLUMN ... TYPE: confere o tipo, não o nome
+    opaque: bool = False          # CREATE TABLE AS, LIKE, INHERITS, PARTITION OF: as colunas não estão no comando
 
 
 @dataclass
@@ -176,21 +190,53 @@ def _parts(tokens: list[Token]) -> list[list[Token]]:
     return [p for p in out if p]
 
 
+TYPE_END = {"CONSTRAINT", "NOT", "NULL", "DEFAULT", "PRIMARY", "UNIQUE", "CHECK", "REFERENCES", "GENERATED", "COLLATE",
+            "STORAGE", "COMPRESSION", "USING"}
+TYPE_ALIAS = {"int": "integer", "int4": "integer", "int8": "bigint", "int2": "smallint", "bool": "boolean",
+              "decimal": "numeric", "varchar": "character varying", "bpchar": "character", "char": "character",
+              "float8": "double precision", "float4": "real", "float": "double precision", "serial4": "serial",
+              "serial8": "bigserial", "serial2": "smallserial", "varbit": "bit varying",
+              "timestamptz": "timestamp with time zone", "timestamp without time zone": "timestamp",
+              "timetz": "time with time zone", "time without time zone": "time"}
+
+
+def norm_type(text: str) -> str:
+    """varchar(20) e character varying são o mesmo tipo: tira o tamanho, o [] e o schema e usa o nome do Postgres."""
+    name = " ".join(re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text.lower().replace('"', "")).split()).split(".")[-1].strip()
+    return TYPE_ALIAS.get(name, name)
+
+
+def _type(c: Cursor) -> str | None:
+    """O tipo na posição do cursor, até a próxima cláusula da coluna."""
+    words, depth = [], 0
+    while c.i < len(c.t) and not (depth == 0 and c.key() in TYPE_END):
+        depth += {"(": 1, ")": -1}.get(c.key(), 0)
+        words.append(c.t[c.i].text)
+        c.i += 1
+    return norm_type(" ".join(words).replace(" . ", ".")) or None if words else None
+
+
 def _element(tokens: list[Token], table: str) -> list[Obj]:
-    """Uma coluna ou restrição, de CREATE TABLE ou de ALTER TABLE ... ADD."""
+    """Uma coluna ou restrição, de CREATE TABLE ou de ALTER TABLE ... ADD. Restrição sem nome escrito sai como
+    `unnamed`, com o tipo dela no nome."""
     out, c = [], Cursor(tokens)
     if c.key() not in NOT_COLUMN:
         column = c.ident()
         if column is None:
             return []
-        out.append(Obj("column", column, table))
-    depth = 0
+        out.append(Obj("column", column, table, type=_type(c)))
+    depth, whole = 0, False
     while c.i < len(tokens):
         if depth == 0 and c.take("CONSTRAINT"):
             name = c.ident()
             if name and c.key() in CONSTRAINTS:
                 out.append(Obj(CONSTRAINTS[c.key()], name, table))
+                whole = whole or c.key() == "FOREIGN"
+                c.i += 1
             continue
+        if depth == 0 and c.key() in CONSTRAINTS and not (whole and c.key() == "REFERENCES"):
+            whole = whole or c.key() == "FOREIGN"
+            out.append(Obj("unnamed", CONSTRAINTS[c.key()], table))
         depth += {"(": 1, ")": -1}.get(c.key(), 0)
         c.i += 1
     return out
@@ -227,8 +273,10 @@ def _create(c: Cursor) -> list[Obj]:
         return [Obj("trigger", name, c.name() if c.seek("ON") else None)]
     if what != "TABLE":
         return [Obj(SIMPLE[what], name)]
-    out = [Obj("table", name)]
+    created = Obj("table", name)
+    out = [created]
     if c.take("PARTITION", "OF"):
+        created.opaque = True
         c.name()
     if c.key() == "(":
         depth, inner = 0, []
@@ -237,8 +285,13 @@ def _create(c: Cursor) -> list[Obj]:
             if depth == 0:
                 break
             inner.append(t)
-        for part in _parts(inner[1:]):
+        parts = _parts(inner[1:])
+        rest = {t.key for t in c.t[c.i + len(inner):]}
+        created.opaque = created.opaque or bool(rest & {"INHERITS", "AS"}) or any(p[0].key == "LIKE" for p in parts)
+        for part in parts:
             out += _element(part, name)
+    else:
+        created.opaque = True
     return out
 
 
@@ -267,6 +320,11 @@ def _alter(c: Cursor) -> list[Obj]:
                     p.ident()
                     if p.take("TO"):
                         out.append(Obj("column", p.ident() or "", table, created=False))
+            elif p.take("ALTER"):
+                p.take("COLUMN")
+                column = p.ident()
+                if p.take("SET", "DATA", "TYPE") or p.take("TYPE"):
+                    out.append(Obj("column", column or "", table, created=False, type=_type(p), retyped=True))
         return out
     target = {"INDEX": "index", "FUNCTION": "function", "TRIGGER": "trigger", "SCHEMA": "schema", **SIMPLE}.get(what)
     if not target:
@@ -290,7 +348,226 @@ def objects(stmt: Statement) -> list[Obj]:
 LABEL = {"table": "tabela", "column": "coluna", "index": "índice", "primary_key": "chave primária",
          "foreign_key": "chave estrangeira", "unique": "restrição única", "check": "check", "view": "view",
          "function": "function", "trigger_function": "function de trigger", "procedure": "procedure",
-         "trigger": "trigger", "schema": "schema", "sequence": "sequence", "type": "type"}
+         "trigger": "trigger", "schema": "schema", "sequence": "sequence", "type": "tipo"}
+
+# O que cada objeto aceita conferir sem expressão regular, na ordem da tela.
+ROUTINES = ("function", "trigger_function", "procedure")
+KINDS: dict[str, tuple[str, ...]] = {
+    "table": ("columns", "has_pk", "has_comment", "format"), "column": ("type_by_name", "no_types", "format"),
+    "constraint": ("named",), **{t: ("format",) for t in ("primary_key", "foreign_key", "unique", "check", "index",
+                                                          "trigger", "sequence", "schema", "type")},
+    "view": ("no_star", "format"), **{t: ("blocks", "no_blocks", "format") for t in ROUTINES}, "any": ("no_blocks",)}
+GUIDED = {k for kinds in KINDS.values() for k in kinds}
+# Onde o nome do objeto costuma levar o da tabela.
+WITH_TABLE = ("index", "primary_key", "foreign_key", "unique", "check", "trigger")
+
+# Os itens prontos de `blocks` e `no_blocks`: expressão no comando (sem comentários) ou função que lê o comando.
+ITEMS: dict[str, Callable[[Statement], bool]] = {
+    "search_path": lambda s: bool(re.search(r"\bSET search_path\b", s.code, re.I)),
+    "exception": lambda s: bool(re.search(r"\bEXCEPTION WHEN\b", s.code, re.I)),
+    "header_comment": lambda s: s.raw.startswith(("--", "/*")),
+    "security_definer": lambda s: bool(re.search(r"\bSECURITY DEFINER\b", s.code, re.I)),
+    "dynamic_sql": lambda s: bool(re.search(r"\bEXECUTE\b(?! (?:FUNCTION|PROCEDURE)\b)", s.code, re.I)),
+    "commit": lambda s: bool(re.search(r"\b(?:COMMIT|ROLLBACK)\b", s.code, re.I)),
+    "grant_public": lambda s: bool(re.search(r"^GRANT .* TO (?:.*, ?)?PUBLIC\b", s.code, re.I)),
+    "update_without_where": lambda s: _without_where(s, "UPDATE"),
+    "delete_without_where": lambda s: _without_where(s, "DELETE"),
+    "truncate": lambda s: bool(re.search(r"^TRUNCATE\b", s.code, re.I)),
+    "disable_trigger": lambda s: bool(re.search(r"^ALTER TABLE .* DISABLE TRIGGER\b", s.code, re.I)),
+}
+ITEM_LABEL = {"search_path": "search_path fixo", "exception": "bloco EXCEPTION", "header_comment": "comentário no topo",
+              "security_definer": "SECURITY DEFINER", "dynamic_sql": "EXECUTE de texto montado",
+              "commit": "COMMIT", "grant_public": "GRANT para PUBLIC", "truncate": "TRUNCATE",
+              "update_without_where": "UPDATE sem WHERE", "delete_without_where": "DELETE sem WHERE",
+              "disable_trigger": "DISABLE TRIGGER"}
+BLOCK_ITEMS = ("search_path", "exception", "header_comment")
+NO_BLOCK_ITEMS = ("security_definer", "dynamic_sql", "commit")
+ANY_ITEMS = ("grant_public", "update_without_where", "delete_without_where", "truncate", "disable_trigger")
+
+
+def _without_where(stmt: Statement, verb: str) -> bool:
+    """UPDATE ou DELETE (direto ou depois de um WITH) sem WHERE próprio: o de uma subconsulta não conta."""
+    depth, top = 0, []
+    for t in stmt.tokens:
+        depth += {"(": 1, ")": -1}.get(t.key, 0)
+        if depth == 0:
+            top.append(t.key)
+    if not top or top[0] not in (verb, "WITH"):
+        return False
+    main = next((k for k in top if k in ("SELECT", "INSERT", "UPDATE", "DELETE", "MERGE")), None)
+    return main == verb and "WHERE" not in top
+
+
+def has_item(stmt: Statement, item: str) -> bool:
+    if item in ITEMS:
+        return ITEMS[item](stmt)
+    return " ".join(item.lower().split()) in stmt.code.lower()
+
+
+def has_star(stmt: Statement) -> bool:
+    """`SELECT *` ou `t.*`; o `count(*)` e a multiplicação não contam."""
+    body, before = [], ""
+    for t in stmt.tokens:
+        if t.key == "*" and (before in ("SELECT", "DISTINCT", "ALL", ".") or (before == "," and "FROM" not in body)):
+            return True
+        before = t.key or t.kind
+        body.append(before)
+    return False
+
+
+def format_pattern(target: str, params: dict) -> str:
+    """O `format` como expressão: é a mesma conferência das regras de nome escritas à mão."""
+    prefixes = [re.escape(p) for p in params.get("prefixes") or []]
+    start = (prefixes[0] + "_" if len(prefixes) == 1 else f"({'|'.join(prefixes)})_") if prefixes else ""
+    if target == "primary_key":     # <tabela>_pkey é o nome que o Liquibase dá nas tabelas do modo guiado
+        return f"{start}{TABLE_HOLE}|{TABLE_HOLE}_pkey" if params.get("with_table") else f"{start}[a-z0-9_]+"
+    if params.get("with_table"):
+        return f"{start}{TABLE_HOLE}_[a-z0-9_]+"
+    return f"{start}[a-z0-9_]+" if start else "[a-z][a-z0-9_]*"
+
+
+def format_hint(target: str, params: dict, table: str | None = None) -> str:
+    """Como o nome deveria ser, sem expressão: "comece com ix_member_"."""
+    prefixes = params.get("prefixes") or []
+    tail = f"{table or 'tabela'}" if params.get("with_table") else ""
+    starts = [f"{p}_{tail}" for p in prefixes] or ([tail] if tail else [])
+    if not starts:
+        return "use minúsculas, números e _, começando por letra"
+    if target == "primary_key" and tail:
+        return "use " + " ou ".join(starts)
+    return "comece com " + " ou ".join(s if s.endswith("_") else s + "_" for s in starts) + ", em minúsculas"
+
+
+def _list(params: dict, key: str, limit: int = 100) -> list[str] | None:
+    xs = params.get(key)
+    if not isinstance(xs, list) or not all(isinstance(x, str) and 0 < len(x.strip()) <= limit for x in xs):
+        return None
+    return xs if len(xs) <= 30 and len({x.strip().lower() for x in xs}) == len(xs) else None
+
+
+def guided_problem(target: str, kind: str, params: dict) -> str | None:
+    """Por que a regra montada na tela não é aceita, ou None."""
+    if kind not in KINDS.get(target, ()):
+        return "Esse objeto não aceita essa conferência."
+    expected = {"columns": {"columns"}, "format": {"prefixes", "with_table"}, "type_by_name": {"suffix", "type"},
+                "no_types": {"types"}, "blocks": {"items"}, "no_blocks": {"items"}}.get(kind, set())
+    if set(params) - expected:
+        return "Há campos que essa conferência não usa."
+    if kind == "columns":
+        cols = _list(params, "columns", 63)
+        if not cols or not all(re.fullmatch(r"[a-z_][a-z0-9_]*", c) for c in cols):
+            return "Escolha ao menos uma coluna, em minúsculas."
+    elif kind == "no_types" and not _list(params, "types", 63):
+        return "Escolha ao menos um tipo."
+    elif kind in ("blocks", "no_blocks") and not _list(params, "items"):
+        return "Escolha ao menos um item."
+    elif kind == "type_by_name":
+        suffix, type_ = params.get("suffix"), params.get("type")
+        if not isinstance(suffix, str) or not re.fullmatch(r"[a-z0-9_]{1,40}", suffix):
+            return "Diga com o que o nome termina, em minúsculas."
+        if not isinstance(type_, str) or not type_.strip() or len(type_) > 63:
+            return "Diga qual é o tipo."
+    elif kind == "format":
+        prefixes = _list({"p": params.get("prefixes", [])}, "p", 20)
+        if prefixes is None or not all(re.fullmatch(r"[a-z][a-z0-9]*", p) for p in prefixes):
+            return "O começo do nome é só letras minúsculas e números, sem _."
+        if not isinstance(params.get("with_table", False), bool) or (params.get("with_table") and target not in WITH_TABLE):
+            return "O nome da tabela só entra em índice, constraint e trigger."
+    return None
+
+
+def _facts(parsed: list[tuple[Statement, list[Obj]]]) -> dict[str, dict]:
+    """Por tabela, o que a migration inteira faz: as colunas, se tem chave primária e se tem comentário."""
+    facts: dict[str, dict] = {}
+    for stmt, objs in parsed:
+        for o in objs:
+            f = facts.setdefault(o.name if o.target == "table" else o.table or "", {"columns": set(), "pk": False, "comment": False})
+            if o.target == "column" and not o.retyped:
+                f["columns"].add(o.name)
+            if o.target in ("primary_key", "made_pk") or (o.target == "unnamed" and o.name == "primary_key"):
+                f["pk"] = True
+        c = Cursor(stmt.tokens)
+        if c.take("COMMENT", "ON", "TABLE"):
+            table = c.name()
+            if table and c.take("IS") and c.key() != "NULL":
+                facts.setdefault(table, {"columns": set(), "pk": False, "comment": False})["comment"] = True
+    return facts
+
+
+def _join(xs: list[str]) -> str:
+    return xs[0] if len(xs) == 1 else f"{', '.join(xs[:-1])} e {xs[-1]}"
+
+
+def _reason(rule: dict, o: Obj | None, stmt: Statement, facts: dict[str, dict]) -> str | None | bool:
+    """O motivo, None se está certo, ou False se a regra não vale para este objeto."""
+    kind, p = rule["kind"], rule["params"] or {}
+    if kind in ("columns", "has_pk", "has_comment"):
+        if not o.created or (o.opaque and kind != "has_comment"):
+            return False
+        f = facts[o.name]
+        if kind == "columns":
+            missing = [c for c in p["columns"] if c not in f["columns"]]
+            return (f"falta a coluna {missing[0]}" if len(missing) == 1 else f"faltam as colunas {_join(missing)}") if missing else None
+        if kind == "has_pk":
+            return None if f["pk"] else "não tem chave primária"
+        return None if f["comment"] else "falta o COMMENT ON TABLE"
+    if kind == "type_by_name":
+        if not o.type or not o.name.endswith(p["suffix"]):
+            return False
+        return None if o.type == norm_type(p["type"]) else f"deveria ser {p['type']}, é {o.type}"
+    if kind == "no_types":
+        if not o.type:
+            return False
+        banned = next((t for t in p["types"] if norm_type(t) == o.type), None)
+        return f"o tipo {banned} não é usado aqui" if banned else None
+    if kind == "no_star":
+        return "use a lista de colunas no lugar do *" if o.created and has_star(stmt) else None if o.created else False
+    if o is not None and not o.created:
+        return False
+    found = [i for i in p["items"] if has_item(stmt, i) == (kind == "no_blocks")]
+    if not found:
+        return None
+    return ("não pode ter " if kind == "no_blocks" else "falta ") + _join([ITEM_LABEL.get(i, i) for i in found])
+
+
+def apply_guided(rule: dict, parsed: list[tuple[Statement, list[Obj]]], facts: dict[str, dict]) -> tuple[int, list[dict]]:
+    """Como apply_rule, para as regras montadas na tela: a mensagem diz o que falta."""
+    target, out, checked = rule["target"], [], 0
+
+    def found(index: int, stmt: Statement, what: str, why: str) -> None:
+        extra = f". {rule['message']}" if rule["message"] else ""
+        out.append({"rule": rule["key"], "level": rule["level"], "message": f"{what}: {why}{extra}",
+                    "statement": _short(stmt.code), "index": index})
+
+    for index, (stmt, objs) in enumerate(parsed):
+        if target == "any":
+            checked += 1
+            why = _reason(rule, None, stmt, facts)
+            if why:
+                found(index, stmt, "Comando", why)
+            continue
+        for o in objs:
+            if rule["kind"] == "named":
+                if o.target in CONSTRAINTS.values() or o.target == "unnamed":
+                    checked += 1
+                    if o.target == "unnamed":
+                        found(index, stmt, f"{LABEL[o.name].capitalize()} em {o.table}", "escreva o nome com CONSTRAINT")
+                continue
+            if o.target != target:
+                continue
+            if rule["kind"] == "format":
+                if o.retyped or (rule["params"].get("with_table") and not o.table):
+                    continue
+                pattern = format_pattern(target, rule["params"]).replace(TABLE_HOLE, re.escape(o.table or ""))
+                why = None if re.fullmatch(pattern, o.name) else format_hint(target, rule["params"], o.table)
+            else:
+                why = _reason(rule, o, stmt, facts)
+            if why is False:
+                continue
+            checked += 1
+            if why:
+                found(index, stmt, f"{LABEL[target].capitalize()} {o.name}", why)
+    return checked, out
 
 
 def problem(target: str, kind: str, pattern: str) -> str | None:
@@ -333,6 +610,8 @@ def apply_rule(rule: dict, parsed: list[tuple[Statement, list[Obj]]]) -> tuple[i
             if o.target != target:
                 continue
             if kind == "name":
+                if o.retyped:
+                    continue
                 if TABLE_HOLE in pattern and not o.table:   # ALTER INDEX ... RENAME não diz a tabela
                     continue
                 bad = not re.fullmatch(pattern.replace(TABLE_HOLE, re.escape(o.table or "")), o.name)
@@ -348,6 +627,11 @@ def apply_rule(rule: dict, parsed: list[tuple[Statement, list[Obj]]]) -> tuple[i
     return checked, out
 
 
+def needs_sql(rule: dict) -> bool:
+    """A regra lê o texto do comando, que no modo guiado ainda não existe: fica para o check."""
+    return rule["kind"] in ("require", "forbid", "blocks", "no_blocks", "no_star")
+
+
 def run(sql: str, rules: list[dict]) -> list[dict]:
     """Os achados das regras ligadas, na ordem das regras. Levanta HouseRulesError se uma não rodar."""
     return [{k: v for k, v in f.items() if k != "index"} for f in inspect(rules, sql=sql)["findings"]]
@@ -355,8 +639,8 @@ def run(sql: str, rules: list[dict]) -> list[dict]:
 
 def inspect(rules: list[dict], *, sql: str | None = None, objects: list[list[dict]] | None = None) -> dict:
     """{checked: {regra: quantos objetos conferiu}, findings}. Confere um SQL ou, sem SQL (modo guiado), os objetos de
-    cada operação (os campos de Obj); aí só as regras de nome valem."""
-    rules = [r for r in rules if r["level"] != "off" and (objects is None or r["kind"] == "name")]
+    cada operação (os campos de Obj); aí só valem as regras que não leem o texto do comando (ver `needs_sql`)."""
+    rules = [r for r in rules if r["level"] != "off" and (objects is None or not needs_sql(r))]
     if not rules:
         return {"checked": {}, "findings": []}
     try:
@@ -385,11 +669,13 @@ def main() -> None:
         parsed = [(s, objects(s)) for s in statements(job["sql"])]
     else:
         parsed = [(Statement("", ""), [Obj(**o) for o in objs]) for objs in job["objects"]]
+    facts = _facts(parsed)
     checked, findings = {}, []
     for rule in job["rules"]:
         try:
             signal.setitimer(signal.ITIMER_REAL, RULE_SECONDS)
-            checked[rule["key"]], found = apply_rule(rule, parsed)
+            checked[rule["key"]], found = (apply_guided(rule, parsed, facts) if rule["kind"] in GUIDED
+                                           else apply_rule(rule, parsed))
             signal.setitimer(signal.ITIMER_REAL, 0)
             findings += found
         except _Slow:

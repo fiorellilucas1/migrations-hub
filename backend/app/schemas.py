@@ -1,7 +1,7 @@
 """Formato das requisições HTTP de entrada (espelha api/openapi.yaml)."""
 from __future__ import annotations
 
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
@@ -274,12 +274,15 @@ class LintLevelsPatch(Strict):
 
 
 class HouseRuleIn(Strict):
-    """Regra da casa. `pattern` é uma expressão regular; `{tabela}` vira o nome da tabela do objeto."""
-    name: Annotated[str, Field(min_length=1, max_length=80, pattern=r"\S")]
-    target: Literal["table", "column", "index", "primary_key", "foreign_key", "unique", "check", "view", "function",
+    """Regra da casa. Montada na tela: `kind` e `params`, e o nome sai sozinho. De expressão regular (`name`, `require`,
+    `forbid`): `name` e `pattern`, em que `{tabela}` vira o nome da tabela do objeto."""
+    name: str = Field(default="", max_length=80)
+    target: Literal["table", "column", "constraint", "index", "primary_key", "foreign_key", "unique", "check", "view", "function",
                     "trigger_function", "procedure", "trigger", "schema", "sequence", "type", "any"]
-    kind: Literal["name", "require", "forbid"]
-    pattern: str = Field(min_length=1, max_length=500)
+    kind: Literal["name", "require", "forbid", "columns", "has_pk", "has_comment", "format", "type_by_name", "no_types",
+                  "named", "blocks", "no_blocks", "no_star"]
+    params: dict[str, Any] | None = None
+    pattern: str = Field(default="", max_length=500)
     message: str = Field(default="", max_length=300)
     level: LintLevel = "warning"
 
@@ -287,6 +290,12 @@ class HouseRuleIn(Strict):
 class HouseRuleTest(Strict):
     rule: HouseRuleIn
     sql: str = Field(min_length=1, max_length=100_000)
+
+
+class HouseRuleExample(Strict):
+    target: str = Field(max_length=20)
+    kind: str = Field(max_length=20)
+    params: dict[str, Any]
 
 
 class LintReview(Strict):

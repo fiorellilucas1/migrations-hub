@@ -8,6 +8,13 @@ const MARK: Record<State, { mark: string; word: string }> = {
 };
 const ORDER: State[] = ["error", "warning", "ok", "none"];
 
+/** O que vai abaixo do nome: na regra montada na tela que acusou, o que falta em cada objeto; senão, como cumprir. */
+function notes(rule: StandardsReview["rules"][number], review: StandardsReview): string[] {
+  const found = [...new Set(review.findings.filter((f) => f.rule === rule.key).map((f) => f.message))];
+  if (!found.length || (rule.pattern && !rule.hint)) return how(rule) ? [how(rule)] : [];
+  return found.length > 3 ? [...found.slice(0, 3), `e mais ${found.length - 3}`] : found;
+}
+
 /** Modo SQL: as regras do time que valem para o que está escrito, com o estado de cada uma. */
 export function StandardsPanel({ review }: { review: StandardsReview }) {
   const [all, setAll] = useState(false);
@@ -22,7 +29,7 @@ export function StandardsPanel({ review }: { review: StandardsReview }) {
       {rows.map(({ rule, state }) => (
         <div key={rule.key} className="std-rule">
           <span className={`std-mark ${state}`} role="img" aria-label={MARK[state].word}>{MARK[state].mark}</span>
-          <div>{rule.name}<small className="muted">{how(rule)}</small></div>
+          <div>{rule.name}{notes(rule, review).map((n) => <small key={n} className="muted">{n}</small>)}</div>
         </div>
       ))}
       {!rows.length && <span className="muted small">As regras aparecem aqui conforme o que você escreve.</span>}

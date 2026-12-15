@@ -1,8 +1,8 @@
 """Padrões do time na hora de pedir: as regras da casa ligadas, conferidas no que a pessoa está escrevendo.
 
 É a prévia do que o check vai dizer (o motor é o mesmo, app/runner/house.py), sem o Squawk, que só roda no check. No
-modo guiado ainda não existe SQL: a conferência é pelos nomes que cada operação cria. Regra de trecho em tabela e em
-qualquer comando (`require`, `forbid`) fica para o check.
+modo guiado ainda não existe SQL: a conferência é pelo que cada operação cria (nomes, colunas, tipos, chave primária).
+Regra que lê o texto do comando fica para o check (`later`).
 """
 from __future__ import annotations
 
@@ -18,19 +18,23 @@ NAMED = {"create_index": "index", "add_foreign_key": "foreign_key", "add_unique"
 
 
 def operation_objects(op: dict[str, Any]) -> list[dict[str, Any]]:
-    """Os objetos que a operação guiada cria ou renomeia. A PK do create_table fica de fora: quem dá o nome é o
-    Liquibase (`<tabela>_pkey`), não a pessoa."""
+    """Os objetos que a operação guiada cria ou renomeia. A PK do create_table sai como `made_pk`: conta para "precisa
+    ter chave primária", mas o nome dela (`<tabela>_pkey`) é o Liquibase que dá, não a pessoa."""
     kind = op["type"]
     table = str(op.get("table") or "").split(".")[-1]
 
-    def obj(target: str, name: str | None, of: str | None = None) -> list[dict[str, Any]]:
+    def obj(target: str, name: str | None, of: str | None = None, **more: Any) -> list[dict[str, Any]]:
         name = (name or "").strip()
-        return [{"target": target, "name": name, "table": of, "created": False}] if name else []
+        return [{"target": target, "name": name, "table": of, "created": False, **more}] if name else []
+
+    def column(c: dict[str, Any]) -> list[dict[str, Any]]:
+        return obj("column", c["name"], table, created=True, type=house.norm_type(c["data_type"] or "") or None)
 
     if kind == "create_table":
-        return obj("table", table) + [o for c in op["columns"] for o in obj("column", c["name"], table)]
+        pk = obj("made_pk", f"{table}_pkey", table) if any(c.get("primary_key") for c in op["columns"]) else []
+        return obj("table", table, created=True) + [o for c in op["columns"] for o in column(c)] + pk
     if kind == "add_column":
-        return obj("column", op["column"]["name"], table)
+        return column(op["column"])
     if kind in NAMED:
         return obj(NAMED[kind], op["name"], table)
     if kind == "rename_table":
@@ -44,10 +48,21 @@ def operation_objects(op: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
+def _shown(rule: dict[str, Any], guided: bool) -> dict[str, Any]:
+    """A regra como a tela de requisição usa. A de formato vai como `name`, com a expressão: é dela que sai o nome
+    sugerido no guiado. `hint`: o que fazer, em português. `later`: só dá para conferir no check."""
+    out = {k: rule[k] for k in ("key", "name", "target", "kind", "pattern", "message", "level")}
+    out |= {"hint": None, "checked": 0, "later": guided and house.needs_sql(rule)}
+    if rule["kind"] == "format":
+        out |= {"kind": "name", "pattern": house.format_pattern(rule["target"], rule["params"]),
+                "hint": house.format_hint(rule["target"], rule["params"]).capitalize()}
+    return out
+
+
 def review(conn: Connection, *, sql: str | None = None, operations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """As regras ligadas, quantos objetos cada uma conferiu e o que acusou. `error`: uma regra não rodou."""
     rules = lint_rules.load(conn).house
-    out: dict[str, Any] = {"rules": [{**r, "checked": 0} for r in rules], "findings": [], "error": None}
+    out: dict[str, Any] = {"rules": [_shown(r, operations is not None) for r in rules], "findings": [], "error": None}
     try:
         if operations is not None:
             result = house.inspect(rules, objects=[operation_objects(o) for o in operations])

@@ -330,7 +330,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
         )}
         {error && <div className="alert bad" role="alert">{error}</div>}
         {!broken && review && review.rules.length > 0 && (sql ? !!sql.sql.trim() : !!guided?.length) && (
-          <StandardsSummary review={review} later={guided ? review.rules.filter((r) => r.kind !== "name" && (r.target === "table" || r.target === "any")).length : 0} />
+          <StandardsSummary review={review} later={guided ? review.rules.filter((r) => r.later && (r.target === "table" || r.target === "any")).length : 0} />
         )}
         {needsJira && <span className="muted small">Vincule a demanda do Jira para enviar.</span>}
         {draft && !isBlank(v) && (

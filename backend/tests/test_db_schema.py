@@ -77,6 +77,8 @@ def test_linter(db, base):
              "INSERT INTO lint_levels (rule_key, level) VALUES ('irreversible', 'off')")
     violates(db, errors.CheckViolation, "ck_lint_house_rules_target",
              "INSERT INTO lint_house_rules (key, name, target, kind, pattern) VALUES ('casa-x', 'x', 'banco', 'name', 'x')")
+    violates(db, errors.CheckViolation, "ck_lint_house_rules_pattern",
+             "INSERT INTO lint_house_rules (key, name, target, kind, pattern) VALUES ('casa-x', 'x', 'table', 'has_pk', '')")
     db.execute("SET LOCAL ROLE hub_app")
     db.execute("INSERT INTO lint_rule_changes (rule_key, new, changed_by) VALUES ('x', '{}', %s)", (base["dba"],))
     violates(db, errors.InsufficientPrivilege, None, "DELETE FROM lint_rule_changes")

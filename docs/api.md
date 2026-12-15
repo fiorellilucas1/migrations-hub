@@ -515,13 +515,19 @@ Tudo pede `can_manage_users` (403 para os outros), menos o `review`. Vale para o
   `title`, `level`, `default_level` e `levels` (os níveis aceitos); `house`, as da casa.
 - `PATCH /lint/rules` com `{changes: [{key, level}]}`: muda vários níveis, dos dois tipos, tudo ou nada. `level` é
   `off`, `warning` ou `error`. 400 para nível que a regra não aceita; 404 para regra que não existe.
-- `POST /lint/house-rules` (201), `PUT` e `DELETE /lint/house-rules/{key}` (DELETE 204). O corpo: `name`, `target` (o
-  objeto), `kind` (`name`, `require` ou `forbid`), `pattern`, `message` e `level`. 400 para expressão regular inválida
-  ou combinação que o objeto não aceita; 409 para nome repetido.
+- `POST /lint/house-rules` (201), `PUT` e `DELETE /lint/house-rules/{key}` (DELETE 204). O corpo: `target` (o
+  objeto), `kind` (o que conferir), `level` e `message`, mais `params` nas montadas na tela (o nome é a frase da regra,
+  gerada pela API) ou `name` e `pattern` nas de expressão regular (`name`, `require` e `forbid`). O `params` de cada
+  `kind` está no contrato. 400 para `params` ou expressão inválidos e para combinação que o objeto não aceita; 409 para
+  nome repetido.
+- `POST /lint/example` com `{target, kind, params}`: `{name, ok, bad, why}`, a frase da regra, um SQL que passa, um que
+  ela acusa e o motivo. Os exemplos são conferidos pelo motor; nulos se ele não confirmar.
 - `POST /lint/test` com `{rule, sql}`: roda a regra, salva ou não, e responde `{matched, findings}`. Não grava nada.
 - `POST /lint/review` com `{sql}` ou `{operations}` (as do modo guiado), para qualquer pessoa logada: as regras da casa
   ligadas e o que elas acusam, `{rules, findings, error}`. `checked` em cada regra diz quantos objetos ela conferiu e
-  `index` em cada achado, o comando ou a operação. Sem o Squawk. No guiado, só as regras de nome.
+  `index` em cada achado, o comando ou a operação. Sem o Squawk. No guiado, `later` marca as
+  regras que leem o texto do comando e só são conferidas no check. As de formato vêm como `name`, com a expressão e um
+  `hint` em português.
 
 ## MCP (`/api/v1/mcp`)
 

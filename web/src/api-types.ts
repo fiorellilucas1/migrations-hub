@@ -581,6 +581,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lint/example": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A frase e os exemplos de uma regra montada na tela
+         * @description Só gestor. Os exemplos passam pelo motor antes de voltar; nulos se ele não confirmar.
+         */
+        post: operations["exampleHouseRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/lint/test": {
         parameters: {
             query?: never;
@@ -2529,22 +2549,30 @@ export interface components {
          * @enum {string}
          */
         LintLevel: "off" | "warning" | "error";
+        /**
+         * @description O objeto que a regra confere. `any` é qualquer comando; `constraint`, qualquer tipo de restrição.
+         * @enum {string}
+         */
+        HouseRuleTarget: "table" | "column" | "constraint" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
+        /**
+         * @description O que conferir. Montadas na tela, com `params`: `columns` `{columns}`, `has_pk`, `has_comment`, `format`
+         *     `{prefixes, with_table}`, `type_by_name` `{suffix, type}`, `no_types` `{types}`, `named`, `blocks` e `no_blocks`
+         *     `{items}` (os itens prontos ou um texto) e `no_star`. De expressão regular, com `pattern`: `name` (o nome inteiro
+         *     segue o padrão), `require` (o comando que cria o objeto tem o trecho) e `forbid` (não tem).
+         *
+         * @enum {string}
+         */
+        HouseRuleKind: "name" | "require" | "forbid" | "columns" | "has_pk" | "has_comment" | "format" | "type_by_name" | "no_types" | "named" | "blocks" | "no_blocks" | "no_star";
         HouseRuleIn: {
-            name: string;
-            /**
-             * @description O objeto que a regra confere. `any` é qualquer comando, só com `forbid`.
-             * @enum {string}
-             */
-            target: "table" | "column" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
-            /**
-             * @description `name`: o nome inteiro segue o padrão. `require`: o comando que cria o objeto tem o trecho. `forbid`: não
-             *     tem. Os dois últimos só em view, function, procedure, trigger e tabela.
-             *
-             * @enum {string}
-             */
-            kind: "name" | "require" | "forbid";
+            /** @description Só nas de expressão regular; nas outras o nome é a frase da regra. */
+            name?: string;
+            target: components["schemas"]["HouseRuleTarget"];
+            kind: components["schemas"]["HouseRuleKind"];
+            params?: {
+                [key: string]: unknown;
+            } | null;
             /** @description Expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira a tabela. */
-            pattern: string;
+            pattern?: string;
             /** @default  */
             message: string;
             level?: components["schemas"]["LintLevel"];
@@ -2552,10 +2580,13 @@ export interface components {
         HouseRule: {
             key: string;
             name: string;
-            /** @enum {string} */
-            target: "table" | "column" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
-            /** @enum {string} */
-            kind: "name" | "require" | "forbid";
+            target: components["schemas"]["HouseRuleTarget"];
+            kind: components["schemas"]["HouseRuleKind"];
+            /** @description Nulo nas de expressão regular. */
+            params: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Vazio nas montadas na tela. */
             pattern: string;
             message: string;
             level: components["schemas"]["LintLevel"];
@@ -2567,12 +2598,14 @@ export interface components {
             rules: {
                 key: string;
                 name: string;
-                /** @enum {string} */
-                target: "table" | "column" | "index" | "primary_key" | "foreign_key" | "unique" | "check" | "view" | "function" | "trigger_function" | "procedure" | "trigger" | "schema" | "sequence" | "type" | "any";
-                /** @enum {string} */
-                kind: "name" | "require" | "forbid";
+                target: components["schemas"]["HouseRuleTarget"];
+                kind: components["schemas"]["HouseRuleKind"];
                 pattern: string;
                 message: string;
+                /** @description O que fazer no nome, nas de formato (que vêm como `name`, com a expressão). */
+                hint: string | null;
+                /** @description No modo guiado, a regra lê o texto do comando e só é conferida no check. */
+                later: boolean;
                 /** @enum {string} */
                 level: "warning" | "error";
                 /** @description Quantos objetos a regra conferiu. Zero não se aplica. */
@@ -4015,6 +4048,44 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    exampleHouseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    target: components["schemas"]["HouseRuleTarget"];
+                    kind: components["schemas"]["HouseRuleKind"];
+                    params: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description A frase, um SQL que passa, um que a regra acusa e o motivo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        ok: string | null;
+                        bad: string | null;
+                        why: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     testHouseRule: {

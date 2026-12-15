@@ -87,7 +87,7 @@ export function suggestName(op: GuidedOp, rules: Standard[]): string {
 
 export type State = "error" | "warning" | "ok" | "none";
 export const how = (r: Standard) =>
-  r.message || `${{ name: "Padrão", require: "Precisa ter", forbid: "Não pode ter" }[r.kind]}: ${r.pattern}`;
+  r.message || r.hint || (r.pattern ? `${r.kind === "name" ? "Padrão" : r.kind === "require" ? "Precisa ter" : "Não pode ter"}: ${r.pattern}` : "");
 export function stateOf(r: Standard, review: StandardsReview): State {
   return review.findings.some((f) => f.rule === r.key) ? r.level : r.checked ? "ok" : "none";
 }
