@@ -1,4 +1,5 @@
 import type {
+  HouseRule, HouseRuleIn, HouseRuleTestResult, LintLevel, LintRules,
   ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
@@ -70,6 +71,17 @@ export const api = {
   patchCargo: (key: string, body: CargoPatch) =>
     call<Cargo>(`/cargos/${encodeURIComponent(key)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteCargo: (key: string) => call<void>(`/cargos/${encodeURIComponent(key)}`, { method: "DELETE" }),
+
+  // Gestão > Linter (só gestor).
+  listLintRules: () => call<LintRules>("/lint/rules"),
+  patchLintLevels: (changes: { key: string; level: LintLevel }[]) =>
+    call<LintRules>("/lint/rules", { method: "PATCH", body: JSON.stringify({ changes }) }),
+  createHouseRule: (body: HouseRuleIn) => call<HouseRule>("/lint/house-rules", { method: "POST", body: JSON.stringify(body) }),
+  updateHouseRule: (key: string, body: HouseRuleIn) =>
+    call<HouseRule>(`/lint/house-rules/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteHouseRule: (key: string) => call<void>(`/lint/house-rules/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  testHouseRule: (rule: HouseRuleIn, sql: string) =>
+    call<HouseRuleTestResult>("/lint/test", { method: "POST", body: JSON.stringify({ rule, sql }) }),
 
   // Gestão > Alertas (só gestor).
   alertCatalog: () => call<AlertCatalog>("/alerts/catalog"),

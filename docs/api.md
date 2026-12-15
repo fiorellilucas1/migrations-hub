@@ -496,6 +496,19 @@ Tudo pede `can_manage_users` (403 para os outros).
   ninguém (409 sem o Discord vinculado ou "como outra pessoa"). Responde `{sent: [{kind, to}]}`. 503 sem o bot, 502 se
   o Discord recusa (sem permissão no canal, DM fechada).
 
+## Linter (`/lint`, gestor)
+
+Tudo pede `can_manage_users` (403 para os outros). Vale para os próximos checks.
+
+- `GET /lint/rules`: `{builtin, house}`. `builtin` são as regras prontas (Squawk e `irreversible`), com `group`,
+  `title`, `level`, `default_level` e `levels` (os níveis aceitos); `house`, as da casa.
+- `PATCH /lint/rules` com `{changes: [{key, level}]}`: muda vários níveis, dos dois tipos, tudo ou nada. `level` é
+  `off`, `warning` ou `error`. 400 para nível que a regra não aceita; 404 para regra que não existe.
+- `POST /lint/house-rules` (201), `PUT` e `DELETE /lint/house-rules/{key}` (DELETE 204). O corpo: `name`, `target` (o
+  objeto), `kind` (`name`, `require` ou `forbid`), `pattern`, `message` e `level`. 400 para expressão regular inválida
+  ou combinação que o objeto não aceita; 409 para nome repetido.
+- `POST /lint/test` com `{rule, sql}`: roda a regra, salva ou não, e responde `{matched, findings}`. Não grava nada.
+
 ## MCP (`/api/v1/mcp`)
 
 Servidor MCP em HTTP streamable, sem sessão (cada chamada é independente), resposta JSON. Autentica por

@@ -163,7 +163,7 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 ### Gestão de usuários
 
-Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem quatro abas: **Usuários** (abaixo), **Cargos** (abaixo), **Escopos**, o cadastro dos escopos, com a v0 e os bancos de cada um (ver [6](#6-escopos-v0-e-bancos)), e **Alertas**, as regras dos alertas no Discord (ver [Alertas](#alertas-gestão--alertas)).
+Quem tem o acesso de **gestor** (`can_manage_users`) vê a aba **Gestão**, depois de Matriz. Para os outros a aba não aparece, e abrir `/gestao` direto volta para Requisições. Ela tem cinco abas: **Usuários** (abaixo), **Cargos** (abaixo), **Escopos**, o cadastro dos escopos, com a v0 e os bancos de cada um (ver [6](#6-escopos-v0-e-bancos)), **Alertas**, as regras dos alertas no Discord (ver [Alertas](#alertas-gestão--alertas)), e **Linter**, as regras do passo lint do check (ver [Linter](#linter-gestão--linter)).
 
 A aba Usuários lista todos os usuários, 8 por página, com busca por login ou nome. Cada linha tem:
 
@@ -190,6 +190,32 @@ A aba **Cargos** tem os pacotes de permissão. Cada cargo tem um **acesso** (lei
 Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5): a tela volta para o login com "não é mais membro da organização". Quem é desativado em `hub.users` perde na requisição seguinte.
 
 Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`. O que conferir na virada está no [checklist abaixo](#checklist-da-virada-para-a-feng).
+
+### Linter (Gestão → Linter)
+
+Cada regra tem um nível: **Erro** reprova o check, **Aviso** só aparece para o DBA e **Desligada** não roda. As mudanças de nível se acumulam nas duas subabas e vão juntas em **Salvar alterações**. Valem a partir do próximo check; os já feitos não mudam.
+
+**Padrões da casa.** As regras do time, por objeto (tabela, coluna, índice, constraint, view, function, procedure, trigger e outros). São de três tipos:
+
+| Tipo | O que confere | Exemplo |
+| --- | --- | --- |
+| Nome | O nome inteiro do objeto que a migration cria ou renomeia | `trg_{tabela}_[a-z0-9_]+` |
+| Precisa ter | Um trecho obrigatório no comando que cria o objeto | `SET search_path`, `EXCEPTION WHEN` |
+| Não pode ter | Um trecho proibido | `SELECT\s+\*` numa view |
+
+O padrão é uma expressão regular. No nome de coluna, índice, constraint e trigger, `{tabela}` vira o nome da tabela. Nos trechos, maiúsculas não importam e uma quebra de linha conta como um espaço; "Precisa ter" também olha os comentários (dá para exigir um cabeçalho), "Não pode ter" não olha. Ao criar ou editar, a tela testa a regra num SQL de exemplo com o mesmo motor do check. Criar, editar e apagar uma regra vale na hora, sem o Salvar dos níveis.
+
+O hub já vem com 15 sugestões **desligadas** (prefixos `pk_`, `fk_`, `uq_`, `ck_`, `ix_`, `vw_`, `fn_`, `sp_` e `trg_`, snake_case e blocos de function): ajuste ao padrão do time antes de ligar.
+
+O que as regras da casa não veem: o que já existe no banco e a migration não toca, o SQL montado por `DO` ou `EXECUTE` e as restrições e índices sem nome escrito (o Postgres escolhe o nome). `CREATE OR REPLACE` de um objeto antigo fora do padrão acusa. No modo guiado, a chave primária da tabela nova sai como `<tabela>_pkey`: se a regra de chave primária não aceitar esse nome em Erro, o modo guiado não cria mais tabela.
+
+**Regras do Squawk.** As regras prontas, em grupos, com busca. Duas são travadas: `irreversible` não desliga, porque é ela que pede a confirmação do DBA em `DROP` e `TRUNCATE`, e `syntax-error` é sempre erro.
+
+A correção automática de drift usa os níveis do Squawk como aviso, sem as regras da casa. Toda mudança fica em `hub.lint_rule_changes`:
+
+```bash
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT c.rule_key, c.old, c.new, u.github_login AS por, c.changed_at FROM hub.lint_rule_changes c JOIN hub.users u ON u.id = c.changed_by ORDER BY c.id DESC LIMIT 20"'
+```
 
 ### Checklist da virada para a FENG
 

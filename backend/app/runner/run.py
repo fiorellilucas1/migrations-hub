@@ -31,7 +31,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
-from .. import alerts
+from .. import alerts, lint_rules
 from ..schema_state import KNOWN_SCOPES
 from ..generation import scope_label, target_labels
 from ..git import GitError, GitProvider
@@ -363,13 +363,15 @@ def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job:
                     with cfg.admin_conn() as admin:
                         pg_version = admin.execute("SHOW server_version").fetchone()[0].split()[0]
                     t_lint = time.monotonic()
-                    findings = lint_mod.lint(out.generated_sql, pg_version)
+                    config = lint_rules.load(hub)
+                    findings = lint_mod.lint(out.generated_sql, pg_version, config)
                     out.findings = [f.to_dict() for f in findings]
-                    cmd = " ".join(lint_mod.squawk_command(out.generated_sql, pg_version))
+                    cmd = " ".join(lint_mod.squawk_command(out.generated_sql, pg_version, config))
                     lines = [f"[{f.level}] {f.rule}: {f.message}\n    {f.statement}" for f in findings]
-                    out.log.append(f"### lint: {cmd} + regra irreversible ({len(findings)} achado(s), "
+                    out.log.append(f"### lint: {cmd} + regra irreversible + {len(config.house)} regra(s) da casa "
+                                   f"({len(findings)} achado(s), "
                                    f"{round(time.monotonic() - t_lint, 2)}s)\n" + ("\n".join(lines) or "nenhum achado"))
-                except (lint_mod.SquawkError, psycopg.Error) as e:
+                except (lint_mod.SquawkError, lint_mod.HouseRulesError, psycopg.Error) as e:
                     out.error = f"{type(e).__name__}: {e}"
                     out.log.append(f"### lint: falhou\n{out.error}")
                     out.step("lint", FAILED, 0.0, out.error)
