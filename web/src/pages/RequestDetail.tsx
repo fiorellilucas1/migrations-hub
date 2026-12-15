@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import { batchesOf, fmtTime, pickRun, resultOf } from "../components/CheckRunView";
+import { batchesOf, batchStatus, fmtTime, pickRun, resultOf } from "../components/CheckRunView";
 import { DiffBlock, SqlBlock } from "../components/Code";
 import { DecisionForm } from "../components/DecisionForm";
 import { HoldButton } from "../components/HoldButton";
@@ -36,6 +36,7 @@ export function RequestDetail() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
+  const [asking, setAsking] = useState(false);   // do clique até o check novo aparecer
 
   // `tries` muda a cada resposta, boa ou ruim: uma falha passageira não para a atualização sozinha.
   const [tries, setTries] = useState(0);
@@ -71,6 +72,9 @@ export function RequestDetail() {
   const allRuns = req.migrations.flatMap((m) => m.check_runs);
   const lastBatch = latest ? batchesOf(latest.check_runs)[0] : undefined;
   const run: CheckRun | null = allRuns.find((c) => c.id === runId) ?? (lastBatch ? pickRun(lastBatch) : null);
+  // Com check na fila ou rodando a API recusa outro: o botão trava e mostra o andamento.
+  const lastStatus = lastBatch && batchStatus(lastBatch);
+  const checking = lastStatus === "running" ? "Rodando checks…" : lastStatus === "queued" || asking ? "Na fila…" : null;
   const runMigration = req.migrations.find((m) => m.check_runs.some((c) => c.id === run?.id)) ?? latest;
   const sql = (run && resultOf(run).generated_sql) ?? runMigration?.generated_sql ?? null;
   const diff = run ? resultOf(run).schema_diff : null;
@@ -88,8 +92,10 @@ export function RequestDetail() {
 
   async function testNow(m: MigrationWithRuns) {
     setNotice(null);
-    try { await api.testNow(m.id); load(); }   // o check novo aparece na coluna e a tela passa a se atualizar sozinha
+    setAsking(true);
+    try { await api.testNow(m.id); await load(); }   // o check novo aparece na coluna e a tela passa a se atualizar sozinha
     catch (e) { setNotice((e as Error).message); }
+    finally { setAsking(false); }
   }
 
   const tabs: Tab[] = [
@@ -129,7 +135,8 @@ export function RequestDetail() {
       <div className="req-layout">
         <RequestTimeline req={req} selected={run} onSelect={(c) => setRunId(c.id)}
           action={isDba && latest && latest.merged_at == null &&
-            <button className="block outline" onClick={() => testNow(latest)}>Rodar checks</button>} />
+            <button className={`block outline${checking ? " working" : ""}`} disabled={!!checking} onClick={() => testNow(latest)}>
+              {checking ? <><span className="spinner" aria-hidden="true" />{checking}</> : "Rodar checks"}</button>} />
 
         <div className="stack" style={{ gap: 14 }}>
           {error && <div className="alert warn" role="status">Não deu para atualizar: {error}{inProgress(req) ? " Tentando de novo…" : ""}</div>}
