@@ -2,7 +2,7 @@ import type { CheckRun } from "../types";
 import { Icon } from "./Icon";
 
 /** Os passos do runner, na ordem em que rodam (app/runner/run.py). */
-const STEPS = ["preparar", "dry-run", "lint", "aplicar", "desfazer", "reaplicar"];
+export const STEPS = ["preparar", "dry-run", "lint", "aplicar", "desfazer", "reaplicar"];
 
 /** O check rodando, passo a passo. Some quando termina: aí quem conta é o resumo de "Passos e log". */
 export function LiveCheck({ run }: { run: CheckRun | null }) {
