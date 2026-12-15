@@ -58,7 +58,13 @@ export function effective(schema: ScopeSchema, ops: GuidedOp[]): Eff {
             primary_key: !!c.primary_key, identity: false, mark: "new" })) });
         break;
       }
-      case "rename_table": if (t && op.new_name) { t.name = String(op.new_name).trim(); touch(t); } break;
+      case "rename_table":
+        if (t && op.new_name) {
+          const old = key(t);
+          t.name = String(op.new_name).trim(); touch(t);
+          for (const f of tables.flatMap((x) => x.foreign_keys)) if (f.references_table === old) f.references_table = key(t);
+        }
+        break;
       case "add_column":
         if (t && op.column?.name && !col(t, op.column.name)) {
           t.columns.push({ name: op.column.name, type: op.column.data_type || null, nullable: !!op.column.nullable,
@@ -66,7 +72,18 @@ export function effective(schema: ScopeSchema, ops: GuidedOp[]): Eff {
           touch(t);
         }
         break;
-      case "rename_column": { const c = col(t, op.column); if (c && op.new_name) { c.name = String(op.new_name).trim(); touch(c); } break; }
+      case "rename_column": {
+        const c = col(t, op.column);
+        if (!t || !c || !op.new_name) break;
+        const old = c.name, name = String(op.new_name).trim();
+        const swap = (cs: string[]) => cs.map((x) => (x === old ? name : x));
+        c.name = name; touch(c);
+        // índices e chaves estrangeiras seguem a coluna, como no banco
+        for (const i of t.indexes) i.columns = swap(i.columns);
+        for (const f of t.foreign_keys) f.columns = swap(f.columns);
+        for (const f of tables.flatMap((x) => x.foreign_keys)) if (f.references_table === key(t)) f.references_columns = swap(f.references_columns);
+        break;
+      }
       case "set_not_null": { const c = col(t, op.column); if (c) { c.nullable = false; touch(c); } break; }
       case "drop_not_null": { const c = col(t, op.column); if (c) { c.nullable = true; touch(c); } break; }
       case "set_default": { const c = col(t, op.column); if (c) { c.default = op.default || null; touch(c); } break; }

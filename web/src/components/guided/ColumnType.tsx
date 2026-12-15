@@ -3,7 +3,7 @@
  * muda com o tipo: texto, número, data, data e hora ou sim/não. O que vai para a API continua sendo o tipo e o
  * default como SQL (`varchar(20)`, `'texto'`, `now()`), então o formato da requisição não muda.
  */
-type Kind = "text" | "number" | "serial" | "bool" | "date" | "datetime" | "time" | "raw";
+type Kind = "text" | "number" | "serial" | "bool" | "date" | "datetime" | "time" | "uuid" | "raw";
 type TypeDef = { base: string; label: string; kind: Kind; arg?: "length" | "precision" };
 
 export const TYPES: TypeDef[] = [
@@ -22,7 +22,7 @@ export const TYPES: TypeDef[] = [
   { base: "timestamp", label: "timestamp", kind: "datetime" },
   { base: "timestamptz", label: "timestamptz", kind: "datetime" },
   { base: "time", label: "time", kind: "time" },
-  { base: "uuid", label: "uuid", kind: "text" },
+  { base: "uuid", label: "uuid", kind: "uuid" },
   { base: "jsonb", label: "jsonb", kind: "raw" },
 ];
 const OTHER = "outro";
@@ -53,6 +53,10 @@ export function composeType(base: string, arg: string): string {
 /** serial/bigserial: número que a sequência preenche. Sempre obrigatório e sem default (o default é a sequência). */
 export const isSerial = (type: string | null | undefined) => kindOf(type) === "serial";
 const kindOf = (type: string | null | undefined): Kind => TYPES.find((x) => x.base === parseType(type).base)?.kind ?? "raw";
+/** Trocar o tipo mantém o default só se ele ainda é do mesmo jeito (texto para texto): senão sobrava, escondido no
+ * campo novo, um valor que o banco recusa. */
+export const keepDefault = (from: string, to: string, value: string | null | undefined) =>
+  (value != null && kindOf(from) === kindOf(to) ? value : null);
 const unquote = (v: string) => (/^'.*'$/s.test(v) ? v.slice(1, -1).replace(/''/g, "'") : null);
 const quote = (v: string) => `'${v.replace(/'/g, "''")}'`;
 
@@ -108,7 +112,8 @@ export function DefaultInput({ type, value, onChange, label = "Default da coluna
   }
   if (kind === "date" || kind === "datetime" || kind === "time") {
     const now = kind === "date" ? "current_date" : kind === "time" ? "current_time" : "now()";
-    const isNow = v === now;
+    // O banco devolve em maiúsculas (CURRENT_DATE), e CURRENT_TIMESTAMP é o mesmo que now().
+    const isNow = v.toLowerCase() === now || (kind === "datetime" && v.toLowerCase() === "current_timestamp");
     const inputType = kind === "date" ? "date" : kind === "time" ? "time" : "datetime-local";
     const shown = isNow ? "" : (literal ?? "").replace(" ", "T");
     return (
@@ -116,6 +121,17 @@ export function DefaultInput({ type, value, onChange, label = "Default da coluna
         <label>{title("Default")}<input type={inputType} aria-label={label} value={shown} disabled={isNow}
           onChange={(e) => onChange(e.target.value ? quote(e.target.value.replace("T", " ")) : null)} /></label>
         <label className={`chip mono now-toggle ${isNow ? "on" : ""}`}><input type="checkbox" checked={isNow} onChange={(e) => onChange(e.target.checked ? now : null)} />{now}</label>
+      </span>
+    );
+  }
+  if (kind === "uuid") {
+    const fn = "gen_random_uuid()";
+    const isFn = v.toLowerCase() === fn;
+    return (
+      <span className="type-field">
+        <label>{title("Default")}<input aria-label={label} value={isFn ? "" : literal ?? v} disabled={isFn} placeholder="sem default"
+          onChange={(e) => onChange(!e.target.value ? null : e.target.value.trim().toLowerCase() === fn ? fn : quote(e.target.value))} /></label>
+        <label className={`chip mono now-toggle ${isFn ? "on" : ""}`}><input type="checkbox" checked={isFn} onChange={(e) => onChange(e.target.checked ? fn : null)} />{fn}</label>
       </span>
     );
   }

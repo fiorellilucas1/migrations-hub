@@ -11,6 +11,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { StepsLog } from "../components/StepsLog";
 import { Tabs, type Tab } from "../components/Tabs";
 import { useSession } from "../session";
+import { usePageTitle } from "../title";
 import type { CheckRun, MigrationWithRuns, RequestDetail as Detail } from "../types";
 
 const EDITABLE = ["generation_failed", "rejected", "awaiting_dba", "approved"];
@@ -34,7 +35,11 @@ export function RequestDetail() {
   const [notice, setNotice] = useState<string | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
 
-  const load = useCallback(() => api.getRequest(id).then(setReq).catch((e) => setError(e.message)), [id]);
+  // `tries` muda a cada resposta, boa ou ruim: uma falha passageira não para a atualização sozinha.
+  const [tries, setTries] = useState(0);
+  const load = useCallback(() => api.getRequest(id).then((r) => { setReq(r); setError(null); })
+    .catch((e) => setError(e.message)).finally(() => setTries((n) => n + 1)), [id]);
+  usePageTitle(req ? `#${req.id} ${req.title}` : null);
   useEffect(() => { load(); }, [load]);
   // Endereço do Jira, para o link da demanda (só quando a requisição tem uma).
   const [jiraBase, setJiraBase] = useState<string | null>(null);
@@ -46,15 +51,15 @@ export function RequestDetail() {
     if (!req || !inProgress(req)) return;
     const t = setTimeout(load, POLL_MS);
     return () => clearTimeout(t);
-  }, [req, load]);
+  }, [req, load, tries]);
 
-  if (error) return <div className="alert bad">{error}</div>;
+  if (error && !req) return <div className="alert bad">{error}</div>;
   if (!req) return <p className="muted">Carregando…</p>;
 
   const isRequester = me?.id === req.requester.id;
   const isDba = me?.role === "dba";
   const latest = req.migrations.find((m) => m.is_latest_commit);
-  const canEdit = isRequester && EDITABLE.includes(req.status);
+  const canEdit = isRequester && !!me?.can_create && EDITABLE.includes(req.status);
   const dbaDecided = latest?.decisions.some((d) => d.origin === "dba");
   const canDecide = isDba && req.status === "awaiting_dba" && latest && !dbaDecided
     && latest.latest_check_status === "succeeded";
@@ -125,6 +130,7 @@ export function RequestDetail() {
             <button className="block outline" onClick={() => testNow(latest)}>Rodar checks</button>} />
 
         <div className="stack" style={{ gap: 14 }}>
+          {error && <div className="alert warn" role="status">Não deu para atualizar: {error}{inProgress(req) ? " Tentando de novo…" : ""}</div>}
           {notice && <div className="alert warn">{notice}</div>}
           {req.generation_error && <div className="alert bad"><strong>Falha na geração:</strong> {req.generation_error}</div>}
           {req.publish_error && <div className="alert warn"><strong>Erro ao publicar (o hub tenta de novo):</strong> {req.publish_error}</div>}

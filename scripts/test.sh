@@ -65,6 +65,11 @@ run "runner (Liquibase e Postgres dos checks de verdade) e volta de drift" \
 run "deployer (Liquibase, bancos de destino de verdade e drift)" \
   "${C[@]}" run --rm -T --no-deps hub-deployer pytest -q -p no:cacheprovider --cov=app.deployer --cov-report=term-missing tests/test_deployer_integration.py tests/test_deployer_unit.py tests/test_deployer_drift.py
 worker_e2e() {
+  # Tira da fila o que os testes de antes deixaram: são dezenas de checks de ~4 s, que iam na frente e estouravam a espera.
+  "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' <<'SQL' || return 1
+DELETE FROM hub.check_runs WHERE status = 'queued';
+UPDATE hub.requests SET status = 'rejected' WHERE status = 'awaiting_publish';
+SQL
   "${C[@]}" up -d hub-worker hub-runner > /dev/null 2>&1 || return 1
   local rid
   rid=$("${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL'
@@ -85,6 +90,18 @@ SQL
 run "worker e runner no compose (requisição de ponta a ponta até awaiting_dba)" worker_e2e
 run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
 run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
+seed_again() {
+  # O dev_seed roda a cada `up`: tem que passar também depois de alguém mexer nos usuários dele pela Gestão.
+  # Fica depois das outras etapas do banco porque troca os usuários de teste 1001 e 1002.
+  local psql='psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1'
+  "${C[@]}" exec -T hub-db sh -c "$psql" < db/seed/dev_seed.sql || return 1
+  "${C[@]}" exec -T hub-db sh -c "$psql" <<'SQL' || return 1
+UPDATE hub.users SET can_approve = true, can_self_approve = true WHERE github_id = 1004;
+UPDATE hub.users SET role = 'dba', cargo = 'dba' WHERE github_id = 1008;
+SQL
+  "${C[@]}" exec -T hub-db sh -c "$psql" < db/seed/dev_seed.sql && echo "o seed passa de novo depois da Gestão"
+}
+run "seed de dev de novo, depois de mudanças na Gestão" seed_again
 front() {
   # tsc + Vitest num container Node (não precisa de Node na máquina). Confere também se os tipos
   # gerados do contrato (web/src/api-types.ts) estão em dia com api/openapi.yaml.

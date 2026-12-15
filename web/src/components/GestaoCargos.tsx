@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { useUnsaved } from "../unsaved";
 import { Switch } from "./Switch";
 import type { Cargo, CargoPatch } from "../types";
 
@@ -55,6 +56,8 @@ export function GestaoCargos() {
     return Object.keys(diff).length ? [{ cargo: c, body: diff as CargoPatch }] : [];
   }), [items, drafts]);
   const people = changes.filter((x) => CARGO_FLAGS.some((f) => f in x.body)).reduce((n, x) => n + x.cargo.users, 0);
+
+  useUnsaved(changes.length > 0);
 
   const edit = (c: Cargo, next: Draft) => {
     setNotice(null);

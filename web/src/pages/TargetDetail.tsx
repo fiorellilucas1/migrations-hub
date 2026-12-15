@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { SqlBlock } from "../components/Code";
 import { fmtTime } from "../components/CheckRunView";
@@ -7,6 +7,7 @@ import { DriftBadge, DriftPanel } from "../components/DriftPanel";
 import { HoldButton } from "../components/HoldButton";
 import { StatusBadge } from "../components/StatusBadge";
 import { useSession } from "../session";
+import { usePageTitle } from "../title";
 import { groupByRelease, groupName, listNames, releaseName } from "../release";
 import type { AppliedMigration, Deployment, DriftCheck, PendingVersion, TargetDatabase } from "../types";
 
@@ -36,28 +37,32 @@ export function TargetDetail() {
   const [override, setOverride] = useState("");
   const [drift, setDrift] = useState<DriftCheck | null>(null);
   const [tab, setTab] = useState<"versions" | "drift">(window.location.hash === "#drift" ? "drift" : "versions");
+  const location = useLocation();
+  useEffect(() => { setTab(window.location.hash === "#drift" ? "drift" : "versions"); }, [location]);
   function pick(t: "versions" | "drift") {
     setTab(t);
     window.history.replaceState(null, "", t === "drift" ? "#drift" : window.location.pathname);
   }
 
+  const [tries, setTries] = useState(0);  // muda a cada resposta: uma falha passageira não para a atualização sozinha
   const load = useCallback(() =>
     Promise.all([api.listTargets(), api.appliedMigrations(id), api.pendingVersions(id), api.listDeployments(id)])
       .then(([t, a, p, h]) => {
         const found = t.items.find((x) => x.id === id);
         if (!found) throw new Error(`Banco de destino ${id} não encontrado.`);
-        setTarget(found); setApplied(a.items); setPending(p.items); setHistory(h.items);
+        setError(null); setTarget(found); setApplied(a.items); setPending(p.items); setHistory(h.items);
       })
-      .catch((e) => setError(e.message)), [id]);
+      .catch((e) => setError(e.message)).finally(() => setTries((n) => n + 1)), [id]);
+  usePageTitle(target ? `${target.client}/${target.environment}` : null);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!busy(history)) return;
     const t = setTimeout(load, POLL_MS);
     return () => clearTimeout(t);
-  }, [history, load]);
+  }, [history, load, tries]);
 
-  if (error) return <div className="alert bad">{error}</div>;
+  if (error && !target) return <div className="alert bad">{error}</div>;
   if (!target) return <p className="muted">Carregando…</p>;
   const isDba = me?.role === "dba";
   const canDeploy = !!me?.[`can_deploy_${target.environment}`];
@@ -116,6 +121,7 @@ export function TargetDetail() {
           <div className="row"><h2 style={{ margin: 0 }}>Versões</h2>
             {pending.length > 0 && <span className="muted small">clique numa pendente para escolher até onde aplicar</span>}</div>
           {running && <p className="muted small">Há deploy na fila ou rodando neste banco; a tela atualiza sozinha.</p>}
+          {error && <div className="alert warn" role="status">Não deu para atualizar: {error}{running ? " Tentando de novo…" : ""}</div>}
           {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
 
           <ol className="timeline">

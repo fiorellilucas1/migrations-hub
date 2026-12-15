@@ -27,10 +27,11 @@ const tag = (m: Mark) => (m === "new" ? <span className="mark-tag new">nova</spa
  * aberta ao lado com as ações da tabela, as colunas e os índices. Clicar numa coluna abre, na própria linha,
  * as operações dela. Tabela e coluna vêm preenchidas; o formulário pede só o resto.
  */
-export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCancelEdit }: {
+export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCancelEdit, onPending }: {
   eff: Eff; count: number; onAdd: (ops: GuidedOp[]) => void;
   editing?: { index: number; op: GuidedOp } | null;
   onSave?: (index: number, op: GuidedOp) => void; onCancelEdit?: () => void;
+  onPending?: (pending: boolean) => void;  // há operação aberta que ainda não foi para a requisição
 }) {
   const [schema, setSchema] = useState<string>(eff.schemas[0] ?? "");
   const [tableKey, setTableKey] = useState<string | null>(null);
@@ -38,14 +39,22 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
   const [sequence, setSequence] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [tablesWidth, setTablesWidth] = useState(TABLES_MIN);
+  const [colDirty, setColDirty] = useState(false);
+  const pending = !!draft || colDirty;
+  useEffect(() => { onPending?.(pending); }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPending?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // null: ninguém arrastou; a coluna encolhe sozinha em tela estreita (ver gridTemplateColumns).
+  const [dragged, setTablesWidth] = useState<number | null>(null);
+  const tablesWidth = dragged ?? TABLES_MIN;
   const [tab, setTab] = useState<Tab>("columns");
   const clampWidth = (w: number) => Math.min(TABLES_MAX, Math.max(TABLES_MIN, Math.round(w)));
 
   // Arrastar a borda da coluna de tabelas estica a coluna (nunca abaixo da largura padrão).
   function startResize(e: RPointerEvent<HTMLDivElement>) {
-    const startX = e.clientX, startW = tablesWidth;
-    const move = (ev: PointerEvent) => setTablesWidth(clampWidth(startW + ev.clientX - startX));
+    // a largura de agora na tela: em tela estreita a coluna está menor que a padrão
+    const startX = e.clientX, startW = (e.currentTarget.previousElementSibling as HTMLElement | null)?.offsetWidth || tablesWidth;
+    const min = Math.min(TABLES_MIN, startW);
+    const move = (ev: PointerEvent) => setTablesWidth(Math.min(TABLES_MAX, Math.max(min, Math.round(startW + ev.clientX - startX))));
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -117,9 +126,9 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
 
   return (
     <section className="panel schema-browser" aria-label="Schema do escopo"
-      style={{ gridTemplateColumns: `160px ${tablesWidth}px 6px minmax(0, 1fr)` }}>
+      style={{ gridTemplateColumns: `minmax(130px, 160px) ${dragged === null ? `clamp(170px, 18vw - 40px, ${TABLES_MIN}px)` : `${dragged}px`} 6px minmax(0, 1fr)` }}>
       <div className="sb-col" aria-label="Schemas">
-        <input aria-label="Buscar no schema" placeholder="Buscar tabela ou coluna" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input aria-label="Buscar no schema" placeholder="Buscar…" title="Buscar tabela ou coluna" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="eyebrow">Schemas</span>
         {eff.schemas.map((s) => (
           <button key={s} type="button" className={`sb-item mono ${!query && s === schema ? "on" : ""}`} aria-pressed={!query && s === schema}
@@ -149,10 +158,10 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
 
       <div className="sb-resize" role="separator" aria-orientation="vertical" aria-label="Largura da coluna de tabelas"
         aria-valuenow={tablesWidth} aria-valuemin={TABLES_MIN} aria-valuemax={TABLES_MAX} tabIndex={0}
-        onPointerDown={startResize} onDoubleClick={() => setTablesWidth(TABLES_MIN)}
+        onPointerDown={startResize} onDoubleClick={() => setTablesWidth(null)}
         onKeyDown={(e) => {
-          if (e.key === "ArrowRight") setTablesWidth((w) => clampWidth(w + 20));
-          else if (e.key === "ArrowLeft") setTablesWidth((w) => clampWidth(w - 20));
+          if (e.key === "ArrowRight") setTablesWidth((w) => clampWidth((w ?? TABLES_MIN) + 20));
+          else if (e.key === "ArrowLeft") setTablesWidth((w) => clampWidth((w ?? TABLES_MIN) - 20));
           else return;
           e.preventDefault();
         }} />
@@ -192,7 +201,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
             </div>
             {draft?.where === "table" && <div className="sb-detail-draft">{draftEditor(["table"])}</div>}
             {tab === "columns" && (
-            <table className="sb-table">
+            <div className="sb-scroll"><table className="sb-table">
               <thead><tr><th>Coluna</th><th>Tipo</th><th>Nulo</th><th>Default</th></tr></thead>
               <tbody>
                 {table.columns.map((c) => {
@@ -209,7 +218,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
                         <tr className="sb-col-ops"><td colSpan={4}>
                           {draft?.where !== "column" && (
                             <ColumnEdit key={`${key(table)}.${c.name}`} table={key(table)} col={c}
-                              onApply={(ops) => { onAdd(ops); setColumn(null); }} onCancel={() => setColumn(null)} />
+                              onDirty={setColDirty} onApply={(ops) => { onAdd(ops); setColumn(null); }} onCancel={() => setColumn(null)} />
                           )}
                           {draft?.where === "column" && draftEditor(["table", "column"])}
                         </td></tr>
@@ -218,11 +227,11 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
             )}
             {tab === "indexes" && (
               table.indexes.length + table.foreign_keys.length === 0 ? <p className="muted small sb-empty">Nenhum índice ou restrição. Use + Índice, + Único ou + Chave estrangeira acima.</p> : (
-                <table className="sb-table" aria-label="Índices e restrições">
+                <div className="sb-scroll"><table className="sb-table" aria-label="Índices e restrições">
                   <thead><tr><th>Tipo</th><th>Nome</th><th>Colunas</th></tr></thead>
                   <tbody>
                     {table.indexes.map((i) => (
@@ -240,12 +249,12 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               )
             )}
             {tab === "sequences" && (
               !usedSequences(table).length ? <p className="muted small sb-empty">Nenhuma coluna desta tabela usa sequência. As de {table.schema} estão no painel do meio.</p> : (
-                <table className="sb-table" aria-label="Sequências da tabela">
+                <div className="sb-scroll"><table className="sb-table" aria-label="Sequências da tabela">
                   <thead><tr><th>Sequência</th><th>Usada por</th><th></th></tr></thead>
                   <tbody>
                     {usedSequences(table).map((u) => (
@@ -256,7 +265,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               )
             )}
           </>

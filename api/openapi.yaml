@@ -1079,13 +1079,13 @@ paths:
           description: A imagem.
           content:
             image/png:
-              schema: { description: A imagem, como o Jira devolve. }
+              schema: { description: "A imagem, como o Jira devolve." }
             image/svg+xml:
-              schema: { description: A imagem, como o Jira devolve. }
+              schema: { description: "A imagem, como o Jira devolve." }
             image/gif:
-              schema: { description: A imagem, como o Jira devolve. }
+              schema: { description: "A imagem, como o Jira devolve." }
             image/jpeg:
-              schema: { description: A imagem, como o Jira devolve. }
+              schema: { description: "A imagem, como o Jira devolve." }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "502": { $ref: "#/components/responses/BadGateway" }
@@ -1158,6 +1158,10 @@ paths:
           in: query
           description: Só as requisições do usuário logado.
           schema: { type: boolean, default: false }
+        - name: q
+          in: query
+          description: Busca no título, na chave do Jira e no login de quem pediu; um número (`17` ou `#17`) também acha a requisição pelo id.
+          schema: { type: string }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -2662,7 +2666,7 @@ components:
           type: [string, "null"]
           description: |
             Só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou uma destas funções:
-            `now()`, `current_date`, `current_timestamp`, `localtimestamp`, `gen_random_uuid()`. Qualquer
+            `now()`, `current_date`, `current_time`, `current_timestamp`, `localtime`, `localtimestamp`, `gen_random_uuid()`. Qualquer
             outra expressão deixa a requisição em `generation_failed`, porque o Liquibase põe o valor no SQL
             sem escapar.
         primary_key:

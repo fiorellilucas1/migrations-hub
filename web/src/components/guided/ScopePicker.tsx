@@ -31,13 +31,17 @@ export function ScopePicker({ value, scopes, targets, onChange }: {
   const flat = groups.flatMap((g) => g.items);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setQ(""); return; }   // fechar sem escolher não deixa a busca antiga para a próxima vez
     setCursor(Math.max(0, flat.findIndex((s) => s.scope === value)));
     search.current?.focus();
     const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (open) box.current?.querySelector(".scope-picker-option.active")?.scrollIntoView?.({ block: "nearest" });
+  }, [open, cursor]);
 
   function pick(scope: string) { onChange(scope); setOpen(false); setQ(""); }
   function onKey(e: KeyboardEvent) {

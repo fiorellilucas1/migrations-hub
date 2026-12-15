@@ -190,6 +190,7 @@ def list_requests(
     requester_id: int | None = None,
     scope: str | None = None,
     mine: bool = False,
+    q: str | None = None,
     limit: int = Query(25, ge=1, le=100),
     cursor: str | None = None,
     user=Depends(current_user),
@@ -204,6 +205,11 @@ def list_requests(
         where.append("r.requester_id = %s"); params.append(user["id"])
     if scope:
         where.append("r.scope = %s"); params.append(scope)
+    term = (q or "").strip()
+    if term:
+        like = "%" + term.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_") + "%"
+        where.append("(r.title ILIKE %s OR r.jira_issue_key ILIKE %s OR u.github_login ILIKE %s OR r.id::text = %s)")
+        params += [like, like, like, term.removeprefix("#")]
     if cursor:
         where.append("r.id < %s"); params.append(_decode_cursor(cursor))
     sql = REQUEST_SELECT + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY r.id DESC LIMIT %s"

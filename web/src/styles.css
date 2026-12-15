@@ -227,7 +227,7 @@ h3 { font-size: 13.5px; margin: 0 0 6px; font-weight: 600; }
 code, pre { font-family: var(--mono); font-size: 12.5px; }
 pre { background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 0; white-space: pre; line-height: 1.6; }
 
-.topbar { display: flex; align-items: center; gap: 24px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.topbar { display: flex; align-items: center; gap: 8px 20px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .topbar .brand { font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .topbar .brand .logo { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
 .topbar .brand .logo::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-2); }
@@ -235,9 +235,22 @@ pre { background: var(--code-bg); border: 1px solid var(--line-soft); border-rad
 .topbar nav a { padding: 7px 11px; border-radius: 7px; color: var(--muted); }
 .topbar nav a:hover { text-decoration: none; color: var(--fg); }
 .topbar nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.topbar .who { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.topbar .who { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); min-width: 0; }
+.topbar .who label { min-width: 0; }
+.topbar .who label > span { white-space: nowrap; }
+.topbar .who select { min-width: 0; max-width: 220px; text-overflow: ellipsis; }
+/* Até 1440px, sem o rótulo do seletor, para caber numa linha; até 1000px, o menu vai para a linha de baixo e rola de lado. */
+@media (max-width: 1440px) { .topbar { column-gap: 14px; } .topbar nav { gap: 0; } .topbar nav a { padding: 7px 9px; } .topbar .who label > span { display: none; } .topbar .who select { max-width: 170px; } }
+@media (max-width: 1180px) { .topbar .theme-toggle > span { display: none; } }
+@media (max-width: 1000px) {
+  .topbar { padding: 8px 12px; }
+  .topbar nav { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .topbar nav a { flex: none; }
+  .topbar .who select { max-width: 110px; }
+  main { padding: 14px 12px; }
+}
 
-main { padding: 20px 24px; display: grid; gap: 16px; }
+main { padding: 20px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
 /* Uma coluna que não cresce com o conteúdo: sem isso, um SQL de linha longa (pre) alargava o painel e tudo transbordava. */
 .panel { grid-template-columns: minmax(0, 1fr); }
@@ -371,6 +384,7 @@ button.outline:hover:not(:disabled) { background: var(--accent-soft); border-col
 /* Construtor da requisição (components/guided/RequestBuilder.tsx): paleta | operações | título, erros e envio. */
 /* Conteúdo (navegador do schema, espera ou SQL) à esquerda; título, escopo e envio à direita. */
 .builder { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+@media (max-width: 1400px) { .builder { grid-template-columns: minmax(0, 1fr) 300px; } }
 @media (max-width: 1100px) { .builder { grid-template-columns: minmax(0, 1fr); } }
 .palette { gap: 6px; }
 .palette input { width: 100%; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--fg); }
@@ -429,6 +443,12 @@ li.applied .tl-state { font-weight: 400; color: var(--muted); }
 .req-center { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 /* SQL, rollback, diff e arquivo numa caixa de altura fixa: o código rola por dentro, a página não cresce. */
 .req-tab-body { height: clamp(420px, calc(100vh - 330px), 900px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.req-tab-body > .code-box { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.code-box { position: relative; min-width: 0; }
+.copy-btn { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font-size: 12px; color: var(--muted); }
+.copy-btn:hover, .copy-btn:focus-visible { color: var(--fg); }
+.list-search { width: 280px; max-width: 100%; }
+button.linklike { background: none; border: none; padding: 0; color: var(--accent); }
 .req-tab-body > pre { flex: 1; min-height: 0; overflow: auto; }
 .steps-panel > summary { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; }
 .steps-panel > summary::-webkit-details-marker { display: none; }
@@ -552,6 +572,9 @@ button.icon { border: none; background: transparent; color: var(--muted); paddin
 /* default de data/hora: o atalho now() com a fonte e a altura dos campos, alinhado ao campo */
 .now-toggle { flex: 0 0 auto !important; white-space: nowrap; padding: 7px 10px; border-radius: 7px; align-self: flex-end; }
 .col-grid .now-toggle { align-self: center; }
+/* coluna estreita: o atalho vai para a linha de baixo em vez de espremer o campo até sumir */
+.col-grid .type-field { flex-wrap: wrap; }
+.col-grid .type-field label:not(.now-toggle) { flex: 1 1 90px; }
 
 /* Logo, botão de tema e tela de login (pages/Login.tsx, layout C: card central com o padrão geométrico no fundo). */
 .logo-img { display: block; flex: none; border-radius: 22%; }
@@ -643,7 +666,7 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 .sb-detail > :last-child { margin-bottom: 14px; }
 .sb-detail-head { display: grid; gap: 10px; padding: 14px 18px 0; background: var(--panel-raised); border-bottom: 1px solid var(--line); }
 .sb-detail-head h2 { font-size: 16px; }
-.sb-detail-draft { margin: 14px 18px 0; }
+.sb-detail-draft { margin: 14px 18px; }
 .sb-empty { margin: 14px 18px; }
 .sb-tabs { display: flex; gap: 2px; flex-wrap: wrap; }
 .sb-tabs button { font: inherit; font-size: 13px; background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
@@ -654,7 +677,10 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 .sb-detail .sb-table td { padding: 9px 18px; border-top: 1px solid var(--line-soft); }
 .sb-detail .sb-table tbody tr:nth-child(even):not(.on):not(.sb-col-ops) td { background: var(--row-alt); }
 .sb-detail .sb-table tr.sb-row:hover td { background: var(--accent-soft); }
-.sb-detail { overflow: auto; }
+/* Só a tabela rola de lado: antes o painel inteiro rolava e os botões das operações ficavam cortados. */
+.sb-detail { overflow: hidden; grid-template-columns: minmax(0, 1fr); }
+.sb-scroll { overflow-x: auto; }
+.sb-detail .draft { overflow-x: auto; }
 .sb-detail .sb-table th, .sb-detail .sb-table td { white-space: nowrap; }
 
 /* Gestão (pages/Gestao.tsx): usuários e permissões, só para gestor. */

@@ -131,7 +131,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 
 - Cada coluna de `create_table` e `add_column` tem `name`, `data_type`, `nullable` (padrão `true`), `default` (opcional) e `primary_key` (só em `create_table`).
 - O nome é obrigatório em índice, FK, unique e PK, porque o rollback automático (o `DROP`) usa ele.
-- `default` (na coluna e em `set_default`) aceita só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou `now()`, `current_date`, `current_timestamp`, `localtimestamp`, `gen_random_uuid()`.
+- `default` (na coluna e em `set_default`) aceita só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou `now()`, `current_date`, `current_time`, `current_timestamp`, `localtime`, `localtimestamp`, `gen_random_uuid()`.
 - `set_not_null` em coluna que já é NOT NULL, ou `drop_not_null` em coluna que já aceita nulo, é erro de geração.
 - `set_default`, `set_not_null` e `drop_not_null` precisam do estado do escopo lido pelo runner (`hub.scope_schema`). Sem ele, a geração falha com "estado do schema do escopo ainda não foi lido"; tente de novo em instantes.
 - Fica fora do modo guiado o que não tem rollback automático (drops, mudar tipo) e o que pede SQL livre (view). Use o modo SQL.
@@ -178,6 +178,7 @@ Lista as requisições, da mais nova para a mais antiga.
 | `requester_id` | Quem pediu |
 | `scope` | Escopo |
 | `mine=true` | Só as suas |
+| `q` | Busca no título, na chave do Jira e no login de quem pediu; um número (`17` ou `#17`) acha pelo id |
 
 Também aceita `limit` e `cursor`. Cada item tem os mesmos campos da requisição, sem `migrations` e sem `generated_file`.
 
