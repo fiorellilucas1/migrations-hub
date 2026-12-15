@@ -389,3 +389,40 @@ def test_aplicadas_mostram_titulo_e_reversao(no_reverts):
     [row] = [a for a in client_as(hub, 1001).get(f"{API}/target-databases/{dev}/applied-migrations").json()["items"]
              if a["version_number"] == v]
     assert (row["title"], row["revert_request_id"], row["reverted_by"]) == ("Coluna x", rev["id"], None)
+
+
+def test_andamento_do_lote_por_versao(hub):
+    """Conta o lote inteiro no servidor: a lista de deploys é paginada e não serve para isso."""
+    ids = [merged(hub) for _ in range(3)]
+    dev = target(hub, "dev")
+    dba = client_as(hub, 1002)
+    url = f"{API}/target-databases/{dev}/deploy-progress"
+    assert dba.get(url).json() == {"progress": None}
+    assert dba.get(f"{API}/target-databases/999999/deploy-progress").status_code == 404
+    applied(hub, ids[0][1], dev)                        # um lote anterior não entra na conta
+    items = deploy(dba, dev, ids[2][0]).json()["items"]
+    first, second = (d["id"] for d in items)
+
+    p = dba.get(url).json()["progress"]
+    assert (p["kind"], p["status"], p["done"], p["total"], p["current"]) == ("apply", "queued", 0, 2, None)
+    sql(hub, "UPDATE deployments SET status = 'running' WHERE id = %s", (first,))
+    p = dba.get(url).json()["progress"]
+    assert (p["status"], p["current"]["deployment_id"]) == ("running", first)
+    sql(hub, "UPDATE deployments SET status = 'succeeded' WHERE id = %s", (first,))
+    p = dba.get(url).json()["progress"]                 # entre uma e outra: segue rodando
+    assert (p["status"], p["done"], p["current"]["deployment_id"]) == ("running", 1, second)
+    assert p["releases"] == [{"release_id": None, "release_label": None, "total": 2, "done": 1}]
+    sql(hub, "UPDATE deployments SET status = 'succeeded' WHERE id = %s", (second,))
+    p = dba.get(url).json()["progress"]
+    assert (p["status"], p["done"], p["current"]) == ("succeeded", 2, None)
+
+
+def test_andamento_aponta_a_que_falhou(hub):
+    ids = [merged(hub) for _ in range(2)]
+    dev = target(hub, "dev")
+    dba = client_as(hub, 1002)
+    first, second = (d["id"] for d in deploy(dba, dev, ids[1][0]).json()["items"])
+    sql(hub, "UPDATE deployments SET status = 'failed' WHERE id = %s", (first,))
+    sql(hub, "UPDATE deployments SET status = 'canceled' WHERE id = %s", (second,))
+    p = dba.get(f"{API}/target-databases/{dev}/deploy-progress").json()["progress"]
+    assert (p["status"], p["done"], p["current"]["deployment_id"]) == ("failed", 0, first)

@@ -61,6 +61,7 @@ export type TargetDatabase = S["TargetDatabase"];
 export type AppliedMigration = S["AppliedMigration"];
 export type PendingVersion = S["PendingVersion"];
 export type Deployment = S["Deployment"];
+export type DeployProgress = S["DeployProgress"];
 export type DriftCheck = S["DriftCheck"];
 export type DriftCheckSummary = S["DriftCheckSummary"];
 export type DriftItem = S["DriftItem"];

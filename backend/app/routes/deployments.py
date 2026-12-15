@@ -4,6 +4,7 @@
 - `GET /version-matrix`: o estado de cada versão em cada banco (aplicada, pendente, rodando, falhou, não se aplica).
 - `GET /target-databases/{id}/pending`: prévia do que um deploy até a versão N aplicaria, com o SQL que o
   check gerou para cada versão (o mesmo `update-sql` do changeset). A API não acessa o banco de destino.
+- `GET /target-databases/{id}/deploy-progress`: o lote mais recente do banco, com o total e o feito por versão.
 - `POST /deployments`: aplicar até a versão N num banco. Um `deployment` por versão, em `queued`; quem
   aplica é o deployer. Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`).
 - `POST /target-databases/{id}/rollback`: voltar o banco até a versão N. Um `deployment` `rollback` por
@@ -137,6 +138,52 @@ def pending_versions(target_database_id: int, to_version: int | None = Query(Non
                      conn: Connection = Depends(get_conn, scope="function")):
     t = _target_or_404(conn, target_database_id)
     return {"items": _pending(conn, t, to_version)}
+
+
+@router.get("/target-databases/{target_database_id}/deploy-progress")
+def deploy_progress(target_database_id: int, user=Depends(current_user),
+                    conn: Connection = Depends(get_conn, scope="function")):
+    """O lote mais recente do banco (tudo o que um pedido de deploy ou rollback pôs na fila), somado por versão."""
+    _target_or_404(conn, target_database_id)
+    # As linhas de um lote nascem na mesma transação, então têm o mesmo created_at (now()).
+    rows = conn.execute(
+        """SELECT d.id, d.kind, d.status, m.request_id, r.title, m.release_id,
+                  release_label(m.release_id) AS release_label
+           FROM deployments d
+           JOIN migrations m ON m.id = d.migration_id
+           JOIN requests r ON r.id = m.request_id
+           WHERE d.target_database_id = %(t)s
+             AND d.created_at = (SELECT l.created_at FROM deployments l WHERE l.target_database_id = %(t)s
+                                 ORDER BY l.id DESC LIMIT 1)
+           ORDER BY d.id""", {"t": target_database_id}).fetchall()
+    return {"progress": _progress(rows) if rows else None}
+
+
+def _progress(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Resume as linhas de um lote, na ordem em que rodam."""
+    def first(*statuses: str) -> dict[str, Any] | None:
+        return next((r for r in rows if r["status"] in statuses), None)
+
+    done = sum(r["status"] == "succeeded" for r in rows)
+    if stopped := first("failed", "canceled"):
+        status, current = "failed", first("failed") or stopped
+    elif waiting := first("running", "queued"):
+        # Entre uma requisição e outra nenhuma está `running`: o lote continua rodando, e a atual é a próxima.
+        started = done > 0 or waiting["status"] == "running"
+        status, current = ("running", waiting) if started else ("queued", None)
+    else:
+        status, current = "succeeded", None
+    releases: dict[int | None, dict[str, Any]] = {}
+    for r in rows:
+        g = releases.setdefault(r["release_id"], {"release_id": r["release_id"], "release_label": r["release_label"],
+                                                  "total": 0, "done": 0})
+        g["total"] += 1
+        g["done"] += r["status"] == "succeeded"
+    return {"kind": rows[0]["kind"], "status": status, "total": len(rows), "done": done,
+            "releases": list(releases.values()),
+            "current": current and {"deployment_id": current["id"], "request_id": current["request_id"],
+                                    "title": current["title"], "release_id": current["release_id"],
+                                    "release_label": current["release_label"]}}
 
 
 MATRIX_STATES = ("applied", "pending", "blocked", "running", "failed", "not_applicable")

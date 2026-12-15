@@ -2291,6 +2291,33 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /target-databases/{target_database_id}/deploy-progress:
+    parameters:
+      - $ref: "#/components/parameters/TargetDatabaseId"
+    get:
+      tags: [deployments]
+      operationId: getDeployProgress
+      summary: Andamento do deploy mais recente
+      description: |
+        O lote mais recente do banco: tudo o que um pedido de deploy ou de rollback pôs na fila, com o total e o
+        feito por versão. `progress` é nulo se o banco nunca teve deploy.
+      responses:
+        "200":
+          description: Andamento do lote.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [progress]
+                properties:
+                  progress:
+                    oneOf:
+                      - $ref: "#/components/schemas/DeployProgress"
+                      - type: "null"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /target-databases/{target_database_id}/rollback:
     parameters:
       - $ref: "#/components/parameters/TargetDatabaseId"
@@ -4401,6 +4428,40 @@ components:
           minimum: 0
           description: Versão em que o banco deve ficar. 0 desfaz tudo o que o hub aplicou.
 
+    DeployProgress:
+      type: object
+      required: [kind, status, total, done, releases, current]
+      properties:
+        kind: { type: string, enum: [apply, rollback] }
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+          description: "`failed` quando uma requisição falhou (as seguintes ficam canceladas)."
+        total: { type: integer, description: Requisições do lote. }
+        done: { type: integer, description: Requisições que terminaram bem. }
+        releases:
+          type: array
+          description: As versões do lote, na ordem em que rodam. `release_id` nulo junta as requisições sem versão.
+          items:
+            type: object
+            required: [release_id, release_label, total, done]
+            properties:
+              release_id: { type: [integer, "null"], format: int64 }
+              release_label: { type: [string, "null"] }
+              total: { type: integer }
+              done: { type: integer }
+        current:
+          description: A requisição que está rodando ou a que falhou. Nulo na fila e no fim.
+          oneOf:
+            - type: object
+              required: [deployment_id, request_id, title, release_id, release_label]
+              properties:
+                deployment_id: { type: integer, format: int64 }
+                request_id: { type: integer, format: int64 }
+                title: { type: string }
+                release_id: { type: [integer, "null"], format: int64 }
+                release_label: { type: [string, "null"] }
+            - type: "null"
     Deployment:
       type: object
       required: [id, migration_id, version_number, target_database_id, kind, status, executed_by, created_at]

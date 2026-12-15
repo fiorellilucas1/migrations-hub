@@ -449,14 +449,27 @@ details > summary { cursor: pointer; }
 .live-check .todo { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); }
 .drawn path { stroke-dasharray: 40; animation: draw .35s ease-out both; }
 
-/* A versão pingando no banco durante o deploy (components/DropDeploy.tsx). */
-.drop { position: relative; display: block; width: 96px; height: 104px; flex: none; color: var(--accent); }
-.drop-pill { position: absolute; top: 0; left: 50%; min-width: 40px; margin-left: -20px; padding: 0 6px; border-radius: 999px; background: var(--btn); color: var(--btn-fg); font-family: var(--mono); font-size: 12px; line-height: 20px; font-weight: 600; text-align: center; animation: drop 2.4s ease-in infinite; }
-.drop-db { position: absolute; bottom: 0; left: 50%; margin-left: -23px; stroke-width: 1.3; animation: dip 2.4s ease-out infinite; }
-.drop-ring { position: absolute; bottom: 30px; left: 50%; width: 64px; height: 18px; margin-left: -32px; border: 2px solid var(--accent); border-radius: 50%; animation: ripple 2.4s ease-out infinite; }
-
-.deploying { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-wash); border: 1px solid var(--accent-wash-line); }
-.deploying > div { display: grid; }
+/* O andamento do deploy, um pedaço por versão (components/DeployBar.tsx). */
+.deploy-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 16px; border-radius: 10px; background: var(--accent-wash); border: 1px solid var(--accent-wash-line); }
+.deploy-bar.succeeded { background: var(--ok-bg); border-color: var(--ok-dash); }
+.deploy-bar.failed { background: var(--bad-bg); border-color: var(--bad-line); }
+.deploy-bar.succeeded svg { color: var(--ok); }
+.deploy-bar.failed svg { color: var(--bad); }
+.deploy-bar-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.deploy-bar-head .spinner, .deploy-bar-head .todo { width: 16px; height: 16px; flex: none; }
+.deploy-bar-head .todo { border-radius: 50%; border: 2px solid var(--dot-line); }
+.deploy-bar-count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.deploy-bar-count strong { color: var(--fg); }
+.deploy-bar-parts { display: flex; flex-wrap: wrap; gap: 6px; }
+.deploy-bar-parts > div { flex: 1 1 64px; min-width: 64px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.deploy-bar-parts .track { height: 10px; border-radius: 5px; background: var(--seg); }
+.deploy-bar-parts .now { color: var(--fg); font-weight: 600; }
+.deploy-bar-parts .done { color: var(--ok); }
+.deploy-bar-parts .done .track > div { background: var(--ok-strong); }
+.deploy-bar-parts .bad { color: var(--bad); font-weight: 600; }
+.deploy-bar-parts .bad .track > div { background: var(--bad-mark); }
+.deploy-bar-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.deploy-bar pre { margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; }
 
 /* Cores do SQL e do diff (components/Code.tsx). */
 .tok-kw { color: var(--accent); font-weight: 500; }
@@ -992,9 +1005,6 @@ select.role.changed { border-color: var(--warn-mark); }
 @keyframes pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 @keyframes draw { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
-@keyframes drop { 0% { transform: scale(.4); opacity: 0; } 15% { transform: scale(1); opacity: 1; } 45% { transform: translateY(48px); opacity: 1; } 50%, 100% { transform: translateY(54px) scale(.3); opacity: 0; } }
-@keyframes ripple { 0%, 44% { transform: scale(.2); opacity: 0; } 48% { opacity: .9; } 78%, 100% { transform: scale(1); opacity: 0; } }
-@keyframes dip { 0%, 44%, 70%, 100% { transform: none; } 50% { transform: translateY(3px); } }
 @keyframes shine { to { transform: translateX(100%); } }
 @keyframes shapes { 0%, 100% { transform: none; } 50% { transform: translateY(-12px) rotate(90deg); } }
 /* Botão travado porque o que ele faz já está andando: rodante e um brilho passando. */

@@ -1670,6 +1670,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/target-databases/{target_database_id}/deploy-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Andamento do deploy mais recente
+         * @description O lote mais recente do banco: tudo o que um pedido de deploy ou de rollback pôs na fila, com o total e o
+         *     feito por versão. `progress` é nulo se o banco nunca teve deploy.
+         *
+         */
+        get: operations["getDeployProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/target-databases/{target_database_id}/rollback": {
         parameters: {
             query?: never;
@@ -3161,6 +3185,38 @@ export interface components {
         RollbackCreate: {
             /** @description Versão em que o banco deve ficar. 0 desfaz tudo o que o hub aplicou. */
             to_version: number;
+        };
+        DeployProgress: {
+            /** @enum {string} */
+            kind: "apply" | "rollback";
+            /**
+             * @description `failed` quando uma requisição falhou (as seguintes ficam canceladas).
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /** @description Requisições do lote. */
+            total: number;
+            /** @description Requisições que terminaram bem. */
+            done: number;
+            /** @description As versões do lote, na ordem em que rodam. `release_id` nulo junta as requisições sem versão. */
+            releases: {
+                /** Format: int64 */
+                release_id: number | null;
+                release_label: string | null;
+                total: number;
+                done: number;
+            }[];
+            /** @description A requisição que está rodando ou a que falhou. Nulo na fila e no fim. */
+            current: {
+                /** Format: int64 */
+                deployment_id: number;
+                /** Format: int64 */
+                request_id: number;
+                title: string;
+                /** Format: int64 */
+                release_id: number | null;
+                release_label: string | null;
+            } | null;
         };
         Deployment: {
             id: components["schemas"]["Id"];
@@ -5792,6 +5848,33 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDeployProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Andamento do lote. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        progress: components["schemas"]["DeployProgress"] | null;
+                    };
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
