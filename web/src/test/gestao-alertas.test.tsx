@@ -88,10 +88,10 @@ beforeEach(() => { window.history.replaceState(null, "", "/"); });
 afterEach(() => { window.history.replaceState(null, "", "/"); });
 
 describe("Gestão > Alertas", () => {
-  it("só gestor vê a aba; quem não é gestor volta para as requisições", async () => {
+  it("só gestor vê a aba; quem não é gestor volta para o início", async () => {
     fakeApi(base(ANA));
     renderAt("/gestao");
-    expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Início" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Alertas" })).not.toBeInTheDocument();
   });
 

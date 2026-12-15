@@ -55,7 +55,7 @@ describe("Integrar ao Claude", () => {
 
   it("leitor vê Integrações só com o Discord, sem o Claude", async () => {
     fakeApi([...base(VIEWER), { path: /^\/requests/, body: { items: [], next_cursor: null } }]);
-    renderAt("/");
+    renderAt("/requests");
     await userEvent.click(await screen.findByRole("link", { name: "Integrações" }));
     expect(await screen.findByRole("link", { name: "Vincular Discord" })).toHaveAttribute("href", "/api/v1/me/discord/link");
     expect(screen.queryByRole("tab", { name: "Integrar a IA" })).not.toBeInTheDocument();
@@ -71,7 +71,7 @@ describe("Integrar ao Claude", () => {
 
   it("requisição criada pela IA tem o selo na lista", async () => {
     fakeApi([...base(ANA), { path: /^\/requests/, body: { items: [request({ created_via: "mcp" })], next_cursor: null } }]);
-    renderAt("/");
+    renderAt("/requests");
     expect(await screen.findByText("via IA")).toBeInTheDocument();
   });
 });

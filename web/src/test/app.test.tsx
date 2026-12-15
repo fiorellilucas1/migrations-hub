@@ -26,7 +26,7 @@ describe("login e troca de usuário", () => {
 
   it("no modo dev o login também tem o seletor de usuário", async () => {
     fakeApi(base(null));
-    renderAt("/");
+    renderAt("/requests");
     await screen.findByRole("link", { name: "Entrar com GitHub" });
     const select = await screen.findByRole("combobox", { name: "Trocar de usuário" });
     expect(await within(select).findByText(/dba-bia/)).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("login e troca de usuário", () => {
       if (gone) return new Response(JSON.stringify(out), { status: 403 });
       return original(input, init);
     });
-    renderAt("/");
+    renderAt("/requests");
     await screen.findByRole("heading", { name: "Requisições" });
     gone = true;
     await userEvent.click(screen.getByRole("checkbox", { name: "Só as minhas" }));   // próxima chamada dá 403
@@ -83,15 +83,15 @@ describe("login e troca de usuário", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("O usuário inicial não existe mais");
   });
 
-  it("logado, /login volta para as requisições", async () => {
+  it("logado, /login volta para o início", async () => {
     fakeApi([...base(ANA, "github"), { path: /^\/requests/, body: { items: [] } }]);
     renderAt("/login");
-    expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Início" })).toBeInTheDocument();
   });
 
   it("no modo github o topo não tem seletor de usuário", async () => {
     fakeApi([...base(ANA, "github"), { path: /^\/requests/, body: { items: [] } }]);
-    renderAt("/");
+    renderAt("/requests");
     await screen.findByRole("heading", { name: "Requisições" });
     expect(screen.getByRole("img", { name: "Data Team" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Trocar de usuário" })).not.toBeInTheDocument();
@@ -103,7 +103,7 @@ describe("login e troca de usuário", () => {
       { method: "POST", path: "/auth/impersonate", status: 204 }]);
     const assign = vi.fn();
     vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign } as Location);
-    renderAt("/");
+    renderAt("/requests");
     const select = await screen.findByRole("combobox", { name: "Trocar de usuário" });
     await within(select).findByText(/dev-ana/);
     await userEvent.selectOptions(select, "1001");
@@ -117,7 +117,7 @@ describe("login e troca de usuário", () => {
       { method: "POST", path: "/auth/impersonate/stop", status: 204 }]);
     const assign = vi.fn();
     vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign } as Location);
-    renderAt("/");
+    renderAt("/requests");
     expect(await screen.findByRole("status")).toHaveTextContent("Você está como dev-ana (dev)");
     await userEvent.click(screen.getByRole("button", { name: "Voltar para dba-bia" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
@@ -126,7 +126,7 @@ describe("login e troca de usuário", () => {
 
   it("o botão de tema alterna Sistema, Claro e Escuro e salva a escolha", async () => {
     fakeApi(base(null, "github"));
-    renderAt("/");
+    renderAt("/requests");
     const btn = await screen.findByRole("button", { name: /^Tema: Sistema/ });
     await userEvent.click(btn);
     expect(document.documentElement).toHaveAttribute("data-theme", "light");
@@ -140,7 +140,7 @@ describe("login e troca de usuário", () => {
 
   it("o menu do DBA só aparece para DBA", async () => {
     fakeApi([...base(ANA), { path: /^\/requests/, body: { items: [] } }]);
-    renderAt("/");
+    renderAt("/requests");
     await screen.findByRole("heading", { name: "Requisições" });
     expect(screen.queryByRole("link", { name: "Fila do DBA" })).not.toBeInTheDocument();
   });
@@ -149,12 +149,12 @@ describe("login e troca de usuário", () => {
 describe("lista de requisições", () => {
   it("mostra as requisições e filtra por status e minhas", async () => {
     const calls = fakeApi([...base(ANA), { path: /^\/requests/, body: { items: [request()], next_cursor: null } }]);
-    renderAt("/");
+    renderAt("/requests");
     expect(await screen.findByRole("link", { name: "Adicionar email em member" })).toHaveAttribute("href", "/requests/7");
     expect(within(screen.getByRole("table")).getByText("aguardando DBA")).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filtrar por status" }), "approved");
     await userEvent.click(screen.getByRole("checkbox", { name: "Só as minhas" }));
-    await waitFor(() => expect(calls.at(-1)?.path).toBe("/requests?status=approved&mine=true&limit=20"));
+    await waitFor(() => expect(calls.some((c) => c.path === "/requests?status=approved&mine=true&limit=20")).toBe(true));
   });
 });
 
