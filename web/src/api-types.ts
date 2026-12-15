@@ -1044,11 +1044,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Merge da requisição aprovada
-         * @description Pede `can_merge`. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
-         *     na `main` com um commit de merge do hub e, no mesmo commit, atualiza `changelogs/changelog.yaml`
-         *     com os `include` de todas as versões em ordem. A requisição vai para `merged`. Um merge de cada
-         *     vez. Se o Git falha, nada é gravado no hub (502).
+         * Pôr na versão uma requisição aprovada antes
+         * @deprecated
+         * @description Aprovar já põe a requisição na versão da demanda (`POST /migrations/{id}/decisions`). Isto serve só para
+         *     quem ficou em `approved` antes dessa mudança: termina a aprovação. Pede `can_approve` e o check em dia. Se o
+         *     Git falha, nada é gravado no hub (502).
          *
          */
         post: operations["mergeRequest"];
@@ -1143,6 +1143,11 @@ export interface paths {
          *     operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
          *     commit: um commit novo na requisição volta para a fila.
          *
+         *     Aprovar já põe a requisição na versão da demanda (status `merged`): na aberta, se há uma; numa nova; ou num
+         *     patch, se a da demanda já fechou. Sem demanda, vira versão própria, fechada na hora. Exige o check em dia
+         *     (`check_outdated` falso). As outras requisições da mesma versão são testadas de novo. Se o Git falha, nada é
+         *     gravado (502).
+         *
          */
         post: operations["createDecision"];
         delete?: never;
@@ -1218,11 +1223,41 @@ export interface paths {
         put?: never;
         /**
          * Fechar a versão
-         * @description Dá o número (major.minor) e um `version_number` para cada requisição, na ordem do merge, e grava o
-         *     `changelog.yaml` da `main` com elas. Pede `can_merge`. 409 se a versão não está aberta ou não tem requisição.
+         * @description Dá o número (major.minor) e um `version_number` para cada requisição, na ordem em que entraram, e grava o
+         *     `changelog.yaml` da `main` com elas. Pede `can_merge`.
+         *
+         *     Se a `main` do escopo mudou desde o último check da versão, ela volta como `closing`: o hub testa a versão
+         *     inteira sobre a `main` de agora e fecha sozinho. Se o teste falha, ela volta para `open` com o motivo em
+         *     `close_error`.
+         *
+         *     409 se a versão não está aberta, não tem requisição, ou se a demanda ainda tem requisição em andamento e
+         *     falta `leave_pending: true`.
          *
          */
         post: operations["closeRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/releases/{release_id}/requests/{request_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tirar uma requisição da versão aberta
+         * @description A requisição fica `rejected` com o motivo, e quem pediu pode corrigir. É a saída quando a versão não fecha por
+         *     causa dela. As requisições da demanda em andamento são testadas de novo. Se era a última, a versão aberta
+         *     deixa de existir. Só DBA com `can_approve`. 409 se a versão não está aberta.
+         *
+         */
+        post: operations["removeRequestFromRelease"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1241,7 +1276,7 @@ export interface paths {
         /**
          * Reverter a versão inteira
          * @description Cria uma requisição no modo SQL que desfaz todas as requisições da versão, da última para a primeira, com a
-         *     demanda da versão: no merge, entra como patch dela. Só DBA. 409 se a versão não está fechada ou já tem
+         *     demanda da versão: na aprovação, entra num patch dela. Só DBA. 409 se a versão não está fechada ou já tem
          *     reversão.
          *
          */
@@ -1804,7 +1839,7 @@ export interface components {
             can_manage_users: boolean;
             /** @description Pode criar e corrigir requisições. */
             can_create: boolean;
-            /** @description Pode fazer o merge de uma requisição aprovada. */
+            /** @description Pode fechar versão. */
             can_merge: boolean;
             /** @description Pode fazer deploy e rollback nos bancos de dev. */
             can_deploy_dev: boolean;
@@ -2476,8 +2511,9 @@ export interface components {
             warnings?: components["schemas"]["LintFinding"][];
             /** @description Estado da rodada mais recente (rodando enquanto algum banco roda; `failed` se algum reprovou). */
             latest_check_status?: components["schemas"]["CheckRunStatus"] | null;
-            /** @description O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
-             *     automático fica para depois; por enquanto o DBA usa o "testar agora".
+            /** @description O último check rodou sobre outra base: depois dele, a `main` do escopo ou a versão aberta da demanda
+             *     mudou, ou a requisição trocou de demanda. Não dá para aprovar assim. O hub testa de novo sozinho; o DBA
+             *     também pode usar o "testar agora".
              *      */
             check_outdated: boolean;
             created_at: components["schemas"]["Timestamp"];
@@ -2489,9 +2525,9 @@ export interface components {
                 awaiting_dba: number;
                 /** Format: date-time */
                 oldest_awaiting_dba: string | null;
-                /** @description Aprovadas que faltam mergear. */
+                /** @description Aprovadas antes de a aprovação já pôr na versão. */
                 approved: number;
-                /** @description Mergeadas em versão ainda aberta. */
+                /** @description Aprovadas em versão ainda aberta. */
                 open_requests: number;
                 open_releases: number;
                 /** @description Versões pendentes, somadas em todos os bancos. */
@@ -2533,9 +2569,9 @@ export interface components {
             targets: components["schemas"]["TargetDatabase"][];
             events: {
                 /** @enum {string} */
-                kind: "deployed" | "deploy_failed" | "rolled_back" | "merged" | "release_closed" | "approved" | "rejected";
+                kind: "deployed" | "deploy_failed" | "rolled_back" | "release_closed" | "approved" | "rejected";
                 title: string;
-                /** @description Nulo no que o hub fez sozinho e no merge. */
+                /** @description Nulo no que o hub fez sozinho. */
                 who: string | null;
                 at: components["schemas"]["Timestamp"];
                 /** Format: int64 */
@@ -2710,8 +2746,23 @@ export interface components {
             request: components["schemas"]["Request"];
             migration: components["schemas"]["Migration"];
         };
-        /** @description Requisições mergeadas de uma demanda do Jira num escopo. Aberta até alguém fechar; fechada, tem o número
-         *     (`label`: 1.41, ou 1.41.2 num patch). Sem demanda (`jira_key` nulo), fecha no merge.
+        ReleaseClose: {
+            /**
+             * @description Fecha mesmo com requisição da demanda em andamento. Quando aprovada, ela entra num patch.
+             * @default false
+             */
+            leave_pending: boolean;
+        };
+        /** @description Requisição da demanda que ainda não foi aprovada. */
+        ReleasePending: {
+            /** Format: int64 */
+            request_id: number;
+            title: string;
+            status: components["schemas"]["RequestStatus"];
+            requester: string;
+        };
+        /** @description Requisições aprovadas de uma demanda do Jira num escopo. Aberta até alguém fechar; fechada, tem o número
+         *     (`label`: 1.41, ou 1.41.2 num patch). Sem demanda (`jira_key` nulo), fecha na aprovação.
          *      */
         Release: {
             id: components["schemas"]["Id"];
@@ -2729,13 +2780,19 @@ export interface components {
              * @description Patch: a versão de que ele é ajuste.
              */
             parent_id: number | null;
+            /** @description Patch: o rótulo da versão de que ele é ajuste (1.41). */
+            parent_label: string | null;
             /** @description 1.41 ou 1.41.2; nulo enquanto aberta. */
             label: string | null;
             created_at: components["schemas"]["Timestamp"];
             closed_at: components["schemas"]["Timestamp"] | null;
             /** @description Login de quem fechou. */
             closed_by: string | null;
-            /** @description As requisições mergeadas, na ordem do merge. */
+            /** @description Por que o último fechamento não saiu. */
+            close_error: string | null;
+            /** @description Requisições da demanda em andamento, que ainda não entraram. Vazio na fechada. */
+            pending: components["schemas"]["ReleasePending"][];
+            /** @description As requisições aprovadas, na ordem em que entraram. */
             requests: {
                 /** Format: int64 */
                 migration_id: number;
@@ -4850,7 +4907,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Requisição mergeada, com a versão na migration. */
+            /** @description A requisição, já na versão. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4862,7 +4919,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description A requisição não está `approved`, ou o commit mais recente não tem aprovação do DBA. */
+            /** @description A requisição não está `approved`, o commit mais recente não tem aprovação do DBA, o check não passou ou está desatualizado, ou a versão está fechando. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4998,8 +5055,8 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description A migration não está na fila (não é o commit mais recente, o último check não passou, já tem
-             *     decisão de DBA ou a requisição não está em `awaiting_dba`), ou falta confirmar a operação
-             *     irreversível.
+             *     decisão de DBA ou a requisição não está em `awaiting_dba`), o check está desatualizado, a versão da
+             *     demanda está fechando, ou falta confirmar a operação irreversível.
              *      */
             409: {
                 headers: {
@@ -5009,6 +5066,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            502: components["responses"]["BadGateway"];
         };
     };
     listVersions: {
@@ -5061,6 +5119,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Release"][];
+                        /** @description Demandas com requisição em andamento e nenhuma versão aberta ainda: a versão abre quando a
+                         *     primeira for aprovada. Vazio com `status=closed`.
+                         *      */
+                        upcoming: {
+                            jira_key: string;
+                            jira_summary: string | null;
+                            scope: components["schemas"]["Scope"];
+                            pending: components["schemas"]["ReleasePending"][];
+                        }[];
                     };
                 };
             };
@@ -5102,9 +5169,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReleaseClose"];
+            };
+        };
         responses: {
-            /** @description A versão fechada. */
+            /** @description A versão fechada (`closed`), ou em teste para fechar (`closing`). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5113,11 +5184,46 @@ export interface operations {
                     "application/json": components["schemas"]["Release"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             502: components["responses"]["BadGateway"];
+        };
+    };
+    removeRequestFromRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: components["schemas"]["Id"];
+                request_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description A requisição, reprovada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     revertRelease: {

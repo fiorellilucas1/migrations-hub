@@ -228,7 +228,7 @@ SEEDED = [
     ("request.rejected_auto", {"reason": "vendas/dev: ERROR x"}, 15548997, "❌",
      "O teste automático reprovou sua requisição antes de ela chegar ao DBA.",
      "**Motivo**\n```\nvendas/dev: ERROR x\n```", "Corrigir requisição", "/requests/{id}/edit"),
-    ("request.approved", {"reason": "ok"}, 2336090, "✅", "Sua requisição foi **aprovada**. O próximo passo é o merge.",
+    ("request.approved", {"reason": "ok", "release": "1.2"}, 2336090, "✅", "Sua requisição foi **aprovada** e entrou na versão 1.2.",
      "**Aprovada por** <@222> · **Escopo** `whitelabel`", "Abrir requisição", "/requests/{id}"),
     ("request.rejected_dba", {"reason": "Use NOT VALID"}, 15548997, "❌", "<@222> reprovou sua requisição.",
      "**Motivo**\n> Use NOT VALID", "Corrigir requisição", "/requests/{id}/edit"),

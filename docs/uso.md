@@ -57,7 +57,7 @@ O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `
 | 1007 | `dba-jean-lima` | dba com `can_approve` e gestor (vê a tela Gestão) |
 | 1008 | `dev-igor-matos` | dev |
 
-Os DBAs do seed têm todas as permissões de escrita (criar, merge e deploy em dev, stg e prod). O dev só cria.
+Os DBAs do seed têm todas as permissões de escrita (criar, fechar versão e deploy em dev, stg e prod). O dev só cria.
 
 Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Alves).
 
@@ -71,7 +71,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 
 1. Abra `http://127.0.0.1:8080` (serviço `hub-web`). Sem sessão, aparece a tela de login: a logo, **Entrar com GitHub** e, só no modo dev, **Entrar como (dev)**. O botão de tema (Sistema, Claro, Escuro) fica no canto da tela de login e no pé do menu, ao lado do **Sair**; a escolha fica salva no navegador.
 2. No modo dev (o padrão do `.env.example`), escolha o usuário em **Entrar como (dev)** ou, depois de entrar, no pé do menu: por exemplo `dev-igor-matos` (dev) ou `dba-matheus-alves` (DBA que aprova). A troca é na hora, sem mexer no `.env`. Para entrar pelo GitHub de verdade, veja [Login pelo GitHub](#login-pelo-github).
-3. **Início** é a primeira tela. No topo, a faixa com quanto há em cada etapa, da requisição ao banco (em checks, esperando o DBA, aprovadas, na versão aberta, esperando deploy); cada número leva à tela dele. Embaixo, **Esperando você**: o que só anda se você agir, conforme as suas permissões (corrigir uma reprovada, revisar, decidir uma correção de drift, mergear, fechar versão, deploy que já pode ir), com o botão da ação. Ao lado, as suas últimas requisições e o que aconteceu há pouco; no fim, a versão de cada banco. Uma reprovada há mais de 30 dias sai da lista.
+3. **Início** é a primeira tela. No topo, a faixa com quanto há em cada etapa, da requisição ao banco (em checks, esperando o DBA, na versão aberta, esperando deploy); cada número leva à tela dele. Embaixo, **Esperando você**: o que só anda se você agir, conforme as suas permissões (corrigir uma reprovada, revisar, decidir uma correção de drift, fechar versão, deploy que já pode ir), com o botão da ação. Ao lado, as suas últimas requisições e o que aconteceu há pouco; no fim, a versão de cada banco. Uma reprovada há mais de 30 dias sai da lista.
 
    O menu fica na lateral (no celular, no topo, rolando de lado), e o número ao lado de **Fila do DBA** é quantas requisições esperam decisão.
 
@@ -82,7 +82,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
    - o que a requisição cria ou muda aparece no schema, marcado como **nova** ou **alterada**: a coluna criada na operação 1 já pode entrar no índice da operação 2;
    - **direita:** título, escopo (o whitelabel e os clientes, com busca e quantos bancos cada um cobre), a lista **Nesta requisição** (cada operação numa linha com a frase do que faz; clicar abre os campos, ↑ ↓ mudam a ordem e ✕ remove) e **Criar requisição**. Enquanto você preenche, o front pede a geração ao `POST /requests/preview` e mostra os erros acima do botão; o arquivo gerado fica no detalhe da requisição (aba **Arquivo gerado**).
 
-   Se o schema do escopo ainda não foi lido (escopo novo, ou o runner ainda lendo depois de um merge), a tela avisa e volta para a paleta de operações por categoria, com os campos de tabela e coluna digitados.
+   Se o schema do escopo ainda não foi lido (escopo novo, ou o runner ainda lendo depois de uma versão fechar), a tela avisa e volta para a paleta de operações por categoria, com os campos de tabela e coluna digitados.
 
    No **modo SQL**, o centro vira um editor grande, da altura da tela, com abas **SQL** e **Rollback** (cada uma com o número de linhas), números de linha e o SQL colorido enquanto você digita; Tab insere dois espaços. **Lado a lado** mostra os dois editores juntos, para conferir que o rollback desfaz o SQL. O arquivo gerado é um YAML com o SQL e o rollback em changes `sql` separados (ver `api.md`). A tela só valida o SQL depois que o SQL e o rollback têm conteúdo; em branco, nada de aviso, e **Criar requisição** diz o que falta.
 
@@ -92,12 +92,12 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 
    **Rascunho:** o que você preenche em **Nova** (título, escopo, demanda do Jira, operações ou SQL) fica guardado no navegador, por pessoa (localStorage), e volta se você sair da tela e voltar. Some ao criar a requisição ou em **Limpar**, ao lado do botão. Trocar de **Guiado** para **SQL** e voltar também não apaga nada enquanto você está na tela. Com uma operação aberta que ainda não foi adicionada, **Criar requisição** avisa em vez de enviar sem ela.
 4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks; com um check rodando, o **check ao vivo** mostra cada passo terminando:
-   - **esquerda, a linha do tempo:** a história da requisição, da mais recente para a mais antiga: criada, cada commit, cada check, cada decisão (do DBA ou automática) e o merge com a versão. Cada check é um cartão com o banco, uma barrinha por passo (verde passou, âmbar lint com aviso, vermelho falhou, cinza pulado) e um resumo (quem disparou, a hora, os achados do lint). Clicar num check o escolhe; o padrão é o da rodada mais recente que reprovou (ou o que está rodando). **Rodar checks** fica no topo (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API) e some depois do merge;
-   - **centro:** os avisos (check desatualizado, erros, a versão do merge); as abas **SQL do dry-run**, **Diff do schema** e **Arquivo gerado**; numa caixa de altura fixa que rola por dentro (um diff grande não empurra a página); e, embaixo, **Passos e log** do check escolhido, recolhido numa barra com o resumo (quantos passos passaram ou qual falhou, o tempo e a barrinha dos passos). Clicando, abre um passo por linha (status, comando, tempo), que abre a saída do Liquibase daquele passo e o detalhe (o lint mostra o comando do Squawk e os achados). Os passos que falharam e o lint com achado já abrem;
-   - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando, e **Segure para fazer merge** quando está aprovada.
-5. **Confirmar segurando.** Aprovar, fazer merge, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
+   - **esquerda, a linha do tempo:** a história da requisição, da mais recente para a mais antiga: criada, cada commit, cada check, cada decisão (do DBA ou automática) e a entrada na versão. Cada check é um cartão com o banco, uma barrinha por passo (verde passou, âmbar lint com aviso, vermelho falhou, cinza pulado) e um resumo (quem disparou, a hora, os achados do lint). Clicar num check o escolhe; o padrão é o da rodada mais recente que reprovou (ou o que está rodando). **Rodar checks** fica no topo (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API) e some depois de aprovada;
+   - **centro:** os avisos (check desatualizado, erros, a versão em que entrou); as abas **SQL do dry-run**, **Diff do schema** e **Arquivo gerado**; numa caixa de altura fixa que rola por dentro (um diff grande não empurra a página); e, embaixo, **Passos e log** do check escolhido, recolhido numa barra com o resumo (quantos passos passaram ou qual falhou, o tempo e a barrinha dos passos). Clicando, abre um passo por linha (status, comando, tempo), que abre a saída do Liquibase daquele passo e o detalhe (o lint mostra o comando do Squawk e os achados). Os passos que falharam e o lint com achado já abrem;
+   - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando. Aprovar já põe a requisição na versão da demanda; com o check desatualizado, o botão de aprovar fica travado até o novo teste. **Segure para pôr na versão** só aparece em requisição aprovada antes de isso ser um passo só.
+5. **Confirmar segurando.** Aprovar, fechar versão, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
 6. **Fila do DBA** (só para DBA) lista à esquerda o que está pronto para revisar, 7 por página (Anterior, Próxima e os números das páginas), com um badge por aviso. À direita fica o resumo da escolhida, com os avisos em cards do mesmo tamanho, lado a lado: **Feita por IA** (azul, quando a requisição veio do MCP), **Operação irreversível**, **N aviso(s) de lint** e **check desatualizado** (amarelos). A decisão é tomada no detalhe.
-7. **Versões** tem, no topo, as **versões por demanda**: as **Abertas** (as requisições mergeadas de uma demanda do Jira, ainda sem número, com **Segure para fechar** para quem tem `can_merge`) e as **Fechadas** (1.1, 1.2, 1.2.1, com a demanda e quem fechou). Embaixo, o repositório de changelogs como a árvore do Git (`git log --graph`): a `main` à esquerda e cada requisição como uma branch que sai dela, com os commits, e volta no merge. O merge mostra a versão em que a requisição entrou: `1.2` (ponto cheio) ou `aberta · DB-290` (ponto vazado) enquanto a versão não fecha. Por padrão aparecem só os merges (do mais recente para o mais antigo) e, no topo, as branches abertas, com o último commit. Cada merge tem a requisição, o escopo, as reversões ("reverte a 1.2", "revertida na 1.2.1"), o sha e a hora, e um "▸ N commits" que abre os commits dela, com o check de cada um (✓, ! lint, ✗); branch com mais de 4 commits mostra os 3 mais recentes e um "+ N commits". "Mostrar todos os commits" abre todas. Filtros por escopo e busca por `#17`, `1.2`, `DB-290`, título ou autor. Clicar numa linha mostra a requisição no painel da direita: quem pediu e aprovou, o merge, quantos commits (e quantos reprovados), a branch, o arquivo, em quantos bancos ela está aplicada (o detalhe por banco fica na **Matriz**; numa versão aberta, "só vai para os bancos depois que a versão fechar") e a reversão.
+7. **Versões** tem, no topo, as **versões por demanda**: as **Abertas** (as requisições aprovadas de uma demanda do Jira, ainda sem número, e as que estão em andamento, com **Segure para fechar** para quem tem `can_merge`; enquanto o hub testa a versão, aparece **testando para fechar…**, e, se o teste falha, o motivo) e as **Fechadas** (1.1, 1.2, 1.2.1, com a demanda e quem fechou). Embaixo, o repositório de changelogs como a árvore do Git (`git log --graph`): a `main` à esquerda e cada requisição como uma branch que sai dela, com os commits, e volta no merge. O merge mostra a versão em que a requisição entrou: `1.2` (ponto cheio) ou `aberta · DB-290` (ponto vazado) enquanto a versão não fecha. Por padrão aparecem só os merges (do mais recente para o mais antigo) e, no topo, as branches abertas, com o último commit. Cada merge tem a requisição, o escopo, as reversões ("reverte a 1.2", "revertida na 1.2.1"), o sha e a hora, e um "▸ N commits" que abre os commits dela, com o check de cada um (✓, ! lint, ✗); branch com mais de 4 commits mostra os 3 mais recentes e um "+ N commits". "Mostrar todos os commits" abre todas. Filtros por escopo e busca por `#17`, `1.2`, `DB-290`, título ou autor. Clicar numa linha mostra a requisição no painel da direita: quem pediu e aprovou, o merge, quantos commits (e quantos reprovados), a branch, o arquivo, em quantos bancos ela está aplicada (o detalhe por banco fica na **Matriz**; numa versão aberta, "só vai para os bancos depois que a versão fechar") e a reversão.
 8. **Bancos** mostra cada banco de destino com a versão atual (1.2) e quantas versões faltam. No detalhe de um banco:
    - **esquerda, a linha do tempo:** as versões pendentes em cima, a linha "VERSÃO ATUAL DO BANCO" e as aplicadas embaixo, cada versão com a demanda e as requisições dela. Clicar numa pendente a escolhe como alvo (padrão: a última); as que vão rodar ficam destacadas e as de cima dela "ficam pendentes". Cada aplicada mostra quando foi aplicada e, para DBA, **Reverter…** (pede confirmação e cria a requisição que desfaz a versão inteira; ver 4.11), ou "revertida pela 1.2.1" / "reversão #N" quando já existe. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
    - **direita** (DBA): o cartão do deploy, com de onde para onde ("1.2 → 1.4"), o que roda ("Aplica 1.3 e 1.4 inteiras: 3 requisições, uma por vez, na ordem"), o SQL de cada requisição em "Ver o SQL" e **Segure para aplicar 1.3 e 1.4**. Uma versão vai sempre inteira. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem. Embaixo, fechada, a **Emergência: desfazer agora neste banco** (ver 4.11);
@@ -178,7 +178,7 @@ A aba Usuários lista todos os usuários, 8 por página, com busca por login ou 
 | Criar | Criar e corrigir requisições (`can_create`) |
 | Aprovar | Aprovar ou reprovar na Fila do DBA (`can_approve`). Só para dba |
 | Auto-aprovar | Aprovar a própria requisição (`can_self_approve`). Só com Aprovar; nenhum cargo fixo tem |
-| Mergear | Fazer o merge de uma requisição aprovada (`can_merge`) |
+| Fechar versão | Fechar a versão aberta de uma demanda (`can_merge`). Quem aprova não precisa dela |
 | Deploy dev / stg / prod | Deploy e rollback de emergência nos bancos daquele ambiente (`can_deploy_dev`, `_stg`, `_prod`) |
 | Gestor | Ver esta tela e mudar as permissões dos outros (`can_manage_users`) |
 | Ativo | Desativado não entra no hub |
@@ -271,7 +271,7 @@ O tema (Sistema, Claro ou Escuro) fica no navegador de cada pessoa; não há nad
 O hub tem um servidor MCP em `/api/v1/mcp`. Com ele, um dev ou DBA pede uma migration em linguagem natural no
 Claude Code (ou em outro cliente MCP). A IA consulta o schema do escopo, monta a requisição (de preferência no
 modo guiado), mostra a prévia e, com a confirmação da pessoa, cria a requisição no nome dela. A IA não aprova, não
-faz merge, não faz deploy e não roda nada em banco: a requisição segue o fluxo normal, com o selo **via IA** na
+fecha versão, não faz deploy e não roda nada em banco: a requisição segue o fluxo normal, com o selo **via IA** na
 lista e no detalhe.
 
 **Conectar (uma vez por pessoa)**: no menu, **Integrações**, aba **Integrar a IA** (a aba só aparece para quem tem a
@@ -315,8 +315,7 @@ O Claude pergunta o escopo, confere a tabela, mostra as operações da prévia e
 
 Os alertas são regras que o gestor monta em **Gestão → Alertas** (ver [Alertas](#alertas-gestão--alertas)). O hub já
 vem com as regras dos avisos de sempre, editáveis: a pessoa recebe por DM os avisos das próprias requisições (entrou na
-Fila do DBA, reprovada no teste automático, aprovada ou reprovada pelo DBA, falha na geração e merge, este só para
-quem não pode fazer merge), e o canal do time recebe um lembrete das requisições paradas na Fila do DBA há mais de 6
+Fila do DBA, reprovada no teste automático, aprovada ou reprovada pelo DBA, e falha na geração), e o canal do time recebe um lembrete das requisições paradas na Fila do DBA há mais de 6
 horas úteis. As cores de fábrica seguem uma regra só: azul (ℹ️) é informativo, vermelho (❌) é erro ou reprovação,
 verde (✅) é deu certo.
 
@@ -497,7 +496,7 @@ curl -s -b dba.txt "$API/review-queue" | json
 MIG=$(curl -s -b dev.txt "$API/requests/$ID" | campo migrations.0.id)
 curl -s -b dba.txt -H 'content-type: application/json' "$API/migrations/$MIG/decisions" \
   -d '{"decision": "approved", "reason": "Revisado, ok"}' | json
-status $ID                                                  # approved
+status $ID                                                  # merged: já está na versão (4.9)
 ```
 
 ### 4.2 Reprovação automática e correção
@@ -651,33 +650,47 @@ curl -s -b dev.txt "$API/requests/$ID" | campo generated_file.file_path
 curl -s -b dev.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.log | grep -m1 label-filter
 ```
 
-### 4.9 Merge e versão
+### 4.9 Versão: aprovar põe, fechar é o merge
 
-A versão é a da **demanda do Jira**, não a de cada merge: as requisições de uma demanda num escopo entram juntas numa versão, que fica **aberta** até alguém fechar. Pelo front, como DBA: **Segure para fazer merge** no detalhe da requisição; depois, em **Versões → Abertas**, **Segure para fechar**. Pelo `curl`:
+O modelo é o do Git:
+
+| Git | Hub |
+|---|---|
+| `main` | o que já foi fechado |
+| branch | a **versão aberta**: uma por demanda do Jira e escopo |
+| commit na branch | cada requisição aprovada |
+| merge na `main` | **fechar** a versão, que ganha o número |
+| deploy | aplicar em cada banco (4.10): fechar não aplica nada |
+
+Pelo front: aprove a requisição; ela já aparece em **Versões → Abertas**. Quando a demanda estiver completa, **Segure para fechar**. Pelo `curl`, com uma requisição que tem demanda (`jira_issue`):
 
 ```bash
-curl -s -b dba.txt -X POST "$API/requests/$ID/merge" | campo migrations.0.release_id   # a versão em que entrou
-status $ID                                                                               # merged
+status $ID                                                                               # merged (aprovada)
 curl -s -b dev.txt "$API/releases?status=open" | json                                    # a versão aberta, sem número
 REL=$(curl -s -b dev.txt "$API/releases?status=open" | campo items.0.id)
-curl -s -b dba.txt -X POST "$API/releases/$REL/close" | campo label                      # 1.1
+curl -s -b dba.txt -X POST "$API/releases/$REL/close" | campo status                     # closed, ou closing (em teste)
+curl -s -b dev.txt "$API/releases/$REL" | campo label                                    # 1.1
 ```
 
-- **Mesma demanda e escopo, versão aberta:** a requisição entra nela. Fica mergeada, mas sem número: não vai para o `changelog.yaml` nem para os bancos. O check da próxima requisição da mesma versão aplica antes as que já estão nela (o log diz `### versão aberta DB-xxx: aplica antes as requisições #N`).
-- **Fechar** (`can_merge`): a versão ganha o número `1.N` (o próximo da sequência, em todos os escopos) e cada requisição dela entra no `changelog.yaml`, na ordem do merge. A ordem entre versões é a de fechamento.
-- **Merge depois de fechada:** vira um patch (`1.N.1`, `1.N.2`), fechado no merge.
-- **Sem demanda do Jira:** a requisição vira uma versão própria, fechada no merge.
+- **Requisição em andamento:** aparece na versão da demanda desde que é criada, com o status. Só conta para a versão depois de aprovada.
+- **Aprovar:** a requisição entra na versão aberta da demanda e do escopo (ou abre uma). Ainda sem número, não vai para o `changelog.yaml` nem para os bancos. O check da próxima requisição da mesma versão aplica antes as que já estão nela (o log diz `### versão aberta DB-xxx: aplica antes as requisições #N`). Uma requisição que depende de outra só passa no check depois que a outra for aprovada.
+- **Fechar** (`can_merge`): a versão ganha o número `1.N` (o próximo da sequência, em todos os escopos) e cada requisição dela entra no `changelog.yaml`, na ordem em que entrou. A ordem entre versões é a de fechamento.
+  - Se a `main` do escopo mudou desde o último check da versão, o hub antes testa a versão inteira sobre a `main` de agora (aplicar, desfazer e reaplicar tudo junto): ela fica **testando para fechar…** e fecha sozinha. Se o teste falha, ela reabre com o motivo: tire da versão a requisição que conflita, e quem pediu corrige.
+  - Se a demanda ainda tem requisição em andamento, o hub pede para confirmar (`{"leave_pending": true}` na API). Ela entra num patch quando for aprovada.
+- **Tirar da versão** (DBA com `can_approve`, só com a versão aberta): a requisição fica reprovada com o motivo, e quem pediu pode corrigir e mandar de novo. As outras da demanda em andamento são testadas de novo.
+- **Aprovar depois de fechada:** abre um patch (`1.N.1`, `1.N.2`), que junta requisições e também espera alguém fechar.
+- **Sem demanda do Jira:** a requisição vira uma versão própria, fechada na aprovação.
 
 Nas telas só aparece a versão (`1.2`, `1.2.1`, ou `aberta · DB-290`). O `version_number` das migrations continua na API como a ordem interna de aplicação.
 
-Veja a `main` do repositório de changelogs: o commit de merge, o de fechamento (`versão 1.1: DB-301 (whitelabel)`) e o `changelog.yaml`, com uma entrada por requisição, na ordem.
+Veja a `main` do repositório de changelogs: o commit de cada aprovação, o de fechamento (`versão 1.1: DB-301 (whitelabel)`) e o `changelog.yaml`, com uma entrada por requisição, na ordem.
 
 ```bash
 docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git log --graph --format='%h %an | %s' main
 docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git show main:changelogs/changelog.yaml
 ```
 
-Depois do merge, as outras requisições que ainda não foram mergeadas mostram "check desatualizado" até rodar os checks de novo ("Rodar checks" no front, o "testar agora" da API), porque o check delas foi feito contra a `main` antiga.
+**Check desatualizado.** Todo check guarda a base em que rodou: a `main` do escopo e as requisições que já estavam na versão aberta. Quando a base muda, não dá para aprovar com aquele check. O hub testa de novo sozinho as requisições afetadas: as da mesma demanda quando uma entra na versão, e as que partem da `main` quando uma versão fecha. Enquanto o teste roda, a requisição sai da Fila do DBA; se reprovar, vai para `rejected`. Trocar a demanda da requisição também testa de novo.
 
 ### 4.10 Deploy
 
@@ -727,7 +740,7 @@ Pelo front, como DBA: **Bancos** → o banco → **Reverter…** na versão → 
 curl -s -b dba.txt -X POST "$API/releases/$REL/revert" | campo id      # a requisição "Reverte 1.2 (DB-290): #12, #13"
 ```
 
-A reversão é uma requisição no modo SQL que desfaz a **versão inteira**: `sql` = o rollback de cada requisição, da última para a primeira, e `rollback_sql` = o SQL delas, na ordem. Ela vai com a demanda da versão, então no merge entra como **patch** dela (1.2 → 1.2.1). Passa pelo check, pela aprovação (por outro DBA, se quem reverteu foi você) e pelo merge. Daí em diante é deploy normal: um banco que tinha a 1.2 recebe a 1.2.1 e a desfaz; um que não tinha recebe as duas em seguida.
+A reversão é uma requisição no modo SQL que desfaz a **versão inteira**: `sql` = o rollback de cada requisição, da última para a primeira, e `rollback_sql` = o SQL delas, na ordem. Ela vai com a demanda da versão, então, aprovada, entra num **patch** dela (1.2 → 1.2.1), que também precisa ser fechado. Passa pelo check, pela aprovação (por outro DBA, se quem reverteu foi você) e pelo fechamento do patch. Daí em diante é deploy normal: um banco que tinha a 1.2 recebe a 1.2.1 e a desfaz; um que não tinha recebe as duas em seguida.
 
 - No modo SQL, o rollback vem da própria requisição. No modo guiado, vem do check (`result.rollback_sql`, que o runner guarda com `liquibase rollback-count-sql` antes do passo desfazer). Requisições guiadas checadas antes disso não têm o rollback guardado: o endpoint responde 409, e a reversão é feita à mão, no modo SQL.
 - Uma versão só tem uma reversão: com uma aberta ou mergeada, o endpoint responde 409 com o número dela. Versão aberta não se reverte (409).
@@ -774,7 +787,7 @@ curl -s -b dba.txt "$API/target-databases/$DEV/drift" | json                # la
 
 No vermelho, o mesmo painel mostra por que um DBA precisa analisar, e também oferece **Manter no banco…**.
 
-**Manter no banco.** O que mudou fora do hub vira uma requisição no modo SQL, no escopo do cliente do banco: `sql` = o que leva o esperado até o banco (o `accept_sql` de cada item) e `rollback_sql` = o que volta ao esperado. A demanda do Jira é opcional (sem ela, vira versão própria no merge). A correção que esperava o DBA fica recusada com "Mantido no banco: requisição #N" (e o hub não abre outra nem deixa desfazer enquanto a requisição vale), e a aba mostra **Drift mantido** com a requisição até ela chegar ao banco. A requisição segue o caminho normal (check, aprovação, merge, versão) e o deploy leva a mudança aos outros bancos do escopo; no banco de onde o drift veio, o deploy só registra o changeset (`liquibase changelog-sync`, sem rodar o SQL), e o drift some na comparação seguinte. Se o hub não gera o SQL de algum item, a API responde 409 e a requisição é feita à mão.
+**Manter no banco.** O que mudou fora do hub vira uma requisição no modo SQL, no escopo do cliente do banco: `sql` = o que leva o esperado até o banco (o `accept_sql` de cada item) e `rollback_sql` = o que volta ao esperado. A demanda do Jira é opcional (sem ela, vira versão própria na aprovação). A correção que esperava o DBA fica recusada com "Mantido no banco: requisição #N" (e o hub não abre outra nem deixa desfazer enquanto a requisição vale), e a aba mostra **Drift mantido** com a requisição até ela chegar ao banco. A requisição segue o caminho normal (check, aprovação, versão) e o deploy leva a mudança aos outros bancos do escopo; no banco de onde o drift veio, o deploy só registra o changeset (`liquibase changelog-sync`, sem rodar o SQL), e o drift some na comparação seguinte. Se o hub não gera o SQL de algum item, a API responde 409 e a requisição é feita à mão.
 
 ```bash
 curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift/keep" -H 'Content-Type: application/json' \

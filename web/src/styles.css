@@ -398,7 +398,7 @@ details > summary { cursor: pointer; }
 .list-foot { padding: 12px 16px; border-top: 1px solid var(--line); }
 
 /* Home (pages/Home.tsx). */
-.stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 0; overflow: hidden; }
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; padding: 0; overflow: hidden; }
 .stages a { display: grid; gap: 2px; padding: 16px 20px; color: var(--fg); border-left: 1px solid var(--line); transition: background .12s; }
 .stages a:first-child { border-left: none; }
 .stages a:hover { text-decoration: none; background: var(--panel-raised); }

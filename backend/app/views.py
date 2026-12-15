@@ -5,6 +5,8 @@ from typing import Any
 
 from psycopg import Connection
 
+from . import releases
+
 MIGRATION_COLUMNS = """m.id, m.request_id, m.changeset_id, m.file_path, m.scope, m.pr_url, m.commit_sha,
     m.version_number, m.merged_at, m.merge_commit_sha, m.created_at, m.release_id,
     release_label(m.release_id) AS release_label,
@@ -82,12 +84,11 @@ def batch_status(runs: list[dict[str, Any]]) -> str | None:
 
 
 def check_outdated(conn: Connection, m: dict[str, Any], last: dict[str, Any] | None) -> bool:
-    """O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
-    automático fica para depois: por enquanto o hub só avisa, e o DBA usa o "testar agora"."""
-    if m["merged_at"] is not None or last is None or last["started_at"] is None:
+    """O último check rodou sobre outra base: depois dele, a `main` do escopo ou a versão aberta da demanda mudou (ou a
+    requisição trocou de demanda). Check sem base guardada é de antes desta regra: conta como desatualizado."""
+    if m["merged_at"] is not None or last is None or last["status"] == "error":
         return False
-    newest_merge = conn.execute("SELECT max(merged_at) AS t FROM migrations").fetchone()["t"]
-    return newest_merge is not None and last["started_at"] < newest_merge
+    return last["result"].get("base") != releases.check_base(conn, m["request_id"])
 
 
 def load_migration(conn: Connection, migration_id: int, *, lock: bool = False) -> dict[str, Any] | None:

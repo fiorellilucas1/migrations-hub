@@ -282,7 +282,7 @@ function KeptPanel({ request }: { request: { id: number; title: string } }) {
       <h3 style={{ margin: 0 }}>Vai virar versão</h3>
       <Link to={`/requests/${request.id}`}>#{request.id} {request.title}</Link>
       <span className="small muted">
-        Depois do merge, o deploy leva a mudança aos bancos do escopo. Quando chegar a este, ele só registra (a mudança
+        Depois de aprovada e com a versão fechada, o deploy leva a mudança aos bancos do escopo. Quando chegar a este, ele só registra (a mudança
         já está aqui) e o drift some na próxima comparação.
       </span>
     </aside>

@@ -2,8 +2,8 @@
 
 Um cliente MCP (Claude Code, Cursor...) manda o token pessoal em `Authorization: Bearer hub_...` e usa as
 ferramentas abaixo para entender o schema e abrir requisições no nome de quem é dono do token. As ferramentas
-chamam as mesmas funções das rotas da API, com as mesmas permissões. A IA não aprova, não faz merge, não faz
-deploy e não toca em banco: a requisição criada aqui segue o fluxo normal (checks, DBA, merge, deploy).
+chamam as mesmas funções das rotas da API, com as mesmas permissões. A IA não aprova, não fecha versão, não faz
+deploy e não toca em banco: a requisição criada aqui segue o fluxo normal (checks, DBA, versão, deploy).
 
 Prévia obrigatória: `criar_requisicao` e `corrigir_requisicao` só aceitam a requisição com o `preview_id` que
 `previa_requisicao` devolveu para exatamente o mesmo conteúdo, sem erros. Assim a prévia vale em qualquer
@@ -35,7 +35,7 @@ PATH = "/api/v1/mcp"
 MAX_MATCHES = 30
 
 INSTRUCTIONS = """Hub de migrations da FENG: pedidos de mudança de schema de banco (Postgres) viram requisições
-que passam por checks automáticos, revisão de um DBA, merge e deploy. Você abre e corrige requisições no nome do
+que passam por checks automáticos, aprovação de um DBA (que já a põe na versão da demanda), fechamento da versão e deploy. Você abre e corrige requisições no nome do
 usuário; não aprova nem faz deploy.
 
 Fluxo: listar_escopos → descrever_schema (busca e tabela) → montar a requisição no modo guiado (operações) →

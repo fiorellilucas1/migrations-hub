@@ -11,8 +11,7 @@ from .. import releases
 from ..auth import current_user
 from ..db import get_conn
 from ..git import GitError
-from ..schemas import ScopeStr
-from ..versions import CHANGELOG_PATH
+from ..schemas import ReleaseClose, ReleaseRemove, ScopeStr
 from .requests import _apply_generation, _detail as _req_detail, _load as _req_load
 from .review import require_dba
 from .versions import undo_sql
@@ -36,8 +35,31 @@ def _requests_of(conn: Connection, release_ids: list[int]) -> dict[int, list[dic
     return out
 
 
-def _out(rel: dict[str, Any], reqs: list[dict[str, Any]], closer: str | None = None) -> dict[str, Any]:
-    return {**rel, "label": releases.label(rel), "requests": reqs, "closed_by": closer}
+def _pending(conn: Connection, scope: str | None = None,
+             jira_key: str | None = None) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Requisições com demanda que ainda não entraram na versão, por (demanda, escopo)."""
+    rows = conn.execute(
+        """SELECT r.id AS request_id, r.title, r.status, r.scope, r.jira_issue_key, r.jira_issue_summary,
+                  u.github_login AS requester
+             FROM requests r JOIN users u ON u.id = r.requester_id
+            WHERE r.status = ANY(%(st)s) AND r.jira_issue_key IS NOT NULL
+              AND r.scope = coalesce(%(scope)s, r.scope) AND r.jira_issue_key = coalesce(%(key)s, r.jira_issue_key)
+            ORDER BY r.id""", {"st": list(releases.PENDING), "scope": scope, "key": jira_key}).fetchall()
+    out: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        out.setdefault((r["jira_issue_key"], r["scope"]), []).append(r)
+    return out
+
+
+def _pending_out(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: r[k] for k in ("request_id", "title", "status", "requester")} for r in rows]
+
+
+def _out(rel: dict[str, Any], reqs: list[dict[str, Any]], closer: str | None, parent: str | None,
+         pending: list[dict[str, Any]]) -> dict[str, Any]:
+    rel = {k: v for k, v in rel.items() if k not in ("close_requested_by", "checked_main")}
+    return {**rel, "label": releases.label(rel), "parent_label": parent, "requests": reqs, "closed_by": closer,
+            "pending": _pending_out(pending) if rel["status"] != "closed" else []}
 
 
 def _load(conn: Connection, release_id: int, *, lock: bool = False) -> dict[str, Any]:
@@ -49,16 +71,18 @@ def _load(conn: Connection, release_id: int, *, lock: bool = False) -> dict[str,
 
 
 def _detail(conn: Connection, rel: dict[str, Any]) -> dict[str, Any]:
-    closer = None
-    if rel["closed_by"] is not None:
-        closer = conn.execute("SELECT github_login FROM users WHERE id = %s", (rel["closed_by"],)).fetchone()["github_login"]
-    return _out(rel, _requests_of(conn, [rel["id"]]).get(rel["id"], []), closer)
+    names = conn.execute("SELECT (SELECT github_login FROM users WHERE id = %s) AS closer, release_label(%s) AS parent",
+                         (rel["closed_by"], rel["parent_id"])).fetchone()
+    pending = _pending(conn, rel["scope"], rel["jira_key"]) if rel["jira_key"] else {}
+    return _out(rel, _requests_of(conn, [rel["id"]]).get(rel["id"], []), names["closer"], names["parent"],
+                pending.get((rel["jira_key"], rel["scope"]), []))
 
 
 @router.get("")
 def list_releases(status: Literal["open", "closed"] | None = None, scope: ScopeStr | None = None,
                   user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")):
-    """Abertas (e fechando) primeiro, da mais nova para a mais velha; depois as fechadas, da maior para a menor."""
+    """Abertas (e fechando) primeiro, da mais nova para a mais velha; depois as fechadas, da maior para a menor.
+    `upcoming`: demandas com requisição em andamento e nenhuma versão aberta ainda (nada aprovado)."""
     where, params = [], []
     if status == "open":
         where.append("r.status <> 'closed'")
@@ -67,15 +91,23 @@ def list_releases(status: Literal["open", "closed"] | None = None, scope: ScopeS
     if scope:
         where.append("r.scope = %s"); params.append(scope)
     rows = conn.execute(
-        f"""SELECT {releases.RELEASE_COLUMNS}, c.github_login AS closer FROM releases r
+        f"""SELECT {releases.RELEASE_COLUMNS}, c.github_login AS closer,
+                   release_label(r.parent_id) AS parent FROM releases r
               LEFT JOIN users c ON c.id = r.closed_by
             {'WHERE ' + ' AND '.join(where) if where else ''}
             ORDER BY r.status = 'closed', r.major DESC NULLS FIRST, r.minor DESC NULLS FIRST, r.patch DESC,
                      r.created_at DESC
             LIMIT 200""", params).fetchall()
     reqs = _requests_of(conn, [r["id"] for r in rows])
-    return {"items": [_out({k: v for k, v in r.items() if k != "closer"}, reqs.get(r["id"], []), r["closer"])
-                      for r in rows]}
+    pending = _pending(conn, scope) if status != "closed" else {}
+    items = []
+    for r in rows:
+        closer, parent = r.pop("closer"), r.pop("parent")
+        mine = pending.pop((r["jira_key"], r["scope"]), []) if r["status"] != "closed" else []
+        items.append(_out(r, reqs.get(r["id"], []), closer, parent, mine))
+    return {"items": items, "upcoming": [
+        {"jira_key": key, "scope": sc, "jira_summary": rs[-1]["jira_issue_summary"], "pending": _pending_out(rs)}
+        for (key, sc), rs in pending.items()]}
 
 
 @router.get("/{release_id}")
@@ -84,37 +116,60 @@ def get_release(release_id: int, user=Depends(current_user), conn: Connection = 
 
 
 @router.post("/{release_id}/close")
-def close_release(release_id: int, request: Request, user=Depends(current_user),
+def close_release(release_id: int, request: Request, body: ReleaseClose | None = None, user=Depends(current_user),
                   conn: Connection = Depends(get_conn, scope="function")):
-    """Fecha a versão: o número (major.minor), um `version_number` por requisição na ordem do merge e o
-    `changelog.yaml` da `main` com elas. Pede `can_merge`. Tudo numa transação: se o Git falha, nada é gravado."""
+    """Fecha a versão. Se ela já foi testada inteira sobre a `main` de agora, fecha na hora: o número (major.minor), um
+    `version_number` por requisição na ordem em que entraram e o `changelog.yaml` da `main`. Se a `main` mudou desde o
+    último check, fica `closing`: o runner testa a versão inteira e o worker fecha, ou ela volta para `open` com o
+    motivo em `close_error`. Pede `can_merge`."""
     if not user["can_merge"]:
         raise HTTPException(403, "Você não tem permissão para fechar versão (can_merge).")
-    conn.execute("SELECT pg_advisory_xact_lock(hashtext('hub-merge'))")
+    releases.lock(conn)
     rel = _load(conn, release_id, lock=True)
     if rel["status"] != "open":
-        raise HTTPException(409, f"A versão está '{rel['status']}'; só dá para fechar uma aberta.")
-    if not conn.execute("SELECT 1 FROM migrations WHERE release_id = %s AND merged_at IS NOT NULL",
-                        (release_id,)).fetchone():
-        raise HTTPException(409, "A versão não tem nenhuma requisição mergeada.")
-    rel = releases.number(conn, rel, closed_by=user["id"])
-    from ..worker import author_email
+        raise HTTPException(409, "A versão já está fechando." if rel["status"] == "closing" else "A versão já está fechada.")
+    if not releases.members(conn, release_id):
+        raise HTTPException(409, "A versão não tem nenhuma requisição aprovada.")
+    waiting = _pending(conn, rel["scope"], rel["jira_key"]).get((rel["jira_key"], rel["scope"]), [])
+    if waiting and not (body and body.leave_pending):
+        raise HTTPException(409, f"A demanda {rel['jira_key']} ainda tem requisição em andamento: "
+                                 + ", ".join(f"#{r['request_id']}" for r in waiting)
+                                 + ". Para fechar sem ela(s), confirme com leave_pending: true; quando aprovada(s), "
+                                   "entra(m) num patch.")
+    if not releases.already_tested(conn, rel):
+        rel = conn.execute(f"""UPDATE releases r SET status = 'closing', close_requested_by = %s, close_error = NULL,
+                                      checked_main = NULL WHERE id = %s RETURNING {releases.RELEASE_COLUMNS}""",
+                           (user["id"], release_id)).fetchone()
+        return _detail(conn, rel)
     try:
-        request.app.state.git.commit_main(
-            file_path=CHANGELOG_PATH, content=releases.changelog_content(conn),
-            message=f"versão {releases.label(rel)}: {rel['jira_key']} ({rel['scope']})",
-            author_name=user.get("name") or user["github_login"],
-            author_email=author_email(user["github_id"], user["github_login"]))
+        rel = releases.finish(conn, request.app.state.git, rel, user)
     except GitError as e:
         raise HTTPException(502, f"Falha no Git; nada foi gravado. Tente de novo. ({e})")
     return _detail(conn, rel)
 
 
+@router.post("/{release_id}/requests/{request_id}/remove")
+def remove_request(release_id: int, request_id: int, body: ReleaseRemove, user=Depends(require_dba),
+                   conn: Connection = Depends(get_conn, scope="function")):
+    """Tira uma requisição da versão aberta, com motivo: ela fica reprovada, e quem pediu pode corrigir. É a saída
+    quando a versão não fecha por causa dela. Devolve o detalhe da requisição. Pede `can_approve`."""
+    if not user["can_approve"]:
+        raise HTTPException(403, "Você não tem permissão para aprovar ou reprovar (can_approve).")
+    releases.lock(conn)
+    rel = _load(conn, release_id, lock=True)
+    if rel["status"] != "open":
+        raise HTTPException(409, "A versão está fechando; espere o teste terminar." if rel["status"] == "closing"
+                            else "A versão já está fechada. Para desfazer, reverta a versão.")
+    if not releases.remove(conn, rel, request_id, actor_id=user["id"], reason=body.reason):
+        raise HTTPException(404, f"A requisição {request_id} não está nesta versão.")
+    return _req_detail(conn, _req_load(conn, request_id))
+
+
 @router.post("/{release_id}/revert", status_code=201)
 def revert_release(release_id: int, user=Depends(require_dba), conn: Connection = Depends(get_conn, scope="function")):
     """Reverter para a frente a versão inteira: uma requisição no modo SQL que desfaz todas as requisições dela, da
-    última para a primeira (`rollback_sql` refaz, na ordem). Vai com a demanda da versão, então no merge entra como
-    patch dela (1.2 → 1.2.1). Segue o caminho normal: check, aprovação, merge e deploy em todos os bancos."""
+    última para a primeira (`rollback_sql` refaz, na ordem). Vai com a demanda da versão, então na aprovação entra num
+    patch dela (1.2 → 1.2.1). Segue o caminho normal: check, aprovação, fechamento e deploy em todos os bancos."""
     rel = _load(conn, release_id)
     if rel["status"] != "closed":
         raise HTTPException(409, "Só dá para reverter uma versão fechada.")

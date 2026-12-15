@@ -156,7 +156,7 @@ describe("alterações não salvas na Gestão", () => {
       { path: /^\/users/, body: { items: [user], total: 1, page: 1, per_page: 8 } }, { path: /^\/requests/, body: { items: [] } }]);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderAt("/gestao");
-    await userEvent.click(await screen.findByRole("switch", { name: "Mergear — dev-ana" }));
+    await userEvent.click(await screen.findByRole("switch", { name: "Fechar versão — dev-ana" }));
     await userEvent.click(screen.getByRole("tab", { name: "Cargos" }));
     await userEvent.click(screen.getByRole("link", { name: "Matriz" }));
     expect(confirm).toHaveBeenCalledTimes(2);

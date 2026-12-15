@@ -31,7 +31,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
-from .. import alerts, lint_rules
+from .. import alerts, lint_rules, releases
 from ..schema_state import KNOWN_SCOPES
 from ..generation import scope_label, target_labels
 from ..git import GitError, GitProvider
@@ -87,6 +87,7 @@ class Outcome:
     schema_diff: str | None = None
     error: str | None = None
     baseline: str | None = None
+    base: dict[str, Any] | None = None   # sobre o que o check rodou (releases.check_base)
     on_step: Callable[[list[dict[str, Any]]], None] | None = None   # avisa a cada passo terminado (andamento na tela)
 
     def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None) -> None:
@@ -105,7 +106,8 @@ class Outcome:
     def result(self) -> dict[str, Any]:
         return {"steps": self.steps, "generated_sql": self.generated_sql, "rollback_sql": self.rollback_sql, "lint": self.findings,
                 "warnings": [f for f in self.findings if f["level"] == lint_mod.WARNING],
-                "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline}
+                "schema_diff": self.schema_diff, "error": self.error, "baseline": self.baseline,
+                "base": self.base}
 
 
 # --- baseline --------------------------------------------------------------
@@ -259,9 +261,11 @@ def _labels(scope: str) -> str:
 
 
 def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, workdir: Path,
-                      upto: int | None = None, versions: list[int] | None = None) -> tuple[str, str]:
+                      upto: int | None = None, versions: list[int] | None = None,
+                      release: list[dict] = ()) -> tuple[str, str]:
     """Escreve os arquivos da `main` (na ordem do version_number, até `upto`, ou só os de `versions`) e o do PR.
-    Devolve (master_main, master_pr). Sem `job`, só a `main` (master_pr fica igual ao master_main)."""
+    Devolve (master_main, master_pr). Sem `job`, só a `main` (master_pr fica igual ao master_main), ou a `main` e as requisições
+    de uma versão (`release`) no lugar do PR."""
     main = hub.execute(
         """SELECT file_path, merge_commit_sha FROM migrations
            WHERE version_number IS NOT NULL AND version_number <= coalesce(%s, version_number)
@@ -269,15 +273,17 @@ def _write_changelogs(hub: Connection, provider: GitProvider, job: dict | None, 
            ORDER BY version_number""", (upto, versions, versions)).fetchall()
     if job is not None:
         main = list(main) + open_release_files(hub, job)
-    includes = []
-    for m in main:
+    for m in [*main, *release]:
         (workdir / m["file_path"]).parent.mkdir(parents=True, exist_ok=True)
         (workdir / m["file_path"]).write_text(provider.read_file(m["merge_commit_sha"], m["file_path"]) + "\n")
-        includes.append(m["file_path"])
+    includes = [m["file_path"] for m in main]
     def master(files: list[str]) -> str:
         return json.dumps({"databaseChangeLog": [{"include": {"file": f}} for f in files]})
 
     (workdir / "master_main.json").write_text(master(includes))
+    if release:
+        (workdir / "master_pr.json").write_text(master(includes + [m["file_path"] for m in release]))
+        return "master_main.json", "master_pr.json"
     if job is None:
         return "master_main.json", "master_main.json"
     pr_file = workdir / job["file_path"]
@@ -339,6 +345,8 @@ def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job:
             # Preparar: falha aqui é problema do hub, não da migration
             t0 = time.monotonic()
             try:
+                # Antes de ler os arquivos: se algo entrar no meio, o check conta como desatualizado, nunca o contrário.
+                out.base = releases.check_base(hub, job["request_id"])
                 src = choose_baseline(cfg, hub, scope)
                 out.baseline = src.name
                 template, version = main_template(cfg, hub, provider, scope, src)
@@ -439,6 +447,83 @@ def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job:
                     admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
             except psycopg.Error as e:
                 log.warning("não consegui apagar %s: %s", database, e)
+
+
+# --- teste da versão inteira, no fechamento ---------------------------------
+
+def check_release_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
+                      only_release_id: int | None = None) -> bool:
+    """Testa a próxima versão em `closing` sobre a `main` de agora. Devolve False se não há nenhuma. Passou: grava
+    `checked_main`, e o worker fecha. Falhou: a versão reabre com o motivo. A trava é da sessão: se o runner cair no
+    meio, ela se solta e a versão é testada de novo. `hub` em autocommit."""
+    waiting = "SELECT id, scope, jira_key FROM releases WHERE status = 'closing' AND checked_main IS NULL"
+    for c in hub.execute(waiting + " AND id = coalesce(%s, id) ORDER BY id", (only_release_id,)).fetchall():
+        key = (c["id"],)
+        if not hub.execute("SELECT pg_try_advisory_lock(hashtext('release-check'), %s::int) AS ok", key).fetchone()["ok"]:
+            continue
+        try:
+            rel = hub.execute(waiting + " AND id = %s", key).fetchone()
+            if rel is None:   # outro runner terminou entre a lista e a trava
+                continue
+            main = releases.main_of(hub, rel["scope"])
+            try:
+                error = _test_release(cfg, hub, provider, rel)
+            except Exception as e:
+                error = f"Problema do hub, não da versão: {type(e).__name__}: {e}"
+                log.exception("erro no teste da versão de %s (%s)", rel["jira_key"], rel["scope"])
+            log.info("teste da versão de %s (%s): %s", rel["jira_key"], rel["scope"], error or "passou")
+            if error:
+                hub.execute("UPDATE releases SET status = 'open', close_error = %s WHERE id = %s AND status = 'closing'",
+                            (error[:2000], rel["id"]))
+            else:
+                hub.execute("UPDATE releases SET checked_main = %s WHERE id = %s AND status = 'closing'",
+                            (main, rel["id"]))
+            return True
+        finally:
+            hub.execute("SELECT pg_advisory_unlock(hashtext('release-check'), %s::int)", key)
+    return False
+
+
+def _test_release(cfg: RunnerConfig, hub: Connection, provider: GitProvider, rel: dict) -> str | None:
+    """Aplica, desfaz e reaplica todas as requisições da versão juntas. Devolve o motivo da falha, ou None. O lint não
+    roda de novo: ele olha o SQL de cada requisição e já passou no check dela."""
+    scope, database = rel["scope"], f"run_release_{rel['id']}"
+    files = releases.members(hub, rel["id"])
+    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+                   timeout=cfg.step_timeout)
+    snap = dict(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+                database=database, timeout=cfg.step_timeout)
+    with tempfile.TemporaryDirectory() as tmp:
+        workdir = Path(tmp)
+        os.chmod(workdir, 0o755)
+        try:
+            template, _ = main_template(cfg, hub, provider, scope, choose_baseline(cfg, hub, scope))
+            main, both = _write_changelogs(hub, provider, None, workdir, release=files)
+            with cfg.admin_conn() as admin:
+                admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
+                admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                    sql.Identifier(database), sql.Identifier(template)))
+
+            def run(master: str, *command: str):
+                return lb.run(database, workdir, master, list(command), label_filter=_labels(scope))
+
+            r = run(main, "update")   # só o que entrou na main depois do modelo
+            if not r.ok:
+                raise InfraError(f"a main não aplicou no banco de teste: {_last_error(r.output)}")
+            before = schema.snapshot(**snap)
+            for name, command in (("aplicar", ["update"]), ("desfazer", ["rollback-count", f"--count={len(files)}"]),
+                                  ("reaplicar", ["update"])):
+                r = run(both, *command)
+                if not r.ok:
+                    return f"{name}: {_last_error(r.output)}"
+                if name == "desfazer":
+                    after = schema.snapshot(**snap)
+                    if schema.canonical(after) != schema.canonical(before):
+                        return f"desfazer: {schema.diff_summary(schema.diff(before, after))}"
+            return None
+        finally:
+            with cfg.admin_conn() as admin:
+                admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
 
 
 # --- estado do schema por escopo -------------------------------------------
@@ -639,8 +724,8 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
                    VALUES (%s, 'rejected', 'automatic', %s, %s)""",
                 (job["migration_id"], job["check_run_id"], _reason(runs)[:4000]))
             if hub.execute("UPDATE requests SET status = 'rejected', updated_at = now() "
-                           "WHERE id = %s AND status IN ('awaiting_checks', 'checking') RETURNING id",
-                           (job["request_id"],)).fetchone():
+                           "WHERE id = %s AND status IN ('awaiting_checks', 'checking', 'awaiting_dba') RETURNING id",
+                           (job["request_id"],)).fetchone():   # awaiting_dba: o novo teste depois que a base mudou
                 alerts.emit(hub, "request.rejected_auto", request_id=job["request_id"], reason=_reason(runs)[:4000])
         elif latest and newest and done and batch == "succeeded":
             if hub.execute("UPDATE requests SET status = 'awaiting_dba', awaiting_dba_since = now(), updated_at = now() "
@@ -650,6 +735,6 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
         elif latest and newest and done and batch == "error":
             # Problema do hub: sem decisão. Volta a esperar um check (o DBA usa o "testar agora").
             hub.execute("UPDATE requests SET status = 'awaiting_checks', updated_at = now() "
-                        "WHERE id = %s AND status = 'checking'", (job["request_id"],))
+                        "WHERE id = %s AND status IN ('checking', 'awaiting_dba')", (job["request_id"],))
     log.info("check %s terminou: %s", job["check_run_id"], status)
     return True

@@ -174,7 +174,7 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
                 <NoteCard tone="warn" title={`${f.warnings.length} aviso(s) de lint`} icon={ICON.list}>confira os achados no detalhe</NoteCard>
               )}
               {f.outdated && (
-                <NoteCard tone="warn" title="Check desatualizado" icon={ICON.refresh}>rodou antes do merge mais recente · rode de novo</NoteCard>
+                <NoteCard tone="warn" title="Check desatualizado" icon={ICON.refresh}>a main ou a versão da demanda mudou · rode de novo</NoteCard>
               )}
             </span>
           )}

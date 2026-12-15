@@ -7,6 +7,8 @@ import os
 import pytest
 from psycopg.types.json import Jsonb
 
+from app import releases
+from app.git.local import LocalGitProvider
 from app.main import create_app
 from tests.test_api import API, GUIDED_OK, CheckedClient, client_as, login, user_id
 
@@ -15,7 +17,7 @@ IRREVERSIBLE = {"rule": "irreversible", "level": "warning", "statement": "ALTER 
 
 
 @pytest.fixture()
-def client():
+def client(tmp_path):
     assert os.environ.get("HUB_COOKIE_SECURE") == "false"
     with CheckedClient(create_app()) as c:
         with c.app.state.pool.connection() as conn:
@@ -24,7 +26,24 @@ def client():
                             VALUES (1003, 'dba-caio', 'Caio (dba sem aprovação)', 'dba', false, true, true, true, true, true),
                                    (1004, 'dba-duda', 'Duda (dba)', 'dba', true, true, true, true, true, true)
                             ON CONFLICT (github_id) DO NOTHING""")
+        c.app.state.git = LocalGitProvider(tmp_path / "changelogs.git")
         yield c
+        undo_releases(c)
+
+
+def undo_releases(c):
+    """Desfaz as versões do teste: os outros testes (runner, worker, deploy) leem a "main" pelo banco do hub."""
+    sql(c, "UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL, release_id = NULL "
+           "WHERE release_id IS NOT NULL")
+    sql(c, "UPDATE requests SET reverts_release_id = NULL WHERE reverts_release_id IS NOT NULL")
+    sql(c, "UPDATE releases SET parent_id = NULL, patch = 0, status = 'open', major = NULL, minor = NULL, jira_key = NULL")
+    sql(c, "DELETE FROM releases")
+
+
+def base(c, request_id):
+    """A base de agora (a que o runner guardaria no check)."""
+    with c.app.state.pool.connection() as conn:
+        return releases.check_base(conn, request_id)
 
 
 def sql(c, query, params=()):
@@ -40,9 +59,12 @@ def ready(c, *, requester=1001, warnings=(), check_status="succeeded", status="a
                     VALUES (%s, 'Adicionar email', 'guided', 'whitelabel', %s, %s, 'migration/x-' || gen_random_uuid())
                     RETURNING id""", (uid, Jsonb(GUIDED_OK), status))
     m = new_commit(c, r["id"], sha)
+    [b] = sql(c, "SELECT branch FROM requests WHERE id = %s", (r["id"],))
+    c.app.state.git.publish(branch=b["branch"], file_path=f"changelogs/whitelabel/r{r['id']}.yaml", content="x",
+                            message="t", author_name="Ana", author_email="a@example.com")
     sql(c, "INSERT INTO check_runs (migration_id, status, result) VALUES (%s, %s, %s)",
         (m, check_status, Jsonb({"steps": [], "generated_sql": "ALTER TABLE iam.member ADD email varchar(255);",
-                                 "warnings": list(warnings), "lint": list(warnings)})))
+                                 "warnings": list(warnings), "lint": list(warnings), "base": base(c, r["id"])})))
     return r["id"], m
 
 
@@ -102,7 +124,7 @@ def test_aprovar(client):
     assert r.status_code == 201
     body = r.json()
     assert (body["decision"], body["origin"], body["user"]["github_login"]) == ("approved", "dba", "dba-bia")
-    assert status(client, req) == "approved"
+    assert status(client, req) == "merged"
     assert decide(client_as(client, 1004), mig).status_code == 409   # já decidido
 
 
@@ -133,7 +155,7 @@ def test_quem_tem_auto_aprovar_aprova_a_propria(client):
         conn.execute("UPDATE users SET can_self_approve = true WHERE github_id = 1002")
     try:
         assert decide(client_as(client, 1002), mig).status_code == 201
-        assert status(client, req) == "approved"
+        assert status(client, req) == "merged"
     finally:
         with client.app.state.pool.connection() as conn:
             conn.execute("UPDATE users SET can_self_approve = false WHERE github_id = 1002")
@@ -151,7 +173,7 @@ def test_irreversivel_exige_confirmacao(client):
 def test_irreversivel_com_confirmacao(client):
     req, mig = ready(client, warnings=[IRREVERSIBLE])
     assert decide(client_as(client, 1002), mig, acknowledge_irreversible=True).status_code == 201
-    assert status(client, req) == "approved"
+    assert status(client, req) == "merged"
 
 
 def test_commit_antigo_nao_pode_ser_decidido(client):
@@ -198,7 +220,9 @@ def test_testar_agora(client):
 def test_testar_agora_depois_de_decisao_do_dba_nao_muda_status(client):
     req, mig = ready(client)
     dba = client_as(client, 1002)
-    decide(dba, mig)
+    sql(client, "INSERT INTO decisions (migration_id, decision, origin, user_id, reason) VALUES (%s, 'approved', 'dba', %s, 'ok')",
+        (mig, user_id(client, 1002)))
+    sql(client, "UPDATE requests SET status = 'approved' WHERE id = %s", (req,))   # aprovada antes desta mudança
     assert dba.post(f"{API}/migrations/{mig}/check-runs").status_code == 202
     assert status(client, req) == "approved"
 

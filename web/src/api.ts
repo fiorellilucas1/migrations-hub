@@ -1,7 +1,7 @@
 import type {
   GuidedOp, Overview,
   HouseRule, HouseRuleIn, HouseRuleTestResult, HouseRuleExample, HouseRuleKind, HouseRuleTarget, LintLevel, LintRules, StandardsReview,
-  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
+  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, ReleaseList, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
   AlertCatalog, AlertDiscord, AlertPerson, AlertRule, AlertRuleIn, AlertTestResult, AlertTestTarget,
@@ -136,8 +136,11 @@ export const api = {
 
   versionMatrix: () => call<VersionMatrix>("/version-matrix"),
   gitTree: () => call<GitTree>("/git-tree"),
-  listReleases: (status?: "open" | "closed") => call<{ items: Release[] }>(`/releases${status ? `?status=${status}` : ""}`),
-  closeRelease: (id: number) => call<Release>(`/releases/${id}/close`, { method: "POST" }),
+  listReleases: (status?: "open" | "closed") => call<ReleaseList>(`/releases${status ? `?status=${status}` : ""}`),
+  removeFromRelease: (id: number, requestId: number, reason: string) =>
+    call<RequestDetail>(`/releases/${id}/requests/${requestId}/remove`, { method: "POST", body: JSON.stringify({ reason }) }),
+  closeRelease: (id: number, leavePending = false) =>
+    call<Release>(`/releases/${id}/close`, { method: "POST", body: JSON.stringify({ leave_pending: leavePending }) }),
   myTokens: () => call<{ items: ApiToken[] }>("/me/tokens"),
   createToken: (name: string, expiresInDays: number | null) =>
     call<ApiTokenCreated>("/me/tokens", { method: "POST", body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),

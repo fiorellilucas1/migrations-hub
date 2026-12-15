@@ -259,7 +259,7 @@ function ClaudeIntegration() {
         <h2 style={{ margin: 0 }}>Peça migrations em linguagem natural</h2>
         <span className="muted">
           No Claude Code (ou no Cursor e no VS Code), a IA consulta o schema, monta a requisição, mostra a prévia e cria
-          no seu nome. Ela não aprova, não faz merge nem deploy: a requisição segue o
+          no seu nome. Ela não aprova, não fecha versão nem faz deploy: a requisição segue o
           fluxo normal, com o selo <span className="badge ai">via IA</span>.
         </span>
       </div>

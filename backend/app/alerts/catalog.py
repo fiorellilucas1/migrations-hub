@@ -88,12 +88,13 @@ EVENTS: tuple[EventDef, ...] = (
              _REQ_FILTERS, has_requester=True),
     EventDef("request.awaiting_dba", "Requisição", "Entrou na Fila do DBA", _REQ, _REQ_LINKS, _REQ_FILTERS,
              has_requester=True),
-    EventDef("request.approved", "Requisição", "Aprovada", (*_REQ, _ACTOR), _REQ_LINKS, _REQ_FILTERS,
+    EventDef("request.approved", "Requisição", "Aprovada",
+             (*_REQ, _ACTOR, Var("versao", "Versão em que entrou", "1.2")), _REQ_LINKS, _REQ_FILTERS,
              has_requester=True, has_actor=True),
     EventDef("request.rejected_dba", "Requisição", "Reprovada pelo DBA",
              (*_REQ, _ACTOR, Var("motivo", "Motivo", "Use NOT VALID na constraint.")), _REQ_LINKS, _REQ_FILTERS,
              has_requester=True, has_actor=True),
-    EventDef("request.merged", "Requisição", "Merge feito", (*_REQ, _ACTOR, Var("versao", "Versão", "1.2")),
+    EventDef("request.merged", "Requisição", "Entrou na versão", (*_REQ, _ACTOR, Var("versao", "Versão", "1.2")),
              _REQ_LINKS, _REQ_FILTERS, has_requester=True, has_actor=True),
     EventDef("queue.dba_stale", "Fila do DBA", "Parada na Fila do DBA há N horas úteis",
              (Var("quantidade", "Quantidade", "3"), Var("quantidade_texto", "Quantidade por extenso", "3 requisições"),
@@ -226,7 +227,7 @@ def context(conn: Connection, ev: dict) -> Context | None:
         v = _request_vars(r, requester) | {
             "quem_fez": mention(actor),
             "reversao": "sim" if r["reverts_version"] or r["reverts_release_id"] else "não",
-            # Merge numa versão aberta: ainda sem número, vai a demanda.
+            # Numa versão aberta: ainda sem número, vai a demanda.
             "versao": payload.get("release") or r["version"] or (f"aberta {r['jira_issue_key']}" if r["jira_issue_key"] else ""),
             "erro": payload.get("error") or "Erro desconhecido.",
             "motivo": payload.get("reason") or ("Checks reprovaram." if ev["event"] == "request.rejected_auto"

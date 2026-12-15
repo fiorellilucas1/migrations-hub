@@ -5,21 +5,22 @@ Regras:
 - só o commit mais recente da requisição, com o último check `succeeded`, em `awaiting_dba` e sem
   decisão de DBA pode ser decidido (a decisão fica presa ao commit: um commit novo invalida);
 - quem pediu não aprova a própria requisição (pode reprovar), a não ser com `can_self_approve`;
-- aprovar com aviso de operação irreversível exige `acknowledge_irreversible: true`.
+- aprovar com aviso de operação irreversível exige `acknowledge_irreversible: true`;
+- aprovar já põe a requisição na versão da demanda, na mesma transação, e exige o check em dia.
 """
 from __future__ import annotations
 
 import base64
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg import Connection
 
-from .. import alerts, checks, views
+from .. import alerts, checks, releases, views
 from ..auth import current_user
 from ..db import get_conn
 from ..schemas import DecisionCreate
-from .requests import REQUEST_SELECT, _request_out
+from .requests import REQUEST_SELECT, _request_out, enter_release
 
 router = APIRouter(tags=["review"])
 
@@ -76,13 +77,14 @@ def review_queue(limit: int = Query(25, ge=1, le=100), cursor: str | None = None
 
 
 @router.post("/migrations/{migration_id}/decisions", status_code=201)
-def create_decision(migration_id: int, body: DecisionCreate, user=Depends(require_dba),
+def create_decision(migration_id: int, body: DecisionCreate, request: Request, user=Depends(require_dba),
                     conn: Connection = Depends(get_conn, scope="function")):
     if not user["can_approve"]:
         raise HTTPException(403, "Este DBA não tem permissão para aprovar ou reprovar (can_approve).")
-    m = _migration_or_404(conn, migration_id)
-    req = conn.execute("SELECT id, requester_id, status FROM requests WHERE id = %s FOR UPDATE",
-                       (m["request_id"],)).fetchone()
+    if body.decision == "approved":
+        releases.lock(conn)
+    m = _migration_or_404(conn, migration_id, lock=True)
+    req = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (m["request_id"],)).fetchone()
     if body.decision == "approved" and req["requester_id"] == user["id"] and not user["can_self_approve"]:
         raise HTTPException(403, "Você não pode aprovar sua própria requisição. Peça a outro DBA.")
     if not m["is_latest_commit"]:
@@ -103,10 +105,13 @@ def create_decision(migration_id: int, body: DecisionCreate, user=Depends(requir
         """INSERT INTO decisions (migration_id, decision, origin, user_id, reason)
            VALUES (%s, %s, 'dba', %s, %s) RETURNING id""",
         (migration_id, body.decision, user["id"], body.reason)).fetchone()
-    conn.execute("UPDATE requests SET status = %s, updated_at = now() WHERE id = %s",
-                 (body.decision, req["id"]))  # approved | rejected: mesmos nomes do status da requisição
-    alerts.emit(conn, "request.approved" if body.decision == "approved" else "request.rejected_dba",
-                request_id=req["id"], actor_id=user["id"], reason=body.reason)
+    if body.decision == "approved":
+        rel = enter_release(conn, request.app, req, m, user)   # requisição: merged
+        alerts.emit(conn, "request.approved", request_id=req["id"], actor_id=user["id"], reason=body.reason,
+                    release=releases.label(rel), release_id=rel["id"])
+    else:
+        conn.execute("UPDATE requests SET status = 'rejected', updated_at = now() WHERE id = %s", (req["id"],))
+        alerts.emit(conn, "request.rejected_dba", request_id=req["id"], actor_id=user["id"], reason=body.reason)
     return next(x for x in views.decisions(conn, migration_id) if x["id"] == d["id"])
 
 

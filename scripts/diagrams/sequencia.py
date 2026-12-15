@@ -61,13 +61,19 @@ STEPS = [
     ]),
     ("5. Revisão do DBA", "#9c36b5", [
         ("Pessoa / front", "hub-api", "POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)"),
-        ("hub-api", "hub-db", "INSERT decisions; status approved | rejected"),
+        ("hub-api", "hub-db", "INSERT decisions (aprovar exige o check em dia)"),
+        ("hub-api", "hub-db", "aprovada: versão da demanda (releases): a aberta, um patch se já fechou, própria sem demanda"),
+        ("hub-api", "hub-git", "push main: merge --no-ff (o changelog.yaml só muda sem demanda)"),
+        ("hub-api", "hub-db", "release_id, merge_commit_sha; status merged; testa de novo as outras da mesma versão"),
     ]),
-    ("6. Merge", "#c92a2a", [
-        ("Pessoa / front", "hub-api", "POST /requests/{id}/merge (pede can_merge)"),
-        ("hub-api", "hub-db", "nextval(migration_version_seq) → versão N"),
-        ("hub-api", "hub-git", "push main: merge --no-ff + changelogs/changelog.yaml"),
-        ("hub-api", "hub-db", "version_number, merge_commit_sha; status merged"),
+    ("6. Fechar a versão", "#c92a2a", [
+        ("Pessoa / front", "hub-api", "POST /releases/{id}/close (pede can_merge)"),
+        ("hub-api", "hub-db", "já testada inteira sobre a main de agora? Fecha na hora. Senão, status closing"),
+        ("hub-runner", "check-db", "closing: aplica, desfaz e reaplica a versão inteira sobre a main"),
+        ("hub-runner", "hub-db", "checked_main, ou open com close_error"),
+        ("hub-worker", "hub-db", "versão 1.N e um version_number por requisição, na ordem em que entraram"),
+        ("hub-worker", "hub-git", "commit na main: changelogs/changelog.yaml"),
+        ("hub-worker", "hub-db", "testa de novo as requisições que partiam da main antiga"),
     ]),
     ("7. Deploy (linear: até a versão N)", "#0c8599", [
         ("Pessoa / front", "hub-api", "GET /target-databases/{id}/pending (prévia: SQL do check e o motivo se fora da ordem)"),

@@ -3,7 +3,7 @@ import pytest
 
 from tests.test_api import API, client_as, login, new_request, user_id
 from tests.test_deployments import applied, hub, merged, target  # noqa: F401 (hub é fixture)
-from tests.test_merge import approved, merge, provider  # noqa: F401 (provider é fixture)
+from tests.test_merge import approve, provider, ready_to_approve  # noqa: F401 (provider é fixture)
 from tests.test_review import client, sql  # noqa: F401 (client é fixture)
 from tests.test_users import make_user
 
@@ -54,8 +54,7 @@ def test_reprovada_espera_quem_pediu(limpo):
 
 
 def test_fila_so_para_quem_aprova_e_sem_a_propria(limpo, provider):  # noqa: F811
-    rid, mid = approved(limpo, provider, "Revisar isto", decided=False)
-    sql(limpo, "UPDATE requests SET status = 'awaiting_dba' WHERE id = %s", (rid,))
+    rid, mid = ready_to_approve(limpo, provider, "Revisar isto")
     sql(limpo, """UPDATE check_runs SET status = 'succeeded', result = result || '{"warnings": [{"rule": "irreversible"}]}'
                   WHERE migration_id = %s""", (mid,))
     [w] = waiting(client_as(limpo, 1002), "review")
@@ -66,15 +65,18 @@ def test_fila_so_para_quem_aprova_e_sem_a_propria(limpo, provider):  # noqa: F81
     assert waiting(client_as(limpo, 1002), "review") == []
 
 
-def test_merge_e_versao_aberta_so_para_quem_mergeia(limpo, provider):  # noqa: F811
+def test_aprovada_de_antes_e_versao_aberta_para_quem_pode(limpo, provider):  # noqa: F811
     dba = client_as(limpo, 1002)
-    a, _ = approved(limpo, provider, "Mergear isto", jira="DB-777")
+    a, _ = ready_to_approve(limpo, provider, "Pôr na versão", jira="DB-777")
+    sql(limpo, "UPDATE requests SET status = 'approved' WHERE id = %s", (a,))
     assert a in [w["request_id"] for w in waiting(dba, "merge")]
     assert waiting(login(limpo), "merge") == []
-    assert merge(dba, a).status_code == 200
+    sql(limpo, "UPDATE requests SET status = 'awaiting_dba' WHERE id = %s", (a,))
+    assert approve(dba, a).status_code == 200
+    assert waiting(dba, "merge") == []
     [rel] = [w for w in waiting(dba, "close_release") if w["jira_key"] == "DB-777"]
     assert rel["count"] == 1
-    assert "merged" in [e["kind"] for e in overview(dba)["events"]]
+    assert "approved" in [e["kind"] for e in overview(dba)["events"]]
 
 
 def test_deploy_respeita_ordem_e_permissao(limpo):

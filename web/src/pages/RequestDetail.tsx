@@ -80,7 +80,7 @@ export function RequestDetail() {
     ?? (req.mode === "sql" ? (req.input as { rollback_sql?: string }).rollback_sql ?? null : null);
   const irreversible = (latest?.warnings ?? []).some((w) => w.rule === "irreversible");
 
-  async function merge() {
+  async function enterRelease() {
     setNotice(null);
     try { setReq(await api.merge(req!.id)); }
     catch (e) { setNotice((e as Error).message); }
@@ -142,8 +142,8 @@ export function RequestDetail() {
                 : <>Mergeada na <strong>versão aberta{req.jira ? ` da ${req.jira.key}` : ""}</strong></>}
               {" "}(commit <code>{latest.merge_commit_sha?.slice(0, 10)}</code>).</div>
           )}
-          {latest?.check_outdated && (
-            <div className="alert warn">Check desatualizado: houve merge depois do último check. Use "Rodar checks" antes de decidir.</div>
+          {latest?.check_outdated && !inProgress(req) && ["awaiting_dba", "approved"].includes(req.status) && (
+            <div className="alert warn">Check desatualizado: a main ou a versão da demanda mudou depois dele. Use "Rodar checks" para poder aprovar.</div>
           )}
           <LiveCheck run={run} />
           {inProgress(req) && run?.status !== "running" && run?.status !== "queued" && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
@@ -154,14 +154,19 @@ export function RequestDetail() {
         </div>
 
         <aside className="actions" aria-label="Ações">
-          {me?.can_merge && req.status === "approved" && <HoldButton label="Segure para fazer merge" onConfirm={merge} />}
+          {/* Só quem foi aprovada antes de a aprovação já pôr na versão fica em `approved`. */}
+          {me?.can_approve && req.status === "approved" && (
+            <HoldButton label="Segure para pôr na versão" disabled={latest?.check_outdated || latest?.latest_check_status !== "succeeded"}
+              onConfirm={enterRelease} />
+          )}
           {canEdit && <Link className="button block" to={`/requests/${req.id}/edit`}>Corrigir</Link>}
           {req.jira && <JiraCard jira={req.jira} baseUrl={jiraBase} />}
 
           {canDecide && latest && (
             <section className="panel">
               <p className="eyebrow">Decisão do DBA</p>
-              <DecisionForm migrationId={latest.id} warnings={latest.warnings ?? []} onDone={load} ownRequest={isRequester && !me?.can_self_approve} />
+              <DecisionForm migrationId={latest.id} warnings={latest.warnings ?? []} onDone={load} ownRequest={isRequester && !me?.can_self_approve}
+                outdated={latest.check_outdated} />
             </section>
           )}
 
@@ -181,7 +186,7 @@ export function RequestDetail() {
             </section>
           )}
 
-          {(req.status === "approved" || latest?.merged_at) && (
+          {(["awaiting_dba", "approved"].includes(req.status) || latest?.merged_at) && (
             <section className="panel">
               <p className="eyebrow">Versão</p>
               <span className="muted">
@@ -191,9 +196,9 @@ export function RequestDetail() {
                     ? <>Na versão aberta{req.jira ? <> da <strong>{req.jira.key}</strong></> : ""}, junto com as outras requisições
                       da demanda. Vai para os bancos depois que alguém fechar a versão em <Link to="/versions">Versões</Link>.</>
                     : req.jira
-                      ? <>No merge, entra na versão da demanda <strong>{req.jira.key}</strong> no escopo <code>{req.scope}</code>:
-                        com a versão aberta, junta-se às outras requisições dela; se já foi fechada, vira um patch (1.2.1).</>
-                      : <>Sem demanda do Jira: no merge vira uma versão própria, já fechada, pendente nos bancos do escopo <code>{req.scope}</code>.</>}
+                      ? <>Aprovada, entra na hora na versão da demanda <strong>{req.jira.key}</strong> no escopo <code>{req.scope}</code>:
+                        a aberta, junto com as outras requisições dela, ou um patch (1.2.1), se a versão já fechou.</>
+                      : <>Sem demanda do Jira: aprovada, vira uma versão própria, já fechada, pendente nos bancos do escopo <code>{req.scope}</code>.</>}
               </span>
             </section>
           )}

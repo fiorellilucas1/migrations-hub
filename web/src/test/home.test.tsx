@@ -39,10 +39,12 @@ describe("home", () => {
     expect(within(stages).getByRole("link", { name: /Esperando o DBA/ })).toHaveAttribute("href", "/review");
     expect(within(stages).getByText("a mais antiga há 2 h")).toBeInTheDocument();
 
+    expect(within(stages).queryByRole("link", { name: /Aprovadas/ })).not.toBeInTheDocument();
+
     const waits = screen.getByRole("region", { name: "Esperando você" });
     expect(within(waits).getByText("#12, dev-ana, há 40 min. Operação irreversível")).toBeInTheDocument();
     expect(within(waits).getByRole("link", { name: "Revisar: Correção de drift em clientea/dev" })).toHaveAttribute("href", "/databases/1#drift");
-    expect(within(waits).getByText("3 requisições mergeadas")).toBeInTheDocument();
+    expect(within(waits).getByText("3 requisições aprovadas")).toBeInTheDocument();
     expect(within(waits).getByText("versões 1.3 e 1.4 já podem ir")).toBeInTheDocument();
     expect(within(waits).getByText("E mais 2.")).toBeInTheDocument();
 

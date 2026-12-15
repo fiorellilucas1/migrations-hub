@@ -1,7 +1,7 @@
 """A home: em que etapa está cada coisa, o que espera por quem abriu, os bancos e o que aconteceu há pouco.
 
 Tudo aqui já existe nas outras telas; a home só junta numa consulta, sem gravar nada. As regras de quem pode o quê são
-as mesmas das rotas que fazem a ação (decidir, mergear, fechar versão, deploy).
+as mesmas das rotas que fazem a ação (decidir, fechar versão, deploy).
 """
 from __future__ import annotations
 
@@ -80,10 +80,12 @@ def _waiting(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any
             if not keep_request(conn, f["id"]):
                 add("drift_fix", f["name"], f["created_at"], target_database_id=f["id"])
 
-    if user["can_merge"]:
+        # Aprovada antes de a aprovação já pôr na versão: falta terminar.
         for r in conn.execute("SELECT id, title, updated_at FROM requests WHERE status = 'approved' ORDER BY updated_at, id"
                               ).fetchall():
             add("merge", r["title"], r["updated_at"], request_id=r["id"])
+
+    if user["can_merge"]:
         for r in conn.execute(
                 """SELECT r.jira_key, r.jira_summary, count(*) AS n, min(m.merged_at) AS since FROM releases r
                    JOIN migrations m ON m.release_id = r.id AND m.merged_at IS NOT NULL
@@ -111,7 +113,7 @@ def _mine(conn: Connection, user: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _events(conn: Connection) -> list[dict[str, Any]]:
-    """O que terminou há pouco: deploys (um por versão e banco), merges, versões fechadas e decisões."""
+    """O que terminou há pouco: deploys (um por versão e banco), versões fechadas e decisões."""
     return conn.execute(
         """SELECT * FROM (
              (SELECT CASE WHEN d.status = 'failed' THEN 'deploy_failed' WHEN d.kind = 'rollback' THEN 'rolled_back'
@@ -123,10 +125,7 @@ def _events(conn: Connection) -> list[dict[str, Any]]:
               WHERE d.status IN ('succeeded', 'failed') AND d.finished_at IS NOT NULL
               GROUP BY 1, 2, 3, t.id ORDER BY at DESC LIMIT %(n)s)
              UNION ALL
-             (SELECT 'merged', r.title, NULL, m.merged_at, r.id, NULL FROM migrations m JOIN requests r ON r.id = m.request_id
-              WHERE m.merged_at IS NOT NULL ORDER BY m.merged_at DESC LIMIT %(n)s)
-             UNION ALL
-             (SELECT 'release_closed', 'Versão ' || release_label(r.id), u.github_login, r.closed_at, NULL, NULL
+             (SELECT 'release_closed', 'Versão ' || release_label(r.id), u.github_login, r.closed_at, NULL::bigint, NULL::bigint
               FROM releases r LEFT JOIN users u ON u.id = r.closed_by
               WHERE r.status = 'closed' AND r.jira_key IS NOT NULL AND r.closed_at IS NOT NULL
               ORDER BY r.closed_at DESC LIMIT %(n)s)
