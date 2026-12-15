@@ -17,7 +17,7 @@ info:
       usuário e senha nem cadastro pelo login. Em `HUB_AUTH_MODE=dev` (local e testes), o login entra
       direto, sem GitHub.
     - Papéis: `viewer`, `dev` e `dba`. Só um `dba` com `can_approve` aprova ou reprova. Criar (`can_create`),
-      merge (`can_merge`) e deploy (`can_deploy_dev`, `_stg`, `_prod`) são permissões próprias, dadas pelo
+      fechar versão (`can_merge`) e deploy (`can_deploy_dev`, `_stg`, `_prod`) são permissões próprias, dadas pelo
       gestor (`can_manage_users`) na tela Gestão.
     - Commits e PRs no repositório de changelogs: o app abre o PR (`hub[bot]`) e o commit sai com a
       pessoa como autora (`<github_id>+<github_login>@users.noreply.github.com`).
@@ -1237,15 +1237,15 @@ paths:
     post:
       tags: [requests]
       operationId: mergeRequest
-      summary: Merge da requisição aprovada
+      summary: Pôr na versão uma requisição aprovada antes
+      deprecated: true
       description: |
-        Pede `can_merge`. Dá o `version_number` (próximo número da sequência, na ordem dos merges), junta a branch
-        na `main` com um commit de merge do hub e, no mesmo commit, atualiza `changelogs/changelog.yaml`
-        com os `include` de todas as versões em ordem. A requisição vai para `merged`. Um merge de cada
-        vez. Se o Git falha, nada é gravado no hub (502).
+        Aprovar já põe a requisição na versão da demanda (`POST /migrations/{id}/decisions`). Isto serve só para
+        quem ficou em `approved` antes dessa mudança: termina a aprovação. Pede `can_approve` e o check em dia. Se o
+        Git falha, nada é gravado no hub (502).
       responses:
         "200":
-          description: Requisição mergeada, com a versão na migration.
+          description: A requisição, já na versão.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RequestDetail" }
@@ -1253,7 +1253,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: A requisição não está `approved`, ou o commit mais recente não tem aprovação do DBA.
+          description: A requisição não está `approved`, o commit mais recente não tem aprovação do DBA, o check não passou ou está desatualizado, ou a versão está fechando.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -1347,6 +1347,11 @@ paths:
         requisição (pode reprovar), a não ser com `can_self_approve`. O motivo é obrigatório nos dois casos. Se o último check tem aviso de
         operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
         commit: um commit novo na requisição volta para a fila.
+
+        Aprovar já põe a requisição na versão da demanda (status `merged`): na aberta, se há uma; numa nova; ou num
+        patch, se a da demanda já fechou. Sem demanda, vira versão própria, fechada na hora. Exige o check em dia
+        (`check_outdated` falso). As outras requisições da mesma versão são testadas de novo. Se o Git falha, nada é
+        gravado (502).
       requestBody:
         required: true
         content:
@@ -1365,11 +1370,12 @@ paths:
         "409":
           description: |
             A migration não está na fila (não é o commit mais recente, o último check não passou, já tem
-            decisão de DBA ou a requisição não está em `awaiting_dba`), ou falta confirmar a operação
-            irreversível.
+            decisão de DBA ou a requisição não está em `awaiting_dba`), o check está desatualizado, a versão da
+            demanda está fechando, ou falta confirmar a operação irreversível.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "502": { $ref: "#/components/responses/BadGateway" }
 
   /versions:
     get:
@@ -1422,11 +1428,26 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, upcoming]
                 properties:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Release" }
+                  upcoming:
+                    type: array
+                    description: |
+                      Demandas com requisição em andamento e nenhuma versão aberta ainda: a versão abre quando a
+                      primeira for aprovada. Vazio com `status=closed`.
+                    items:
+                      type: object
+                      required: [jira_key, jira_summary, scope, pending]
+                      properties:
+                        jira_key: { type: string }
+                        jira_summary: { type: [string, "null"] }
+                        scope: { $ref: "#/components/schemas/Scope" }
+                        pending:
+                          type: array
+                          items: { $ref: "#/components/schemas/ReleasePending" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -1453,21 +1474,68 @@ paths:
       operationId: closeRelease
       summary: Fechar a versão
       description: |
-        Dá o número (major.minor) e um `version_number` para cada requisição, na ordem do merge, e grava o
-        `changelog.yaml` da `main` com elas. Pede `can_merge`. 409 se a versão não está aberta ou não tem requisição.
+        Dá o número (major.minor) e um `version_number` para cada requisição, na ordem em que entraram, e grava o
+        `changelog.yaml` da `main` com elas. Pede `can_merge`.
+
+        Se a `main` do escopo mudou desde o último check da versão, ela volta como `closing`: o hub testa a versão
+        inteira sobre a `main` de agora e fecha sozinho. Se o teste falha, ela volta para `open` com o motivo em
+        `close_error`.
+
+        409 se a versão não está aberta, não tem requisição, ou se a demanda ainda tem requisição em andamento e
+        falta `leave_pending: true`.
       parameters:
         - { name: release_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReleaseClose" }
       responses:
         "200":
-          description: A versão fechada.
+          description: A versão fechada (`closed`), ou em teste para fechar (`closing`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Release" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "502": { $ref: "#/components/responses/BadGateway" }
+
+  /releases/{release_id}/requests/{request_id}/remove:
+    post:
+      tags: [releases]
+      operationId: removeRequestFromRelease
+      summary: Tirar uma requisição da versão aberta
+      description: |
+        A requisição fica `rejected` com o motivo, e quem pediu pode corrigir. É a saída quando a versão não fecha por
+        causa dela. As requisições da demanda em andamento são testadas de novo. Se era a última, a versão aberta
+        deixa de existir. Só DBA com `can_approve`. 409 se a versão não está aberta.
+      parameters:
+        - { name: release_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: request_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: A requisição, reprovada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
   /releases/{release_id}/revert:
     post:
@@ -1476,7 +1544,7 @@ paths:
       summary: Reverter a versão inteira
       description: |
         Cria uma requisição no modo SQL que desfaz todas as requisições da versão, da última para a primeira, com a
-        demanda da versão: no merge, entra como patch dela. Só DBA. 409 se a versão não está fechada ou já tem
+        demanda da versão: na aprovação, entra num patch dela. Só DBA. 409 se a versão não está fechada ou já tem
         reversão.
       parameters:
         - { name: release_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
@@ -2319,7 +2387,7 @@ components:
               type: boolean
               description: Gestor, vê a tela Gestão e muda as permissões dos outros.
             can_create: { type: boolean, description: Pode criar e corrigir requisições. }
-            can_merge: { type: boolean, description: Pode fazer o merge de uma requisição aprovada. }
+            can_merge: { type: boolean, description: Pode fechar versão. }
             can_deploy_dev: { type: boolean, description: Pode fazer deploy e rollback nos bancos de dev. }
             can_deploy_stg: { type: boolean, description: Pode fazer deploy e rollback nos bancos de stg. }
             can_deploy_prod: { type: boolean, description: Pode fazer deploy e rollback nos bancos de prod. }
@@ -3269,8 +3337,9 @@ components:
         check_outdated:
           type: boolean
           description: |
-            O último check rodou antes do merge mais recente, contra uma `main` que já mudou. O recheck
-            automático fica para depois; por enquanto o DBA usa o "testar agora".
+            O último check rodou sobre outra base: depois dele, a `main` do escopo ou a versão aberta da demanda
+            mudou, ou a requisição trocou de demanda. Não dá para aprovar assim. O hub testa de novo sozinho; o DBA
+            também pode usar o "testar agora".
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
     LintFinding:
@@ -3360,13 +3429,32 @@ components:
         request: { $ref: "#/components/schemas/Request" }
         migration: { $ref: "#/components/schemas/Migration" }
 
+    ReleaseClose:
+      type: object
+      additionalProperties: false
+      properties:
+        leave_pending:
+          type: boolean
+          default: false
+          description: Fecha mesmo com requisição da demanda em andamento. Quando aprovada, ela entra num patch.
+
+    ReleasePending:
+      type: object
+      description: Requisição da demanda que ainda não foi aprovada.
+      required: [request_id, title, status, requester]
+      properties:
+        request_id: { type: integer, format: int64 }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/RequestStatus" }
+        requester: { type: string }
+
     Release:
       type: object
       description: |
-        Requisições mergeadas de uma demanda do Jira num escopo. Aberta até alguém fechar; fechada, tem o número
-        (`label`: 1.41, ou 1.41.2 num patch). Sem demanda (`jira_key` nulo), fecha no merge.
-      required: [id, scope, jira_key, jira_summary, status, major, minor, patch, parent_id, label, created_at,
-                 closed_at, closed_by, requests]
+        Requisições aprovadas de uma demanda do Jira num escopo. Aberta até alguém fechar; fechada, tem o número
+        (`label`: 1.41, ou 1.41.2 num patch). Sem demanda (`jira_key` nulo), fecha na aprovação.
+      required: [id, scope, jira_key, jira_summary, status, major, minor, patch, parent_id, parent_label, label,
+                 created_at, closed_at, closed_by, close_error, requests, pending]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         scope: { $ref: "#/components/schemas/Scope" }
@@ -3377,13 +3465,19 @@ components:
         minor: { type: [integer, "null"] }
         patch: { type: integer, description: "0 na versão; 1, 2… nos ajustes depois de fechada." }
         parent_id: { type: [integer, "null"], format: int64, description: "Patch: a versão de que ele é ajuste." }
+        parent_label: { type: [string, "null"], description: "Patch: o rótulo da versão de que ele é ajuste (1.41)." }
         label: { type: [string, "null"], description: "1.41 ou 1.41.2; nulo enquanto aberta." }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         closed_at: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
         closed_by: { type: [string, "null"], description: "Login de quem fechou." }
+        close_error: { type: [string, "null"], description: "Por que o último fechamento não saiu." }
+        pending:
+          type: array
+          description: Requisições da demanda em andamento, que ainda não entraram. Vazio na fechada.
+          items: { $ref: "#/components/schemas/ReleasePending" }
         requests:
           type: array
-          description: As requisições mergeadas, na ordem do merge.
+          description: As requisições aprovadas, na ordem em que entraram.
           items:
             type: object
             required: [migration_id, request_id, title, version_number, merged_at, requester]

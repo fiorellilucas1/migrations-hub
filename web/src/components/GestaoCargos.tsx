@@ -12,7 +12,7 @@ const COLUMNS: { flag: CargoFlag; label: string; long: string; group?: boolean; 
   { flag: "can_create", label: "Criar", long: "Criar" },
   { flag: "can_approve", label: "Aprovar", long: "Aprovar" },
   { flag: "can_self_approve", label: "Auto-aprovar", long: "Aprovar a própria requisição" },
-  { flag: "can_merge", label: "Mergear", long: "Mergear" },
+  { flag: "can_merge", label: "Fechar versão", long: "Fechar versão" },
   { flag: "can_deploy_dev", label: "dev", long: "Deploy em dev", group: true },
   { flag: "can_deploy_stg", label: "stg", long: "Deploy em stg" },
   { flag: "can_deploy_prod", label: "prod", long: "Deploy em prod", tone: "bad" },

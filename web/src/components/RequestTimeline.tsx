@@ -41,7 +41,7 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
       ) });
     }
     if (m.merged_at) {
-      // Fechada no merge (patch ou sem demanda): um evento só. Fechada depois: o merge e o fechamento.
+      // Fechada na hora (sem demanda): um evento só. Fechada depois: o merge e o fechamento.
       const closedLater = !!m.release_closed_at && Date.parse(m.release_closed_at) - Date.parse(m.merged_at) > 1000;
       events.push({ key: `merge-${m.id}`, at: m.merged_at, order: order++, dot: "merge", body: (
         <><strong>{m.release_label && !closedLater ? <>Mergeada na versão {m.release_label}</>

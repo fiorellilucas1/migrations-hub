@@ -353,29 +353,32 @@ describe("fila do DBA", () => {
   });
 });
 
-describe("merge", () => {
-  it("DBA faz o merge de uma aprovada e vê a versão", async () => {
+describe("entrar na versão", () => {
+  it("DBA põe na versão uma aprovada de antes e vê a versão", async () => {
     const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40),
       merged_at: "2026-11-29T18:47:00Z", release_id: 3, release_label: "1.3", release_closed_at: "2026-11-29T18:47:00Z" }] });
     const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail({ status: "approved" }) },
       { method: "POST", path: "/requests/7/merge", body: merged }]);
     renderAt("/requests/7");
-    await hold(await screen.findByRole("button", { name: "Segure para fazer merge" }));
+    await hold(await screen.findByRole("button", { name: "Segure para pôr na versão" }));
     expect(await screen.findByText(/Mergeada na/, { selector: ".alert" })).toHaveTextContent("Mergeada na versão 1.3");
     expect(calls.some((c) => c.method === "POST" && c.path === "/requests/7/merge")).toBe(true);
   });
 
-  it("dev não vê o botão de merge", async () => {
+  it("dev não vê o botão de pôr na versão", async () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "approved" }) }]);
     renderAt("/requests/7");
     await screen.findByRole("heading", { name: /#7/ });
-    expect(screen.queryByRole("button", { name: "Segure para fazer merge" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Segure para pôr na versão" })).not.toBeInTheDocument();
   });
 
-  it("avisa quando o check está desatualizado", async () => {
+  it("com o check desatualizado, avisa e trava o aprovar", async () => {
     fakeApi([...base(BIA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], check_outdated: true }] }) }]);
     renderAt("/requests/7");
     expect(await screen.findByText(/Check desatualizado/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Motivo da decisão"), "ok");
+    expect(screen.getByRole("button", { name: "Segure para aprovar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reprovar" })).toBeEnabled();
   });
 });
 

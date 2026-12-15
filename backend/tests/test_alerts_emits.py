@@ -12,7 +12,7 @@ from app.alerts import emit
 from app.deployer.drift_job import Outcome, emit_check
 from app.worker import publish_one
 from tests.test_api import API, GUIDED_OK, client_as, login, new_request, user_id
-from tests.test_merge import approved, merge, provider  # noqa: F401 (provider é fixture)
+from tests.test_merge import approve, provider, ready_to_approve  # noqa: F401 (provider é fixture)
 from tests.test_notifier import own_conn
 from tests.test_review import client, decide, ready, sql  # noqa: F401 (client é fixture)
 from tests.test_users import make_user
@@ -85,8 +85,8 @@ def test_decisao_do_dba_grava_o_evento_com_quem_decidiu_e_o_motivo(client, rules
     rules("request.approved", "request.rejected_dba")
     bia = user_id(client, 1002)
     ok, mig_ok = ready(client)
-    no, mig_no = ready(client, sha="b")
     assert decide(client_as(client, 1002), mig_ok, reason="Revisado").status_code == 201
+    no, mig_no = ready(client, sha="b")   # depois: aprovar sem demanda fecha uma versão e testa de novo a fila
     assert decide(client_as(client, 1002), mig_no, "rejected", "Falta índice").status_code == 201
     assert names(client, ok) == ["request.approved"] and names(client, no) == ["request.rejected_dba"]
     [ev] = sql(client, "SELECT actor_user_id, payload FROM alert_events WHERE request_id = %s", (no,))
@@ -95,9 +95,9 @@ def test_decisao_do_dba_grava_o_evento_com_quem_decidiu_e_o_motivo(client, rules
 
 def test_merge_grava_o_evento_com_a_versao(client, provider, rules):  # noqa: F811
     rules("request.merged")
-    rid, _ = approved(client, provider, "Para o merge")
-    assert merge(client_as(client, 1002), rid).status_code == 200
-    [ev] = sql(client, "SELECT actor_user_id, payload FROM alert_events WHERE request_id = %s", (rid,))
+    rid, _ = ready_to_approve(client, provider, "Para a versão")
+    assert approve(client_as(client, 1002), rid).status_code == 200
+    [ev] = sql(client, "SELECT actor_user_id, payload FROM alert_events WHERE request_id = %s AND event = 'request.merged'", (rid,))
     assert ev["actor_user_id"] == user_id(client, 1002) and ev["payload"]["version"] >= 1
 
 

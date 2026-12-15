@@ -37,7 +37,7 @@ A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse co
 | Criar, listar e ver requisições e migrations | ✓ | ✓ | ✓ |
 | Corrigir a própria requisição (`PATCH`) | ✓ | ✓ | ✓ |
 | Ver versões, bancos de destino, deploys e a matriz | ✓ | ✓ | ✓ |
-| Fila do DBA, "testar agora" e merge | | ✓ | ✓ |
+| Fila do DBA e "testar agora" | | ✓ | ✓ |
 | Deploy, reverter uma versão e rollback de emergência | | ✓ | ✓ |
 | Aprovar ou reprovar | | | ✓ (não aprova a própria requisição) |
 
@@ -241,7 +241,7 @@ arquivo de novo: o status e a aprovação continuam como estão.
 
 ## `GET /migrations/{id}`
 
-Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings`, `latest_check_status` e `check_outdated` (o último check rodou antes do merge mais recente; rode o "testar agora" antes de decidir).
+Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings`, `latest_check_status` e `check_outdated` (o último check rodou sobre outra base: a `main` do escopo ou a versão aberta da demanda mudou; não dá para aprovar até o novo teste).
 
 ## `GET /review-queue` (DBA)
 
@@ -266,35 +266,53 @@ Cada item vem assim:
 - **`reason`:** obrigatório, e não pode ser só espaços.
 - **`acknowledge_irreversible`:** só importa ao aprovar. Precisa ser `true` quando o último check tem aviso `irreversible`.
 
-**201:** devolve a decisão. A requisição vai para `approved` ou `rejected`.
+**201:** devolve a decisão. Reprovada, a requisição vai para `rejected`. Aprovada, vai para `merged`: na mesma transação, entra na versão da demanda (a aberta, uma nova, ou um patch se a da demanda já fechou; sem demanda, uma versão própria, fechada na hora), e as outras requisições da mesma versão são testadas de novo.
 
 | Erro | Quando |
 | --- | --- |
 | 403 | O usuário não é DBA ou não tem `can_approve`, ou é quem pediu e está tentando **aprovar** (reprovar a própria pode) |
-| 409 | Não é o commit mais recente, o último check não passou, o commit já tem decisão de DBA, a requisição não está em `awaiting_dba` ou falta `acknowledge_irreversible` |
+| 409 | Não é o commit mais recente, o último check não passou, o commit já tem decisão de DBA, a requisição não está em `awaiting_dba`, o check está desatualizado, a versão da demanda está fechando ou falta `acknowledge_irreversible` |
+| 502 | Falha no Git ao aprovar. Nada foi gravado (nem a decisão); dá para tentar de novo |
 
 ## `POST /migrations/{id}/check-runs` (DBA)
 
 O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre, do zero.
 
 - **202:** devolve o check em `queued`, com `requested_by` = o DBA que chamou. Nos checks automáticos, `requested_by` é `null`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `awaiting_checks`, e o resultado do check novo passa a valer para ela.
-- **409:** já existe um check em `queued` ou `running` para esse commit, ou a migration já foi mergeada (os checks valem até o merge: o arquivo já está na `main`, e o runner o incluiria duas vezes). Para mudar uma versão, reverta-a (`POST /versions/{n}/revert`) ou crie uma requisição nova.
+- **409:** já existe um check em `queued` ou `running` para esse commit, ou a migration já foi aprovada (os checks valem até aí: o arquivo já está na `main`, e o runner o incluiria duas vezes). Para mudar uma versão, reverta-a (`POST /versions/{n}/revert`) ou crie uma requisição nova.
 
-## `POST /requests/{id}/merge` (`can_merge`)
+## `GET /releases`
 
-Merge da requisição aprovada. Numa transação só:
-1. pega o próximo número da sequência: a **versão** (inteiro global, na ordem dos merges);
-2. junta a branch na `main` com um commit de merge do `hub[bot]` (`merge: versão N (requisição X)`);
-3. no mesmo commit, atualiza `changelogs/changelog.yaml` com os `include` de todas as versões, em ordem;
-4. grava `version_number`, `merged_at` e `merge_commit_sha` na migration e muda a requisição para `merged`.
+As versões: abertas e fechando primeiro, depois as fechadas, da maior para a menor. Filtros `status` (`open`, `closed`) e `scope`. Cada uma traz `label` (`null` enquanto aberta), `parent_label` (num patch, a versão de que ele é ajuste), `requests` (as aprovadas, na ordem em que entraram), `pending` (as da demanda ainda em andamento) e `close_error` (por que o último fechamento não saiu). `upcoming` traz as demandas com requisição em andamento e nenhuma versão aberta ainda.
 
-Um merge de cada vez (lock no banco). Responde com o detalhe da requisição.
+## `POST /releases/{id}/close` (`can_merge`)
+
+```json
+{ "leave_pending": false }
+```
+
+Fecha a versão: o número (`1.N`, ou `1.N.P` num patch), um `version_number` por requisição e o `changelog.yaml` da `main`. O corpo é opcional.
+
+- **200 com `status: closed`:** o último check já tinha testado a versão inteira sobre a `main` de agora.
+- **200 com `status: closing`:** a `main` do escopo mudou. O runner testa a versão inteira e o worker fecha; acompanhe por `GET /releases/{id}`. Se o teste falha, ela volta para `open` com `close_error`.
 
 | Erro | Quando |
 | --- | --- |
-| 403 | Não é DBA |
-| 409 | A requisição não está `approved`, ou o commit mais recente não tem aprovação do DBA |
+| 403 | Sem `can_merge` |
+| 409 | A versão não está aberta, não tem requisição, ou a demanda tem requisição em andamento e falta `leave_pending: true` |
 | 502 | Falha no Git. Nada foi gravado no hub; dá para tentar de novo |
+
+## `POST /releases/{id}/requests/{request_id}/remove` (DBA com `can_approve`)
+
+```json
+{ "reason": "Conflita com a 1.4" }
+```
+
+Tira a requisição da versão aberta: ela vai para `rejected` com o motivo, e quem pediu pode corrigir. Se era a última, a versão aberta deixa de existir. Responde com o detalhe da requisição. 404 se ela não está na versão; 409 se a versão está fechando ou fechada.
+
+## `POST /requests/{id}/merge` (`can_approve`, obsoleto)
+
+Só para requisição que ficou em `approved` antes de a aprovação já pôr na versão: termina essa aprovação. Pede o check em dia. Responde com o detalhe da requisição.
 
 ## `GET /versions`
 
@@ -383,7 +401,7 @@ Se uma versão falha, ela fica `failed`, com a saída do Liquibase no `log`, e a
 
 ## `POST /versions/{n}/revert` (DBA)
 
-Reverte a versão `n` **para a frente**: cria uma requisição no modo SQL, título `Reverte v<n>: <título>`, mesmo escopo e `reverts_version = n`, com `sql` = o rollback da versão e `rollback_sql` = o SQL dela. No modo SQL, os dois vêm da própria requisição; no modo guiado, do último check que guardou `result.rollback_sql`. Responde **201** com o detalhe da requisição, que segue o caminho normal (publicação, check, aprovação, merge) e vira a próxima versão.
+Reverte a versão `n` **para a frente**: cria uma requisição no modo SQL, título `Reverte v<n>: <título>`, mesmo escopo e `reverts_version = n`, com `sql` = o rollback da versão e `rollback_sql` = o SQL dela. No modo SQL, os dois vêm da própria requisição; no modo guiado, do último check que guardou `result.rollback_sql`. Responde **201** com o detalhe da requisição, que segue o caminho normal (publicação, check, aprovação) e vira a próxima versão.
 
 | Erro | Quando |
 | --- | --- |

@@ -70,7 +70,7 @@ describe("Gestão", () => {
       { method: "PATCH", path: "/users", body: { items: [{ ...ana, can_deploy_dev: true, can_merge: true }] } },
     ]);
     renderAt("/gestao");
-    const merge = await screen.findByRole("switch", { name: "Mergear — dev-ana" });
+    const merge = await screen.findByRole("switch", { name: "Fechar versão — dev-ana" });
     await userEvent.click(merge);
     await userEvent.click(screen.getByRole("switch", { name: "Deploy em dev — dev-ana" }));
     expect(merge).toHaveAttribute("aria-checked", "true");
@@ -130,7 +130,7 @@ describe("Gestão", () => {
     expect(screen.queryByRole("button", { name: "Apagar o cargo dev" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apagar o cargo dev deploy" })).toBeEnabled();
 
-    await userEvent.click(screen.getByRole("switch", { name: "Mergear — cargo dev" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Fechar versão — cargo dev" }));
     expect(screen.getByText("1 cargo alterado · muda as permissões de 3 pessoas")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
     await screen.findByText(/3 pessoas tiveram as permissões atualizadas/);

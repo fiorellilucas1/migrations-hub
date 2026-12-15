@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 800" width="1500" height="800" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Ciclo de vida de uma requisição</title>
-<desc>Cada coluna é uma etapa do fluxo (criar pela tela ou pelo MCP; o escopo é whitelabel ou um cliente; merge e deploy pedem as permissões can_merge e can_deploy do ambiente), com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking (o check roda num banco copiado da v0 do escopo com as versões que valem para ele); ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a approved ou rejected, e pode usar o testar agora, que volta a awaiting_checks. O DBA leva de approved a merged no merge, que dá o número da versão. Um PATCH de quem pediu em generation_failed, rejected, awaiting_dba ou approved volta para awaiting_publish e gera commit novo. Depois do merge, a requisição fica em merged; o deploy tem um status próprio por versão e banco: POST /deployments cria deployments em queued, na ordem dev → stg → prod (fora dela, 409, a menos que um DBA fure com motivo), o hub-deployer leva a running e, ao terminar, a succeeded ou failed; depois de uma falha, os seguintes do mesmo banco ficam canceled. Desfazer uma versão é revertê-la para a frente (POST /versions/N/revert cria uma requisição que vira uma versão nova); o rollback direto é só de emergência.</desc>
+<desc>Cada coluna é uma etapa do fluxo (criar pela tela ou pelo MCP; o escopo é whitelabel ou um cliente; fechar versão e deploy pedem as permissões can_merge e can_deploy do ambiente), com os serviços que agem nela, o que dispara e o que grava. O status dentro da coluna é o que o serviço daquela etapa pega da fila. POST /requests leva a awaiting_publish, ou a generation_failed quando uma regra quebra. O hub-worker leva de awaiting_publish a awaiting_checks (branch e commit). O hub-runner, ao pegar o check, leva a checking (o check roda num banco copiado da v0 do escopo com as versões que valem para ele); ao terminar, a awaiting_dba quando os checks passam, ou a rejected quando reprovam; com erro do hub, volta a awaiting_checks. O DBA leva de awaiting_dba a merged (aprovada, a requisição entra na versão aberta da demanda) ou rejected, e pode usar o testar agora, que volta a awaiting_checks. Fechar a versão testa todas as requisições dela juntas, se a main mudou, e dá o número. Um PATCH de quem pediu em generation_failed, rejected ou awaiting_dba volta para awaiting_publish e gera commit novo. A requisição continua em merged; o deploy tem um status próprio por versão e banco: POST /deployments cria deployments em queued, na ordem dev → stg → prod (fora dela, 409, a menos que um DBA fure com motivo), o hub-deployer leva a running e, ao terminar, a succeeded ou failed; depois de uma falha, os seguintes do mesmo banco ficam canceled. Desfazer uma versão é revertê-la para a frente (POST /versions/N/revert cria uma requisição que vira uma versão nova); o rollback direto é só de emergência.</desc>
 <style>
  .bg{fill:#ffffff}
  .band{fill:#f6f8fa;stroke:#d0d7de}
@@ -76,19 +76,19 @@
 <text class="ct" x="842.0" y="64" text-anchor="middle">hub-api</text>
 <text class="ln" x="769" y="94">/review-queue, /decisions</text>
 <text class="ln" x="769" y="111">&quot;testar agora&quot;</text>
-<text class="ln" x="769" y="128">grava: decisions (dba)</text>
+<text class="ln" x="769" y="128">grava: decisions, versão aberta</text>
 <line x1="765" y1="176" x2="980" y2="176" stroke="#d0d7de" stroke-width="1"/>
 <rect class="band" x="1000" y="14" width="235" height="772" rx="10"/>
-<text class="bt" x="1014" y="38">6. Merge</text>
+<text class="bt" x="1014" y="38">6. Fechar a versão</text>
 <rect class="chip" x="1014" y="50" width="50" height="20" rx="10"/>
 <text class="ct" x="1039.0" y="64" text-anchor="middle">pessoa</text>
 <rect class="chip" x="1070" y="50" width="62" height="20" rx="10"/>
 <text class="ct" x="1101.0" y="64" text-anchor="middle">hub-api</text>
 <rect class="chip" x="1138" y="50" width="62" height="20" rx="10"/>
 <text class="ct" x="1169.0" y="64" text-anchor="middle">hub-git</text>
-<text class="ln" x="1014" y="94">POST /requests/{id}/merge</text>
-<text class="ln" x="1014" y="111">versão N + changelog.yaml</text>
-<text class="ln" x="1014" y="128">grava: version_number, main</text>
+<text class="ln" x="1014" y="94">POST /releases/{id}/close</text>
+<text class="ln" x="1014" y="111">testa a versão inteira, se a</text>
+<text class="ln" x="1014" y="128">main mudou; número + changelog</text>
 <text class="ln" x="1014" y="145">pede can_merge</text>
 <line x1="1010" y1="176" x2="1225" y2="176" stroke="#d0d7de" stroke-width="1"/>
 <rect class="band" x="1245" y="14" width="235" height="772" rx="10"/>
@@ -117,9 +117,9 @@
 <rect class="wait node" x="787.0" y="246" width="170" height="48" rx="24"/>
 <text class="name" x="872" y="275" text-anchor="middle">awaiting_dba</text>
 <rect class="ok node" x="1037.0" y="246" width="160" height="48" rx="24"/>
-<text class="name" x="1117" y="275" text-anchor="middle">approved</text>
+<text class="name" x="1117" y="275" text-anchor="middle">merged</text>
 <rect class="ok node" x="1282.0" y="246" width="160" height="48" rx="24"/>
-<text class="name" x="1362" y="275" text-anchor="middle">merged</text>
+<text class="name" x="1362" y="275" text-anchor="middle">versão fechada</text>
 <rect class="bad node" x="39.5" y="396" width="195" height="48" rx="24"/>
 <text class="name" x="137" y="425" text-anchor="middle" font-size="13.5">generation_failed</text>
 <rect class="bad node" x="672.0" y="491" width="160" height="48" rx="24"/>
@@ -135,7 +135,7 @@
 <line class="arrow" x1="957" y1="270" x2="1035" y2="270" marker-end="url(#h)"/>
 <text class="lbl" x="996" y="260" text-anchor="middle">aprova</text>
 <line class="arrow" x1="1197" y1="270" x2="1280" y2="270" marker-end="url(#h)"/>
-<text class="lbl" x="1238" y="260" text-anchor="middle">merge</text>
+<text class="lbl" x="1238" y="260" text-anchor="middle">fecha versão</text>
 <line class="arrow" x1="137" y1="294" x2="137" y2="394" marker-end="url(#h)"/>
 <text class="lbl" x="147" y="362" text-anchor="start">regra quebrada</text>
 <line class="arrow" x1="640" y1="419" x2="715" y2="489" marker-end="url(#h)"/>
@@ -152,9 +152,8 @@
 <path class="back" d="M137,444 V605 H382 V296" marker-end="url(#hb)"/>
 <path class="back" d="M752,539 V605 H382"/>
 <path class="back" d="M945,294 V605 H752"/>
-<path class="back" d="M1117,294 V605 H945"/>
-<text class="blbl" x="640" y="635" text-anchor="middle">PATCH (só quem pediu): gera de novo, commit novo na mesma branch, a aprovação antiga deixa de valer</text>
-<text class="ln" x="1362" y="314" text-anchor="middle">a requisição fica em merged</text>
+<text class="blbl" x="640" y="635" text-anchor="middle">PATCH (só quem pediu): gera de novo, commit novo na mesma branch</text>
+<text class="ln" x="1362" y="314" text-anchor="middle">a requisição continua em merged</text>
 <line x1="1255" y1="332" x2="1470" y2="332" stroke="#d0d7de" stroke-width="1"/>
 <text class="lbl" x="1362" y="352" text-anchor="middle" font-weight="600">deployments (versão × banco)</text>
 <rect class="run node" x="1307.0" y="378" width="110" height="34" rx="17"/>

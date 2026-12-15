@@ -66,14 +66,20 @@ sequenceDiagram
     rect rgba(156, 54, 181, 0.12)
         Note over P,DC: 5. Revisão do DBA
         P->>API: POST /migrations/#123;id#125;/decisions (quatro olhos, irreversível pede confirmação)
-        API->>DB: INSERT decisions, status approved | rejected
+        API->>DB: INSERT decisions (aprovar exige o check em dia)
+        API->>DB: aprovada: versão da demanda (releases): a aberta, um patch se já fechou, própria sem demanda
+        API->>GIT: push main: merge --no-ff (o changelog.yaml só muda sem demanda)
+        API->>DB: release_id, merge_commit_sha, status merged, testa de novo as outras da mesma versão
     end
     rect rgba(201, 42, 42, 0.12)
-        Note over P,DC: 6. Merge
-        P->>API: POST /requests/#123;id#125;/merge (pede can_merge)
-        API->>DB: nextval(migration_version_seq) → versão N
-        API->>GIT: push main: merge --no-ff + changelogs/changelog.yaml
-        API->>DB: version_number, merge_commit_sha, status merged
+        Note over P,DC: 6. Fechar a versão
+        P->>API: POST /releases/#123;id#125;/close (pede can_merge)
+        API->>DB: já testada inteira sobre a main de agora? Fecha na hora. Senão, status closing
+        R->>CDB: closing: aplica, desfaz e reaplica a versão inteira sobre a main
+        R->>DB: checked_main, ou open com close_error
+        W->>DB: versão 1.N e um version_number por requisição, na ordem em que entraram
+        W->>GIT: commit na main: changelogs/changelog.yaml
+        W->>DB: testa de novo as requisições que partiam da main antiga
     end
     rect rgba(12, 133, 153, 0.12)
         Note over P,DC: 7. Deploy (linear: até a versão N)

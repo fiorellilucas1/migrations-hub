@@ -6,9 +6,9 @@ description: Use quando a pessoa pedir uma mudança de schema de banco (criar ta
 # Hub de migrations
 
 O hub de migrations transforma pedidos de mudança de schema (Postgres) em **requisições**. Cada requisição
-passa por checks automáticos (dry-run, lint, aplicar, desfazer, reaplicar), pela revisão de um DBA, pelo merge
-e pelo deploy, banco a banco. Você só **abre e corrige** requisições, no nome da pessoa. Você não aprova, não
-faz merge, não faz deploy e não roda SQL em banco nenhum.
+passa por checks automáticos (dry-run, lint, aplicar, desfazer, reaplicar), pela aprovação de um DBA (que já a põe na versão
+da demanda do Jira), pelo fechamento da versão e pelo deploy, banco a banco. Você só **abre e corrige** requisições, no nome da pessoa. Você não aprova, não
+fecha versão, não faz deploy e não roda SQL em banco nenhum.
 
 As ferramentas vêm do servidor MCP `hub-migrations`. Se elas não estiverem disponíveis, diga à pessoa para
 conectar o hub em **Integrar ao Claude** (menu do hub) e pare.
@@ -54,5 +54,5 @@ corrigida, faça a prévia e use `corrigir_requisicao` com o `preview_id`.
 ## O que não fazer
 
 - Não crie requisição sem a confirmação da pessoa.
-- Não tente aprovar, fazer merge, deploy ou rodar SQL em banco: não existe ferramenta para isso, de propósito.
+- Não tente aprovar, fechar versão, fazer deploy ou rodar SQL em banco: não existe ferramenta para isso, de propósito.
 - Não mostre nem peça a chave do hub (o token) na conversa.

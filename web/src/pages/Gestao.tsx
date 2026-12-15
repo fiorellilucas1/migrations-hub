@@ -23,7 +23,7 @@ const COLUMNS: { flag: Flag; label: string; group?: boolean; tone?: "bad" }[] = 
   { flag: "can_create", label: "Criar" },
   { flag: "can_approve", label: "Aprovar" },
   { flag: "can_self_approve", label: "Auto-aprovar" },
-  { flag: "can_merge", label: "Mergear" },
+  { flag: "can_merge", label: "Fechar versão" },
   { flag: "can_deploy_dev", label: "dev", group: true },
   { flag: "can_deploy_stg", label: "stg" },
   { flag: "can_deploy_prod", label: "prod", tone: "bad" },
@@ -31,7 +31,7 @@ const COLUMNS: { flag: Flag; label: string; group?: boolean; tone?: "bad" }[] = 
   { flag: "is_active", label: "Ativo" },
 ];
 const LONG: Record<Flag, string> = {
-  can_create: "Criar", can_approve: "Aprovar", can_self_approve: "Aprovar a própria requisição", can_merge: "Mergear", can_deploy_dev: "Deploy em dev",
+  can_create: "Criar", can_approve: "Aprovar", can_self_approve: "Aprovar a própria requisição", can_merge: "Fechar versão", can_deploy_dev: "Deploy em dev",
   can_deploy_stg: "Deploy em stg", can_deploy_prod: "Deploy em prod", can_manage_users: "Gestor", is_active: "Ativo",
 };
 

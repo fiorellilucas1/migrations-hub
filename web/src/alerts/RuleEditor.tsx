@@ -533,7 +533,7 @@ function WhenStep({ draft, ev, catalog, scopes, patch, onEvent }: {
       {has("requester_without_merge") && (
         <label className="inline"><input type="checkbox" checked={c.requester_without_merge}
           onChange={(e) => setC({ requester_without_merge: e.target.checked })} />
-          Só quando quem pediu não pode fazer merge</label>
+          Só quando quem pediu não pode fechar versão</label>
       )}
       <div className="row" style={{ gap: 8 }}>
         <Switch checked={draft.enabled} label="Regra ativa" onChange={(enabled) => patch({ enabled })} />

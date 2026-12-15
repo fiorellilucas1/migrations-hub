@@ -265,7 +265,7 @@ def test_repetidos_saem_das_listas():
     ({"template": tmpl(buttons=[{"label": "X", "url": "ftp://a/b"}])}, "precisa começar com https://"),
     ({"template": tmpl(buttons=[{"label": "X", "link": "fila"}] * 6)}, "at most 5"),
     ({"template": tmpl(item="x")}, "linha de item só existe nos eventos em lista"),
-    ({"template": tmpl(description="{{nao_existe}} {{requisicao.id}} {{versao}}")}, "{{nao_existe}}, {{versao}}"),
+    ({"template": tmpl(description="{{nao_existe}} {{requisicao.id}} {{banco}}")}, "{{banco}}, {{nao_existe}}"),
     ({"template": tmpl(footer={"text": "{{outra}}"})}, "{{outra}}"),
     ({"template": tmpl(details=[{"name": "{{x}}", "value": "v"}])}, "{{x}}"),
     ({"template": {"title": " ", "description": "", "content": ""}}, "a mensagem está vazia"),

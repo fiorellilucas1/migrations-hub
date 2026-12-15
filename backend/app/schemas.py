@@ -186,6 +186,14 @@ class DecisionCreate(Strict):
     acknowledge_irreversible: bool = False
 
 
+class ReleaseClose(Strict):
+    leave_pending: bool = False  # fechar mesmo com requisição da demanda em andamento: ela entra num patch depois
+
+
+class ReleaseRemove(Strict):
+    reason: TitleStr  # vira o motivo da reprovação
+
+
 class DriftFixDecision(Strict):
     """Decisão do DBA sobre uma correção de drift. Recusar pede motivo."""
     decision: Literal["approved", "rejected"]

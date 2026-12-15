@@ -9,7 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from ..git import make_provider
-from .run import RunnerConfig, cleanup_leftovers, refresh_scope_schema, run_check_one
+from .run import RunnerConfig, check_release_one, cleanup_leftovers, refresh_scope_schema, run_check_one
 
 log = logging.getLogger("hub.runner")
 
@@ -25,8 +25,10 @@ def main() -> None:
         log.info("runner iniciado (baseline %s)", cfg.baseline_path)
         while True:
             try:
-                # Checks primeiro; com a fila vazia, atualiza o estado do schema de um escopo por volta.
-                worked = run_check_one(hub, provider, cfg) or refresh_scope_schema(cfg, hub, provider)
+                # Versão fechando primeiro (tem alguém esperando, e fechar enfileira novos checks); depois os checks;
+                # com a fila vazia, atualiza o estado do schema de um escopo por volta.
+                worked = (check_release_one(hub, provider, cfg) or run_check_one(hub, provider, cfg)
+                          or refresh_scope_schema(cfg, hub, provider))
             except Exception:
                 log.exception("erro inesperado no runner")
                 worked = False

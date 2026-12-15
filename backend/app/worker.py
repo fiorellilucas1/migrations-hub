@@ -8,6 +8,8 @@ Se o Git falhar, a transação é desfeita, a requisição continua em `awaiting
 `publish_error`, e vai para o fim da fila. Publicar de novo o mesmo conteúdo não cria commit novo,
 então repetir uma tentativa não duplica nada.
 
+Também termina o fechamento das versões que o runner testou (`finish_release_one`).
+
     python -m app.worker
 """
 from __future__ import annotations
@@ -20,7 +22,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from . import alerts, checks
+from . import alerts, checks, releases
 from .generation import GenerationError, generate, slugify
 from .git import GitError, GitProvider, make_provider
 
@@ -115,6 +117,35 @@ def publish_one(conn: Connection, provider: GitProvider, only_request_id: int | 
     return True
 
 
+def finish_release_one(conn: Connection, provider: GitProvider, only_release_id: int | None = None) -> bool:
+    """Fecha a próxima versão que passou no teste inteira. Devolve False se não há nenhuma. Se a `main` do escopo mudou
+    depois do teste, a versão volta para o runner. Se o Git falha, ela reabre com o motivo."""
+    failure: str | None = None
+    with conn.transaction():
+        releases.lock(conn)
+        rel = conn.execute(f"""SELECT {releases.RELEASE_COLUMNS} FROM releases r
+                               WHERE r.status = 'closing' AND r.checked_main IS NOT NULL AND r.id = coalesce(%s, r.id)
+                               ORDER BY r.id LIMIT 1 FOR UPDATE""", (only_release_id,)).fetchone()
+        if rel is None:
+            return False
+        if rel["checked_main"] != releases.main_of(conn, rel["scope"]):
+            conn.execute("UPDATE releases SET checked_main = NULL WHERE id = %s", (rel["id"],))
+            return True
+        user = conn.execute("SELECT id, github_id, github_login, name FROM users WHERE id = %s",
+                            (rel["close_requested_by"],)).fetchone()
+        try:
+            done = releases.finish(conn, provider, rel, user)
+            log.info("versão %s fechada (%s, %s)", releases.label(done), done["jira_key"], done["scope"])
+        except GitError as e:
+            failure = f"Falha no Git: {e}"
+            raise psycopg.Rollback()
+    if failure:
+        log.warning("versão de %s (%s) não fechou: %s", rel["jira_key"], rel["scope"], failure)
+        conn.execute("UPDATE releases SET status = 'open', checked_main = NULL, close_error = %s WHERE id = %s",
+                     (failure, rel["id"]))
+    return True
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     poll = float(os.environ.get("HUB_WORKER_POLL_SECONDS", "2"))
@@ -124,8 +155,7 @@ def main() -> None:
         log.info("worker iniciado (provider %s)", type(provider).__name__)
         while True:
             try:
-                # Publicar requisições primeiro; depois, a v0 dos bancos cadastrados que o deployer já tirou
-                worked = publish_one(conn, provider)
+                worked = finish_release_one(conn, provider) or publish_one(conn, provider)
             except Exception:
                 log.exception("erro inesperado no worker")
                 worked = False
