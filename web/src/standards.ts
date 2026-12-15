@@ -91,13 +91,3 @@ export const how = (r: Standard) =>
 export function stateOf(r: Standard, review: StandardsReview): State {
   return review.findings.some((f) => f.rule === r.key) ? r.level : r.checked ? "ok" : "none";
 }
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** A frase antes do botão de enviar; null quando não há nada conferido. */
-export function summaryOf(review: StandardsReview): { tone: "bad" | "warn" | "ok"; text: string } | null {
-  const errors = review.findings.filter((f) => f.level === "error").length, warnings = review.findings.length - errors;
-  const w = count(warnings, "aviso", "avisos");
-  if (errors) return { tone: "bad", text: `O check vai reprovar: ${count(errors, "erro", "erros")}${warnings ? ` e ${w}` : ""} nos padrões do time.` };
-  if (warnings) return { tone: "warn", text: `${w} nos padrões do time. Dá para enviar; o DBA vai ver.` };
-  return review.rules.some((r) => r.checked) ? { tone: "ok", text: "Dentro dos padrões do time." } : null;
-}

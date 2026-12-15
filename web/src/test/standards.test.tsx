@@ -66,7 +66,7 @@ describe("padrões do time na nova requisição", () => {
     const list = screen.getByRole("region", { name: "Nesta requisição" });
     expect(await within(list).findByText(/Nome do índice \(índice idx_x\)/)).toBeInTheDocument();
     expect(within(list).getByText("aviso")).toBeInTheDocument();
-    expect(screen.getByText(/1 aviso nos padrões do time/)).toBeInTheDocument();
+    expect(screen.queryByText(/nos padrões do time/)).not.toBeInTheDocument();   // já está na operação, não repete embaixo
     expect(screen.getByRole("button", { name: "Criar requisição" })).toBeEnabled();   // avisa, não bloqueia
 
     await userEvent.click(within(list).getByRole("button", { name: "Usar ix_member_name" }));
@@ -90,7 +90,8 @@ describe("padrões do time na nova requisição", () => {
     expect(within(panel).queryByText("Nome do índice")).not.toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Ver todos" }));
     expect(within(panel).getByText("Nome do índice")).toBeInTheDocument();
-    expect(await screen.findByText(/^O check vai reprovar: 1 erro/)).toBeInTheDocument();
+    expect(within(panel).getByRole("img", { name: "Erro" })).toBeInTheDocument();
+    expect(screen.queryByText(/nos padrões do time/)).not.toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.path === "/lint/review").at(-1)!.body).toEqual({ sql: "CREATE FUNCTION f()" }));
   });
 

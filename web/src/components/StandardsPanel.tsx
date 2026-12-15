@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { how, stateOf, summaryOf, type State } from "../standards";
+import { how, stateOf, type State } from "../standards";
 import type { StandardsReview } from "../types";
 
 const MARK: Record<State, { mark: string; word: string }> = {
@@ -38,13 +38,13 @@ export function StandardsPanel({ review }: { review: StandardsReview }) {
   );
 }
 
-/** O resumo antes do botão de enviar, nos dois modos. Só avisa: quem reprova é o check. */
+/** Antes do botão de enviar, nos dois modos: só o que não aparece em cima. Os avisos e erros já estão na operação ou no painel. */
 export function StandardsSummary({ review, later = 0 }: { review: StandardsReview; later?: number }) {
   if (review.error) return <div className="alert warn small" role="status">Não deu para conferir os padrões do time: {review.error}</div>;
-  const s = summaryOf(review);
+  const ok = !review.findings.length && review.rules.some((r) => r.checked);
   return (
     <>
-      {s && <div className={`alert ${s.tone} small`} role="status">{s.text}</div>}
+      {ok && <div className="alert ok small" role="status">Dentro dos padrões do time.</div>}
       {later > 0 && <span className="muted small">{later === 1 ? "1 regra só é conferida" : `${later} regras só são conferidas`} no check.</span>}
     </>
   );
