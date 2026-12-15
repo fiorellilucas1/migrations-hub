@@ -19,9 +19,10 @@ const DATA: Overview = {
   ],
   waiting_total: 6,
   mine: [
-    { id: 1, title: "E-mail", status: "merged", updated_at: ago(60), release_label: "1.2", missing_targets: 0 },
-    { id: 2, title: "Índice", status: "merged", updated_at: ago(60), release_label: "1.4", missing_targets: 3 },
-    { id: 3, title: "Endereço", status: "awaiting_dba", updated_at: ago(60), release_label: null, missing_targets: null },
+    { id: 1, title: "E-mail", status: "merged", retesting: false, updated_at: ago(60), release_label: "1.2", missing_targets: 0 },
+    { id: 2, title: "Índice", status: "merged", retesting: false, updated_at: ago(60), release_label: "1.4", missing_targets: 3 },
+    { id: 3, title: "Endereço", status: "awaiting_dba", retesting: false, updated_at: ago(60), release_label: null, missing_targets: null },
+    { id: 5, title: "Telefone", status: "awaiting_dba", retesting: true, updated_at: ago(60), release_label: null, missing_targets: null },
   ],
   targets: TARGETS,
   events: [{ kind: "deployed", title: "1.4 em clientea/dev", who: "dba-bia", at: ago(18), request_id: null, target_database_id: 1 },
@@ -52,6 +53,8 @@ describe("home", () => {
     expect(within(mine).getByText("em todos os bancos")).toBeInTheDocument();
     expect(within(mine).getByText("falta em 3 bancos")).toBeInTheDocument();
     expect(within(mine).getByText("aguardando DBA")).toBeInTheDocument();
+    // em awaiting_dba, mas sendo testada de novo: fora da fila, aparece como em checks
+    expect(within(mine).getByText("testando de novo")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "O que aconteceu" })).getByText("reprovada pelo check")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "clientea/dev: 1.2, com drift" })).toHaveAttribute("href", "/databases/1");
   });

@@ -57,14 +57,12 @@ def get_migration(migration_id: int, user=Depends(current_user), conn: Connectio
 @router.get("/review-queue")
 def review_queue(limit: int = Query(25, ge=1, le=100), cursor: str | None = None,
                  user=Depends(require_dba), conn: Connection = Depends(get_conn, scope="function")):
-    """Requisições em awaiting_dba cujo commit mais recente passou nos checks e não tem decisão de DBA."""
+    """A view `dba_queue`: em awaiting_dba, o commit mais recente passou nos checks e não tem decisão de DBA."""
     after = _decode(cursor) if cursor else 0
     rows = conn.execute(
         REQUEST_SELECT + """
-        JOIN LATERAL (SELECT max(id) AS id FROM migrations WHERE request_id = r.id) lm ON true
-        WHERE r.status = 'awaiting_dba' AND r.id > %s
-          AND check_batch_status(lm.id) = 'succeeded'
-          AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.migration_id = lm.id AND d.origin = 'dba')
+        JOIN dba_queue q ON q.request_id = r.id
+        WHERE r.id > %s
         ORDER BY r.id LIMIT %s""",
         (after, limit + 1)).fetchall()
     page = rows[:limit]

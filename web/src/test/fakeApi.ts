@@ -37,7 +37,7 @@ export const request = (over: Partial<Request> = {}): Request => ({
   id: 7, requester: { id: 1, github_login: "dev-ana", name: "Ana" }, title: "Adicionar email em member",
   mode: "guided", scope: "whitelabel",
   input: { operations: [{ type: "add_column", table: "iam.member", column: { name: "email", data_type: "varchar(255)", nullable: true, primary_key: false } }] },
-  status: "awaiting_dba", generation_error: null, branch: "migration/7-adicionar-email-em-member", publish_error: null,
+  status: "awaiting_dba", retesting: false, generation_error: null, branch: "migration/7-adicionar-email-em-member", publish_error: null,
   created_via: "web", jira: null,
   created_at: NOW, updated_at: NOW, ...over,
 });

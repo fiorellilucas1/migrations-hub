@@ -119,7 +119,7 @@ export function RequestList() {
                       <span className="muted small">#{r.id}{r.jira && <> · <code>{r.jira.key}</code></>}</span>
                       {r.created_via === "mcp" && <> <span className="badge ai" title="Criada por um cliente de IA (MCP)">via IA</span></>}
                     </td>
-                    <td><StatusBadge status={r.status} /></td>
+                    <td><StatusBadge status={r.status} retesting={r.retesting} /></td>
                     <td><Person login={r.requester.github_login} /></td>
                     <td><code className="badge">{r.scope}</code></td>
                     <td className="muted nowrap" title={fmtTime(r.updated_at)}>{timeAgo(r.updated_at)}</td>

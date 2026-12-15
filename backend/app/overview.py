@@ -12,6 +12,7 @@ from psycopg import Connection
 from . import promotion
 from .drift_keep import keep_request
 from .generation import SHARED
+from .views import RETESTING
 
 WAITING_MAX = 12
 MINE_MAX = 6
@@ -23,10 +24,14 @@ IN_CHECKS = ("awaiting_publish", "awaiting_checks", "checking")
 
 
 def counts(conn: Connection, requester_id: int | None = None) -> dict[str, int]:
-    """Quantas requisições há em cada status."""
-    where, params = ("WHERE requester_id = %s", (requester_id,)) if requester_id else ("", ())
+    """Quantas requisições há em cada status, como a pessoa vê: `awaiting_dba` é a Fila do DBA (a view `dba_queue`),
+    e a awaiting_dba que está sendo testada de novo conta em `checking`. Assim o menu, a home, a lista e a fila dão o
+    mesmo número, e a soma continua sendo o total de requisições."""
+    where, params = ("WHERE r.requester_id = %s", (requester_id,)) if requester_id else ("", ())
     return {r["status"]: r["n"] for r in conn.execute(
-        f"SELECT status, count(*) AS n FROM requests {where} GROUP BY status", params).fetchall()}
+        f"""SELECT CASE WHEN r.status = 'awaiting_dba' AND q.request_id IS NULL THEN 'checking' ELSE r.status END AS status,
+                   count(*) AS n
+            FROM requests r LEFT JOIN dba_queue q ON q.request_id = r.id {where} GROUP BY 1""", params).fetchall()}
 
 
 def _deployable(conn: Connection) -> dict[int, list[str]]:
@@ -63,15 +68,13 @@ def _waiting(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any
 
     if user["role"] == "dba" and user["can_approve"]:
         for r in conn.execute(
-                """SELECT r.id, r.title, u.github_login AS who, coalesce(r.awaiting_dba_since, r.updated_at) AS since,
+                """SELECT r.id, r.title, u.github_login AS who, q.since,
                           coalesce((SELECT c.result->'warnings' @> '[{"rule": "irreversible"}]' FROM check_runs c
-                                    WHERE c.migration_id = lm.id AND c.result IS NOT NULL ORDER BY c.id DESC LIMIT 1),
+                                    WHERE c.migration_id = q.migration_id AND c.result IS NOT NULL ORDER BY c.id DESC LIMIT 1),
                                    false) AS irreversible
-                   FROM requests r JOIN users u ON u.id = r.requester_id
-                   JOIN LATERAL (SELECT max(id) AS id FROM migrations WHERE request_id = r.id) lm ON true
-                   WHERE r.status = 'awaiting_dba' AND check_batch_status(lm.id) = 'succeeded'
-                     AND (r.requester_id <> %s OR %s)
-                   ORDER BY since, r.id""", (user["id"], bool(user["can_self_approve"]))).fetchall():
+                   FROM dba_queue q JOIN requests r ON r.id = q.request_id JOIN users u ON u.id = r.requester_id
+                   WHERE (r.requester_id <> %s OR %s)   -- a própria não espera por quem não pode aprovar a própria
+                   ORDER BY q.since, r.id""", (user["id"], bool(user["can_self_approve"]))).fetchall():
             add("review", r["title"], r["since"], request_id=r["id"], who=r["who"], irreversible=r["irreversible"])
         for f in conn.execute(
                 """SELECT t.id, t.client || '/' || t.environment AS name, f.created_at FROM drift_fixes f
@@ -103,7 +106,7 @@ def _waiting(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any
 def _mine(conn: Connection, user: dict[str, Any]) -> list[dict[str, Any]]:
     """As últimas requisições da pessoa; na mergeada com versão, em quantos bancos ela ainda falta."""
     return conn.execute(
-        """SELECT r.id, r.title, r.status, r.updated_at, release_label(m.release_id) AS release_label,
+        f"""SELECT r.id, r.title, r.status, {RETESTING} AS retesting, r.updated_at, release_label(m.release_id) AS release_label,
                   CASE WHEN m.version_number IS NOT NULL THEN
                     (SELECT count(*) FROM target_databases t WHERE t.is_active AND m.scope IN ('whitelabel', t.client)
                        AND NOT EXISTS (SELECT 1 FROM applied_migrations a
@@ -142,8 +145,7 @@ def build(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any]])
     open_ = conn.execute("""SELECT count(*) AS requests, count(DISTINCT m.release_id) AS releases FROM migrations m
                             JOIN releases r ON r.id = m.release_id WHERE m.merged_at IS NOT NULL AND r.status <> 'closed'"""
                          ).fetchone()
-    oldest = conn.execute("SELECT min(coalesce(awaiting_dba_since, updated_at)) AS at FROM requests WHERE status = 'awaiting_dba'"
-                          ).fetchone()["at"]
+    oldest = conn.execute("SELECT min(since) AS at FROM dba_queue").fetchone()["at"]
     waiting = _waiting(conn, user, targets)
     return {
         "stages": {
