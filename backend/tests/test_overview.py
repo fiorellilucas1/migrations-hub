@@ -33,14 +33,41 @@ def test_pede_login(client):  # noqa: F811
     assert client.get(f"{API}/requests/counts").status_code == 401
 
 
-def test_contagens_de_todas_e_das_minhas(limpo):
+def counts(cli, **params):
+    return cli.get(f"{API}/requests/counts", params=params).json()["counts"]
+
+
+def test_contagens_de_todas_e_das_minhas(limpo, provider):  # noqa: F811
     cli = login(limpo)
-    rid = new_request(cli).json()["id"]
-    sql(limpo, "UPDATE requests SET status = 'awaiting_dba' WHERE id = %s", (rid,))
+    ready_to_approve(limpo, provider, "Na fila")
     other = client_as(limpo, 1002)
-    assert cli.get(f"{API}/requests/counts").json()["counts"]["awaiting_dba"] == 1
-    assert cli.get(f"{API}/requests/counts", params={"mine": True}).json()["counts"]["awaiting_dba"] == 1
-    assert "awaiting_dba" not in other.get(f"{API}/requests/counts", params={"mine": True}).json()["counts"]
+    assert counts(cli)["awaiting_dba"] == 1
+    assert counts(cli, mine=True)["awaiting_dba"] == 1
+    assert "awaiting_dba" not in counts(other, mine=True)
+
+
+def test_testada_de_novo_sai_da_fila_em_todo_lugar(limpo, provider):  # noqa: F811
+    """O recheck depois de um merge mantém o status awaiting_dba: o menu, a home, a lista e a fila contam igual."""
+    dba = client_as(limpo, 1002)
+    a, _ = ready_to_approve(limpo, provider, "Continua na fila")
+    b, mid = ready_to_approve(limpo, provider, "Testando de novo")
+    sql(limpo, "INSERT INTO check_runs (migration_id, status) VALUES (%s, 'queued')", (mid,))   # rodada nova
+
+    queue = [i["request"]["id"] for i in dba.get(f"{API}/review-queue").json()["items"]]
+    assert queue == [a]
+    assert counts(dba)["awaiting_dba"] == 1 and counts(dba)["checking"] == 1
+    o = overview(dba)
+    assert (o["stages"]["awaiting_dba"], o["stages"]["in_checks"]) == (1, 1)
+    assert [w["request_id"] for w in o["waiting"] if w["kind"] == "review"] == [a]
+
+    def listed(status):
+        return {r["id"]: r["retesting"] for r in dba.get(f"{API}/requests", params={"status": status}).json()["items"]}
+    assert listed("awaiting_dba") == {a: False}
+    assert listed("checking") == {b: True}
+    assert dba.get(f"{API}/requests/{b}").json()["retesting"] is True
+
+    sql(limpo, "UPDATE check_runs SET status = 'succeeded', result = '{}' WHERE migration_id = %s AND status = 'queued'", (mid,))
+    assert counts(dba)["awaiting_dba"] == 2 and "checking" not in counts(dba)
 
 
 def test_reprovada_espera_quem_pediu(limpo):

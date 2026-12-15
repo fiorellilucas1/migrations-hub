@@ -967,7 +967,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Quantas requisições há em cada status */
+        /**
+         * Quantas requisições há em cada status
+         * @description `awaiting_dba` é a Fila do DBA (`GET /review-queue`): a requisição em `awaiting_dba` que está sendo testada de
+         *     novo (`retesting`) conta em `checking`. Assim o menu, a home, a lista e a fila dão o mesmo número.
+         *
+         */
         get: operations["getRequestCounts"];
         put?: never;
         post?: never;
@@ -2426,6 +2431,10 @@ export interface components {
             scope: components["schemas"]["Scope"];
             input: components["schemas"]["GuidedInput"] | components["schemas"]["SqlInput"];
             status: components["schemas"]["RequestStatus"];
+            /** @description Em `awaiting_dba`, mas sendo testada de novo (o recheck depois de um merge na mesma base): fica fora da
+             *     Fila do DBA até o teste terminar e conta como em checks.
+             *      */
+            retesting: boolean;
             /** @description Motivo da falha, quando `status` = `generation_failed`. */
             generation_error?: string | null;
             /** @description Branch do PR (`migration/<id>-<slug>`). Nula até a primeira publicação; fixa depois. */
@@ -2520,8 +2529,9 @@ export interface components {
         };
         Overview: {
             stages: {
-                /** @description Publicando, na fila ou rodando os checks. */
+                /** @description Publicando, na fila ou rodando os checks, inclusive as em `awaiting_dba` testadas de novo. */
                 in_checks: number;
+                /** @description Na Fila do DBA (o mesmo número de `GET /review-queue`). */
                 awaiting_dba: number;
                 /** Format: date-time */
                 oldest_awaiting_dba: string | null;
@@ -2561,6 +2571,8 @@ export interface components {
                 id: number;
                 title: string;
                 status: components["schemas"]["RequestStatus"];
+                /** @description Como em `Request.retesting`. */
+                retesting: boolean;
                 updated_at: components["schemas"]["Timestamp"];
                 release_label: string | null;
                 /** @description Em quantos bancos ainda falta. Nulo sem versão. */
@@ -4768,6 +4780,7 @@ export interface operations {
     listRequests: {
         parameters: {
             query?: {
+                /** @description Como nas contagens: `awaiting_dba` é a Fila do DBA, e `checking` inclui as que estão sendo testadas de novo (`retesting`). */
                 status?: components["schemas"]["RequestStatus"];
                 requester_id?: number;
                 scope?: components["schemas"]["Scope"];

@@ -135,7 +135,7 @@ function Mine({ items }: { items: Overview["mine"] }) {
           <li key={r.id} className="card-item">
             <div><Link className="row-title" to={`/requests/${r.id}`}>{r.title}</Link>
               <span className="muted small">#{r.id}{r.release_label ? `, versão ${r.release_label}` : `, ${timeAgo(r.updated_at)}`}</span></div>
-            {r.missing_targets === null ? <StatusBadge status={r.status} />
+            {r.missing_targets === null ? <StatusBadge status={r.status} retesting={r.retesting} />
               : r.missing_targets ? <span className="muted small">falta em {plural(r.missing_targets, "banco", "bancos")}</span>
               : <span className="ok-text small">em todos os bancos</span>}
           </li>

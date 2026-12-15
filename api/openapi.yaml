@@ -1350,6 +1350,9 @@ paths:
       tags: [overview]
       operationId: getRequestCounts
       summary: Quantas requisições há em cada status
+      description: |
+        `awaiting_dba` é a Fila do DBA (`GET /review-queue`): a requisição em `awaiting_dba` que está sendo testada de
+        novo (`retesting`) conta em `checking`. Assim o menu, a home, a lista e a fila dão o mesmo número.
       parameters:
         - { name: mine, in: query, schema: { type: boolean, default: false }, description: Só as de quem chamou. }
       responses:
@@ -1398,6 +1401,7 @@ paths:
         - name: status
           in: query
           schema: { $ref: "#/components/schemas/RequestStatus" }
+          description: "Como nas contagens: `awaiting_dba` é a Fila do DBA, e `checking` inclui as que estão sendo testadas de novo (`retesting`)."
         - name: requester_id
           in: query
           schema: { type: integer, format: int64 }
@@ -3438,7 +3442,7 @@ components:
 
     Request:
       type: object
-      required: [id, requester, title, mode, scope, input, status, created_via, jira, created_at, updated_at]
+      required: [id, requester, title, mode, scope, input, status, retesting, created_via, jira, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         requester: { $ref: "#/components/schemas/UserSummary" }
@@ -3450,6 +3454,11 @@ components:
             - $ref: "#/components/schemas/GuidedInput"
             - $ref: "#/components/schemas/SqlInput"
         status: { $ref: "#/components/schemas/RequestStatus" }
+        retesting:
+          type: boolean
+          description: |
+            Em `awaiting_dba`, mas sendo testada de novo (o recheck depois de um merge na mesma base): fica fora da
+            Fila do DBA até o teste terminar e conta como em checks.
         generation_error:
           type: [string, "null"]
           description: Motivo da falha, quando `status` = `generation_failed`.
@@ -3601,8 +3610,8 @@ components:
           required: [in_checks, awaiting_dba, oldest_awaiting_dba, approved, open_requests, open_releases,
                      pending_deploys, pending_targets]
           properties:
-            in_checks: { type: integer, description: "Publicando, na fila ou rodando os checks." }
-            awaiting_dba: { type: integer }
+            in_checks: { type: integer, description: "Publicando, na fila ou rodando os checks, inclusive as em `awaiting_dba` testadas de novo." }
+            awaiting_dba: { type: integer, description: "Na Fila do DBA (o mesmo número de `GET /review-queue`)." }
             oldest_awaiting_dba: { type: [string, "null"], format: date-time }
             approved: { type: integer, description: Aprovadas antes de a aprovação já pôr na versão. }
             open_requests: { type: integer, description: Aprovadas em versão ainda aberta. }
@@ -3631,11 +3640,12 @@ components:
           type: array
           items:
             type: object
-            required: [id, title, status, updated_at, release_label, missing_targets]
+            required: [id, title, status, retesting, updated_at, release_label, missing_targets]
             properties:
               id: { type: integer, format: int64 }
               title: { type: string }
               status: { $ref: "#/components/schemas/RequestStatus" }
+              retesting: { type: boolean, description: "Como em `Request.retesting`." }
               updated_at: { $ref: "#/components/schemas/Timestamp" }
               release_label: { type: [string, "null"] }
               missing_targets: { type: [integer, "null"], description: Em quantos bancos ainda falta. Nulo sem versão. }

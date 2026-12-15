@@ -520,7 +520,10 @@ Tudo pede `can_manage_users` (403 para os outros).
   anda se quem chamou agir, conforme as permissões dele: `fix_request`, `review`, `drift_fix`, `merge`, `close_release`,
   `deploy`; no máximo 12, com o total em `waiting_total`), `mine` (as últimas requisições dele), `targets` (como em
   `GET /target-databases`) e `events` (os 6 últimos). Reprovada há mais de 30 dias sai do `waiting`.
-- `GET /requests/counts?mine=`: `{counts: {status: n}}`. Status sem requisição não aparece.
+- `GET /requests/counts?mine=`: `{counts: {status: n}}`. Status sem requisição não aparece. `awaiting_dba` é a Fila do
+  DBA (a view `hub.dba_queue`, a mesma do `GET /review-queue`): a requisição em `awaiting_dba` que está sendo testada de
+  novo (`retesting: true` na requisição) conta em `checking`, e o filtro `GET /requests?status=` segue a mesma regra.
+  Assim o menu, a home, a lista e a fila dão o mesmo número.
 
 Enquanto um check roda, `progress` no check traz os passos já terminados (`name`, `status`, `seconds`); no fim volta a
 nulo e vale o `result`.

@@ -202,11 +202,9 @@ def _retry(conn: Connection, row: dict, e: Exception) -> None:
 QUEUE = """
     SELECT r.id, r.title, r.scope, r.awaiting_dba_since, q.reminded_at
     FROM requests r
-    JOIN LATERAL (SELECT max(id) AS id FROM migrations WHERE request_id = r.id) lm ON true
+    JOIN dba_queue fila ON fila.request_id = r.id
     LEFT JOIN dba_queue_reminders q ON q.request_id = r.id AND q.rule_id = %s
-    WHERE r.status = 'awaiting_dba' AND r.awaiting_dba_since IS NOT NULL
-      AND check_batch_status(lm.id) = 'succeeded'
-      AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.migration_id = lm.id AND d.origin = 'dba')
+    WHERE r.awaiting_dba_since IS NOT NULL
     ORDER BY r.awaiting_dba_since, r.id
 """
 

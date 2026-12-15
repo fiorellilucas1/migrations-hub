@@ -690,7 +690,7 @@ docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git log --grap
 docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git show main:changelogs/changelog.yaml
 ```
 
-**Check desatualizado.** Todo check guarda a base em que rodou: a `main` do escopo e as requisições que já estavam na versão aberta. Quando a base muda, não dá para aprovar com aquele check. O hub testa de novo sozinho as requisições afetadas: as da mesma demanda quando uma entra na versão, e as que partem da `main` quando uma versão fecha. Enquanto o teste roda, a requisição sai da Fila do DBA; se reprovar, vai para `rejected`. Trocar a demanda da requisição também testa de novo.
+**Check desatualizado.** Todo check guarda a base em que rodou: a `main` do escopo e as requisições que já estavam na versão aberta. Quando a base muda, não dá para aprovar com aquele check. O hub testa de novo sozinho as requisições afetadas: as da mesma demanda quando uma entra na versão, e as que partem da `main` quando uma versão fecha. Enquanto o teste roda, a requisição sai da Fila do DBA e aparece como **testando de novo** (conta em checks no menu, na home e na lista); se reprovar, vai para `rejected`. Trocar a demanda da requisição também testa de novo.
 
 ### 4.10 Deploy
 

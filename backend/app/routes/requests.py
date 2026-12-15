@@ -16,6 +16,7 @@ from ..generation import GenerationError, generate
 from ..git import GitError
 from ..schema_state import facts_for
 from ..schemas import RequestCreate, RequestUpdate, check_mode
+from ..views import RETESTING
 
 router = APIRouter(prefix="/requests", tags=["requests"])
 
@@ -24,8 +25,9 @@ router = APIRouter(prefix="/requests", tags=["requests"])
 # Corrigir depois de aprovada gera commit novo, e a aprovação antiga deixa de valer.
 EDITABLE = {"generation_failed", "rejected", "awaiting_dba", "approved"}
 
-REQUEST_SELECT = """
-    SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, r.generation_error, r.branch, r.publish_error,
+REQUEST_SELECT = f"""
+    SELECT r.id, r.title, r.mode, r.scope, r.input, r.status, {RETESTING} AS retesting,
+           r.generation_error, r.branch, r.publish_error,
            r.reverts_version, r.schema_facts, r.schema_version, r.created_via, r.created_at, r.updated_at,
            r.jira_issue_key, r.jira_issue_summary, r.reverts_release_id,
            release_label(r.reverts_release_id) AS reverts_release_label,
@@ -47,6 +49,8 @@ def _request_out(row: dict[str, Any]) -> dict[str, Any]:
         "scope": row["scope"],
         "input": row["input"],
         "status": row["status"],
+        # Em awaiting_dba, mas fora da Fila do DBA até o novo teste terminar: conta e filtra como em checks.
+        "retesting": bool(row.get("retesting")),
         "generation_error": row["generation_error"],
         "branch": row["branch"],
         "publish_error": row["publish_error"],
@@ -196,7 +200,11 @@ def list_requests(
     conn: Connection = Depends(get_conn, scope="function"),
 ):
     where, params = [], []
-    if status:
+    if status == "awaiting_dba":   # a Fila do DBA, como nas contagens: sem as que estão sendo testadas de novo
+        where.append(f"r.status = 'awaiting_dba' AND NOT {RETESTING}")
+    elif status == "checking":
+        where.append(f"(r.status = 'checking' OR {RETESTING})")
+    elif status:
         where.append("r.status = %s"); params.append(status)
     if requester_id is not None:
         where.append("r.requester_id = %s"); params.append(requester_id)
