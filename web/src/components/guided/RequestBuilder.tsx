@@ -35,6 +35,19 @@ const isBlank = (v: FormValue) => !v.title.trim() && !v.jira && (v.mode === "sql
   ? !(v.input as SqlInput).sql.trim() && !(v.input as SqlInput).rollback_sql.trim()
   : !(v.input as { operations: GuidedOp[] }).operations.length);
 
+/** Separa os erros da geração: os de uma operação ("operação 1 (create_table): ...") vão para o cartão dela. */
+export function splitErrors(errors: string[], count: number) {
+  const byOp = new Map<number, string[]>();
+  const rest: string[] = [];
+  for (const e of errors) {
+    const m = /^operação (\d+) \([a-z_]+\): ([\s\S]+)$/.exec(e);
+    const i = m ? Number(m[1]) - 1 : -1;
+    if (m && i < count) byOp.set(i, [...(byOp.get(i) ?? []), m[2]]);
+    else rest.push(e);
+  }
+  return { byOp, rest };
+}
+
 const NO_RULES: Standard[] = [];
 function toBody(v: FormValue, rules: Standard[] = NO_RULES): RequestCreate {
   const input = v.mode === "sql" ? v.input as SqlInput : { operations: (v.input as { operations: GuidedOp[] }).operations.map((op) => cleanOp(op, (o) => suggestName(o, rules))) };
@@ -185,12 +198,18 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
   }
 
 
+  // Com erro de geração a requisição nasceria falhada: não deixa enviar, e os padrões do time esperam a correção.
+  const problems = splitErrors(preview && !preview.file ? preview.errors : [], guided?.length ?? 0);
+  const broken = !!preview && !preview.file;
+
   const opList = guided && (
     <>
       {guided.map((op, i) => {
         const def = opDef(op.type)!;
         const open = active === i;
-        const found = review?.findings.filter((f) => f.index === i) ?? [];
+        const wrong = problems.byOp.get(i) ?? [];
+        // O nome que nem gera já tem o erro dele: repetir o aviso do padrão só confunde.
+        const found = wrong.length ? [] : review?.findings.filter((f) => f.index === i) ?? [];
         const named = opDef(op.type)?.suggestName ? suggestName(cleanOp({ ...op, name: "" } as GuidedOp), rules) : "";
         return (
           <div key={i} className={`panel op-card ${open ? "open" : ""}`}>
@@ -205,6 +224,11 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
                 <button type="button" aria-label={`Remover operação ${i + 1}`} onClick={() => remove(i)}>✕</button>
               </span>
             </div>
+            {wrong.length > 0 && (
+              <div className="std-op" role="alert">
+                {wrong.map((e, k) => <div key={k} className="std-note error"><span><span className="badge bad">erro</span> {e}</span></div>)}
+              </div>
+            )}
             {!open && found.length > 0 && (
               <div className="std-op">
                 {found.map((f, k) => (
@@ -291,15 +315,21 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
           </section>
         )}
         {sql && review && review.rules.length > 0 && <StandardsPanel review={review} />}
-        {preview && !preview.file && (
-          <div className="alert warn small" aria-label="Problemas na requisição">{preview.errors.map((e, i) => <div key={i}>{e}</div>)}</div>
+        {broken && (
+          <div className="alert bad small" role="group" aria-label="Problemas na requisição">
+            {problems.rest.map((e, i) => <div key={i}>{e}</div>)}
+            {problems.byOp.size > 0 && (
+              <div>{problems.byOp.size === 1 ? `Corrija a operação ${[...problems.byOp.keys()][0] + 1} para enviar.`
+                : `Corrija as operações ${[...problems.byOp.keys()].map((i) => i + 1).join(", ")} para enviar.`}</div>
+            )}
+          </div>
         )}
         {previewError && <div className="alert warn small">{previewError}</div>}
         {warnUnsaved && (
           <div className="alert warn" role="alert">A operação aberta no schema ainda não foi adicionada. Adicione à requisição ou cancele antes de enviar.</div>
         )}
         {error && <div className="alert bad" role="alert">{error}</div>}
-        {review && review.rules.length > 0 && (sql ? !!sql.sql.trim() : !!guided?.length) && (
+        {!broken && review && review.rules.length > 0 && (sql ? !!sql.sql.trim() : !!guided?.length) && (
           <StandardsSummary review={review} later={guided ? review.rules.filter((r) => r.kind !== "name" && (r.target === "table" || r.target === "any")).length : 0} />
         )}
         {needsJira && <span className="muted small">Vincule a demanda do Jira para enviar.</span>}
@@ -309,7 +339,7 @@ export function RequestBuilder({ initial, editing = false, submitLabel, onSubmit
             <button type="button" className="linklike" onClick={discardDraft}>Limpar</button>
           </span>
         )}
-        <button className="primary block" type="submit" disabled={busy || (!!guided && !guided.length) || needsJira}>{busy ? "Enviando…" : submitLabel}</button>
+        <button className="primary block" type="submit" disabled={busy || broken || (!!guided && !guided.length) || needsJira}>{busy ? "Enviando…" : submitLabel}</button>
       </aside>
     </form>
   );

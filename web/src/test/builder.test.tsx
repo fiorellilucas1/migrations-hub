@@ -84,7 +84,10 @@ describe("construtor da requisição (modo guiado)", () => {
       { method: "POST", path: "/requests/preview", body: { file: null, errors: ["operação 1 (add_column): tipo inválido"] } }]);
     renderAt("/requests/7/edit");
     const box = await screen.findByLabelText("Problemas na requisição");
-    expect(within(box).getByText("operação 1 (add_column): tipo inválido")).toBeInTheDocument();
+    expect(within(box).getByText("Corrija a operação 1 para enviar.")).toBeInTheDocument();
+    // O motivo fica no cartão da operação, sem o prefixo técnico.
+    expect(within(screen.getByRole("region", { name: "Nesta requisição" })).getByText("tipo inválido")).toBeInTheDocument();
+    expect(screen.queryByText(/operação 1 \(add_column\)/)).not.toBeInTheDocument();
     expect(screen.queryByText(/YAML · Liquibase/)).not.toBeInTheDocument();
   });
 
