@@ -7,6 +7,10 @@ export const fmtHour = (s?: string | null) =>
 export const resultOf = (run: CheckRun) => (run.result ?? {}) as CheckResult;
 // `lint` já traz todos os achados (erros e avisos); `warnings` é só o recorte dos avisos.
 export const findingsOf = (run?: CheckRun | null) => (run ? resultOf(run).lint ?? resultOf(run).warnings ?? [] : []);
+/** Quantos achados o lint deu: rodando, o `result` ainda não existe e a conta vem do andamento. */
+export const lintCount = (run: CheckRun) =>
+  (run.result ? findingsOf(run).length : run.progress?.find((s) => s.name === "lint")?.findings ?? 0);
+export const isLive = (run?: CheckRun | null) => run?.status === "running" || run?.status === "queued";
 export const who = (run: CheckRun) => (run.requested_by ? `rodado por ${run.requested_by.github_login}` : "automático");
 
 export type StepTone = "ok" | "warn" | "bad" | "na";
@@ -15,7 +19,7 @@ export type StepTone = "ok" | "warn" | "bad" | "na";
 export function stepTone(step: Pick<CheckStep, "name" | "status">, run: CheckRun): StepTone {
   if (step.status === "failed") return "bad";
   if (step.status === "skipped") return "na";
-  return step.name === "lint" && findingsOf(run).length > 0 ? "warn" : "ok";
+  return step.name === "lint" && lintCount(run) > 0 ? "warn" : "ok";
 }
 
 export const TONE_MARK: Record<StepTone, string> = { ok: "✓", warn: "!", bad: "✗", na: "–" };

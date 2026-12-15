@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveCheck } from "../components/LiveCheck";
 import { GitHubAvatar, initialsOf } from "../components/Person";
 import { timeAgo } from "../time";
 import type { Overview } from "../types";
@@ -95,6 +96,42 @@ describe("check ao vivo", () => {
     const rows = within(live).getAllByRole("listitem");
     expect(rows.map((r) => r.className)).toEqual(["passed", "passed", "now", "", "", ""]);
     expect(rows[0]).toHaveTextContent("preparar0.9 s");
+  });
+
+  it("o lint com achado já aparece como aviso enquanto o check roda", async () => {
+    const run = checkRun({ status: "running", finished_at: null, result: null, progress: [
+      { name: "preparar", status: "passed", seconds: 0.9 }, { name: "dry-run", status: "passed", seconds: 0.4 },
+      { name: "lint", status: "passed", seconds: 0, findings: 1 }] });
+    const d = detail({ status: "checking" });
+    fakeApi([...base(BIA), { path: "/requests/7", body: { ...d, migrations: [{ ...d.migrations[0], check_runs: [run] }] } }]);
+    renderAt("/requests/7");
+    const live = await screen.findByRole("region", { name: "Check ao vivo" });
+    const lint = within(live).getAllByRole("listitem")[2];
+    expect(lint).toHaveClass("warn");
+    expect(lint).toHaveTextContent("1 achado");
+    expect(screen.getByRole("button", { name: "Check #3" }).querySelectorAll(".seg")[2]).toHaveClass("warn");
+  });
+
+  it("quando termina, mostra o resultado e só depois sai; check já terminado não mostra nada", () => {
+    vi.useFakeTimers();
+    try {
+      const running = checkRun({ status: "running", result: null, progress: [] });
+      const ended = checkRun({ status: "succeeded" });
+      const live = () => screen.queryByRole("region", { name: "Check ao vivo" });
+      const { rerender, unmount } = render(<LiveCheck run={running} runs={[running]} />);
+      rerender(<LiveCheck run={ended} runs={[ended]} />);
+      expect(live()).toHaveTextContent("Check passou");
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(live()).toBeNull();
+      // Escolher outro check enquanto este roda não conta como fim.
+      rerender(<LiveCheck run={running} runs={[running]} />);
+      const other = checkRun({ id: 2 });
+      rerender(<LiveCheck run={other} runs={[running, other]} />);
+      expect(live()).toBeNull();
+      unmount();
+      render(<LiveCheck run={ended} runs={[ended]} />);
+      expect(live()).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });
 

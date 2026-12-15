@@ -3851,6 +3851,7 @@ components:
               name: { type: string }
               status: { type: string, enum: [passed, failed, skipped] }
               seconds: { type: number }
+              findings: { type: integer, description: "Só no `lint`: quantos achados, entre erros e avisos." }
         log: { type: [string, "null"] }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         started_at:

@@ -2747,6 +2747,8 @@ export interface components {
                 /** @enum {string} */
                 status: "passed" | "failed" | "skipped";
                 seconds: number;
+                /** @description Só no `lint`: quantos achados, entre erros e avisos. */
+                findings?: number;
             }[] | null;
             log?: string | null;
             created_at: components["schemas"]["Timestamp"];

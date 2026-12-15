@@ -90,8 +90,10 @@ class Outcome:
     base: dict[str, Any] | None = None   # sobre o que o check rodou (releases.check_base)
     on_step: Callable[[list[dict[str, Any]]], None] | None = None   # avisa a cada passo terminado (andamento na tela)
 
-    def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None) -> None:
-        self.steps.append({"name": name, "status": status, "seconds": seconds, "detail": detail})
+    def step(self, name: str, status: str, seconds: float = 0.0, detail: str | None = None,
+             findings: int | None = None) -> None:
+        s = {"name": name, "status": status, "seconds": seconds, "detail": detail}
+        self.steps.append(s if findings is None else {**s, "findings": findings})
         if self.on_step:
             self.on_step(self.steps)
 
@@ -312,7 +314,7 @@ def _save_progress(hub: Connection, check_run_id: int, steps: list[dict[str, Any
     """Os passos já terminados, para a tela mostrar o check ao vivo. É só enfeite: se não gravar, o check segue."""
     try:
         hub.execute("UPDATE check_runs SET progress = %s WHERE id = %s AND status = 'running'",
-                    (Jsonb([{k: s[k] for k in ("name", "status", "seconds")} for s in steps]), check_run_id))
+                    (Jsonb([{k: s[k] for k in ("name", "status", "seconds", "findings") if k in s} for s in steps]), check_run_id))
     except psycopg.Error as e:
         log.warning("não gravei o andamento do check %s: %s", check_run_id, e)
 
@@ -398,7 +400,7 @@ def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job:
                     return out
                 errors = [f for f in out.findings if f["level"] == lint_mod.ERROR]
                 out.step("lint", FAILED if errors else PASSED, 0.0,
-                         "; ".join(f["message"] for f in errors) or None)
+                         "; ".join(f["message"] for f in errors) or None, findings=len(out.findings))
             else:
                 out.step("lint", SKIPPED, 0.0, "sem SQL do dry-run")
 

@@ -152,7 +152,7 @@ export function RequestDetail() {
           {latest?.check_outdated && !inProgress(req) && ["awaiting_dba", "approved"].includes(req.status) && (
             <div className="alert warn">Check desatualizado: a main ou a versão da demanda mudou depois dele. Use "Rodar checks" para poder aprovar.</div>
           )}
-          <LiveCheck run={run} />
+          <LiveCheck run={run} runs={allRuns} />
           {inProgress(req) && run?.status !== "running" && run?.status !== "queued" && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
           <div className="req-center">
             <section className="panel"><Tabs label="Conteúdo da requisição" tabs={tabs} panelClassName="req-tab-body" /></section>

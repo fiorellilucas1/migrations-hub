@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { CheckRun, RequestDetail } from "../types";
-import { batchesOf, batchStatus, findingsOf, fmtHour, fmtTime, pickRun, resultOf, stepTone, who } from "./CheckRunView";
+import { batchesOf, batchStatus, fmtHour, fmtTime, lintCount, pickRun, resultOf, stepTone, who } from "./CheckRunView";
 import { STEPS } from "./LiveCheck";
 import { StatusBadge } from "./StatusBadge";
 
@@ -98,7 +98,7 @@ const RUN_MARK: Record<CheckRun["status"], [string, string]> = {
 };
 
 function CheckCard({ run, selected, onSelect }: { run: CheckRun; selected: boolean; onSelect: () => void }) {
-  const n = findingsOf(run).length;
+  const n = lintCount(run);
   return (
     <button type="button" className={`check-card ${selected ? "selected" : ""}`} aria-pressed={selected}
       aria-label={`Check #${run.id}`} onClick={onSelect}>
@@ -120,7 +120,7 @@ function BatchCard({ batch, selected, onSelect }: { batch: CheckRun[]; selected:
   const ok = batch.filter((r) => r.status === "succeeded").length;
   const running = batch.find((r) => r.status === "running");
   const inside = batch.some((r) => r.id === selected?.id);
-  const n = Math.max(...batch.map((r) => findingsOf(r).length));
+  const n = Math.max(...batch.map((r) => lintCount(r)));
   const label = `Checks #${batch[0].id}–${batch[batch.length - 1].id}`;
   // Nome curto de cada banco: na rodada de um cliente só, o ambiente; na de um ambiente só, o cliente.
   const parts = batch.map((r) => (r.scope ?? "").split(":"));
