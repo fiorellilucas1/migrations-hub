@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { SqlBlock } from "../components/Code";
 import { fmtTime } from "../components/CheckRunView";
 import { DriftBadge, DriftPanel } from "../components/DriftPanel";
 import { HoldButton } from "../components/HoldButton";
+import { ShowMore, useShowMore } from "../components/Pager";
 import { StatusBadge } from "../components/StatusBadge";
 import { useSession } from "../session";
 import { usePageTitle } from "../title";
@@ -12,6 +13,12 @@ import { groupByRelease, groupName, listNames, releaseName } from "../release";
 import type { AppliedMigration, Deployment, DriftCheck, PendingVersion, TargetDatabase } from "../types";
 
 const POLL_MS = 2000;
+/** Quantas versões pendentes e aplicadas aparecem antes do "Mostrar mais". */
+const STEP = 10;
+/** Quantas requisições de uma versão aparecem de cada vez. */
+const REQS_STEP = 5;
+/** Até quantas versões o deploy cita pelo nome. */
+const NAMES_SHOWN = 4;
 const busy = (h: Deployment[]) => h.some((d) => d.status === "queued" || d.status === "running");
 type Msg = { kind: "ok" | "bad"; text: string } | null;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -62,14 +69,17 @@ export function TargetDetail() {
     return () => clearTimeout(t);
   }, [history, load, tries]);
 
+  const pendingGroups = useMemo(() => groupByRelease(pending), [pending]);   // da mais antiga para a mais nova
+  const appliedGroups = useMemo(() => groupByRelease(applied), [applied]);   // da mais nova para a mais antiga
+  const pendingList = useShowMore(useMemo(() => [...pendingGroups].reverse(), [pendingGroups]), STEP);
+  const appliedList = useShowMore(appliedGroups, STEP);
+
   if (error && !target) return <div className="alert bad">{error}</div>;
   if (!target) return <p className="muted">Carregando…</p>;
   const isDba = me?.role === "dba";
   const canDeploy = !!me?.[`can_deploy_${target.environment}`];
   const running = busy(history);
 
-  const pendingGroups = groupByRelease(pending);           // da mais antiga para a mais nova
-  const appliedGroups = groupByRelease(applied);           // da mais nova para a mais antiga
   // Alvo do deploy: a versão pendente escolhida (padrão: a última), pela última requisição dela. Roda tudo da primeira
   // pendente até ela, uma versão inteira por vez.
   const top = deployTo ?? pendingGroups.at(-1)?.last ?? null;
@@ -78,7 +88,7 @@ export function TargetDetail() {
   const blocked = toRun.filter((p) => p.blocked_reason);
   const topGroup = runGroups.at(-1);
   const current = target.current_release ?? (applied.length ? "sem versão" : null);
-  const names = listNames(runGroups.map(groupName));
+  const names = runGroups.length > NAMES_SHOWN ? `${runGroups.length} versões` : listNames(runGroups.map(groupName));
   const latest = appliedGroups[0];
 
   async function run(action: () => Promise<{ items: Deployment[] }>, what: string) {
@@ -125,7 +135,7 @@ export function TargetDetail() {
           {message && <div className={`alert ${message.kind}`}>{message.text}</div>}
 
           <ol className="timeline">
-            {[...pendingGroups].reverse().map((g) => {
+            {pendingList.shown.map((g) => {
               const inRun = top !== null && g.last <= top;
               const isTarget = g === topGroup;
               const name = groupName(g);
@@ -144,10 +154,11 @@ export function TargetDetail() {
                 </li>
               );
             })}
+            {pendingList.hidden > 0 && <li><ShowMore hidden={pendingList.hidden} step={STEP} what="pendentes mais antigas" onClick={pendingList.more} /></li>}
             <li className="tl-current" aria-label="Versão atual do banco">
               <span>VERSÃO ATUAL DO BANCO: {current ?? "nenhuma"}</span>
             </li>
-            {appliedGroups.map((g) => {
+            {appliedList.shown.map((g) => {
               const name = groupName(g);
               const a = g.items[0];
               return (
@@ -173,6 +184,7 @@ export function TargetDetail() {
                 </li>
               );
             })}
+            {appliedList.hidden > 0 && <li><ShowMore hidden={appliedList.hidden} step={STEP} what="aplicadas" onClick={appliedList.more} /></li>}
             {!applied.length && <li className="muted small" style={{ padding: "8px 4px" }}>Nada aplicado pelo hub neste banco.</li>}
           </ol>
 
@@ -190,7 +202,7 @@ export function TargetDetail() {
             <section className="panel deploy-card" aria-label="Deploy">
               <p className="eyebrow">Deploy em {target.client}/{target.environment}</p>
               <div className="from-to mono"><span>{current ?? "—"}</span><span aria-hidden="true">→</span><strong>{groupName(topGroup)}</strong></div>
-              <span>Aplica <strong>{names}</strong> inteira{runGroups.length > 1 ? "s" : ""}: {plural(toRun.length, "requisição", "requisições")}, uma por vez, na ordem.</span>
+              <span>Aplica <strong>{names}</strong>{runGroups.length > NAMES_SHOWN ? <>, da {groupName(runGroups[0])} até a {groupName(topGroup)}</> : ` inteira${runGroups.length > 1 ? "s" : ""}`}: {plural(toRun.length, "requisição", "requisições")}, uma por vez, na ordem.</span>
               <details>
                 <summary>Ver o SQL ({toRun.length})</summary>
                 <div className="stack" style={{ paddingTop: 8 }}>
@@ -257,11 +269,13 @@ export function TargetDetail() {
 
 /** As requisições de uma versão, na ordem em que são aplicadas. */
 function ReleaseRequests({ items }: { items: { migration_id: number; request_id: number; title: string; scope: string }[] }) {
+  const { shown, hidden, more } = useShowMore(items, REQS_STEP);
   return (
     <ul className="tl-reqs">
-      {items.map((p) => (
-        <li key={p.migration_id}><Link to={`/requests/${p.request_id}`}>#{p.request_id} {p.title}</Link> <code className="muted small">{p.scope}</code></li>
+      {shown.map((p) => (
+        <li key={p.migration_id}><Link className="clamp" title={p.title} to={`/requests/${p.request_id}`}>#{p.request_id} {p.title}</Link> <code className="muted small">{p.scope}</code></li>
       ))}
+      {hidden > 0 && <li><button type="button" className="linklike" onClick={more}>+ {hidden} {hidden === 1 ? "requisição" : "requisições"}</button></li>}
     </ul>
   );
 }

@@ -17,6 +17,9 @@ from .requests import _apply_generation, _detail as _req_detail, _load as _req_l
 from .review import require_dba
 from .versions import undo_sql
 
+# Quantas requisições o título da reversão cita: uma versão de carga tinha 80 e o título tomava a tela.
+TITLE_REQUESTS = 5
+
 router = APIRouter(prefix="/releases", tags=["releases"])
 
 
@@ -132,7 +135,9 @@ def revert_release(release_id: int, user=Depends(require_dba), conn: Connection 
                         for m, (undo, _) in reversed(list(zip(migs, pairs))))
     rollback = "\n\n".join(f"-- refaz #{m['request_id']}: {m['title']}\n{redo}" for m, (_, redo) in zip(migs, pairs))
     title = f"Reverte {label}" + (f" ({rel['jira_key']})" if rel["jira_key"] else "") + ": " + \
-        ", ".join(f"#{m['request_id']}" for m in migs)
+        ", ".join(f"#{m['request_id']}" for m in migs[:TITLE_REQUESTS])
+    if len(migs) > TITLE_REQUESTS:   # a lista inteira está no SQL, requisição por requisição
+        title += f" e mais {len(migs) - TITLE_REQUESTS}"
     new_id = conn.execute(
         """INSERT INTO requests (requester_id, title, mode, scope, input, reverts_release_id, jira_issue_key,
                                  jira_issue_summary)

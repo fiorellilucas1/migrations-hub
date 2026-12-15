@@ -78,6 +78,16 @@ def test_rollback_nao_parte_a_versao(clean):
     assert r.status_code == 202 and [d["version_number"] for d in r.json()["items"]] == [v2, v1]
 
 
+def test_titulo_da_reversao_nao_lista_a_versao_inteira(clean):
+    rel, label = release(clean)
+    for c in "abcdefg":
+        in_release(clean, rel, c)
+    r = client_as(clean, 1002).post(f"{API}/releases/{rel}/revert")
+    assert r.status_code == 201, r.text
+    assert r.json()["title"].count("#") == 5 and r.json()["title"].endswith(" e mais 2")
+    assert r.json()["input"]["sql"].count("-- desfaz #") == 7
+
+
 def test_reverter_a_versao_inteira(clean):
     rel, label = release(clean)
     _, m1 = in_release(clean, rel, "a")

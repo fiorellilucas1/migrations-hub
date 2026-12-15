@@ -340,6 +340,8 @@ pre.diff .line.hunk { color: var(--muted); }
 
 /* Matriz de versões (pages/VersionMatrix.tsx). */
 table.matrix th.group { text-align: center; border-bottom: 1px solid var(--line); color: var(--fg); font-size: 13px; }
+/* a versão não espreme e fica à vista ao rolar os bancos de lado */
+table.matrix .version { min-width: 240px; position: sticky; left: 0; z-index: 1; background: var(--panel); }
 table.matrix th.target { text-align: center; white-space: nowrap; }
 table.matrix td.cell { text-align: center; font-family: var(--mono); font-size: 15px; width: 110px; }
 table.matrix td.cell a { display: block; text-decoration: none; color: inherit; }
@@ -626,6 +628,15 @@ a.button.github:hover { color: var(--gh-fg); text-decoration: none; filter: brig
 .queue-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
 .queue-steps li { display: flex; justify-content: space-between; gap: 8px; }
 .queue-baseline { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+/* quem pediu encolhe antes de o aviso cair para a linha de baixo */
+.queue-meta { gap: 6px; flex-wrap: nowrap; }
+.queue-meta > .row { flex: none; }
+.queue-who { min-width: 0; flex: 0 1 auto; }
+/* título longo (reversão de uma versão grande): até 2 linhas; o inteiro fica no hover */
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+.tl-reqs li { display: flex; gap: 6px; align-items: baseline; }
+.queue-search { width: 100%; margin-bottom: 4px; }
 .queue-pager { display: grid; justify-items: center; gap: 8px; padding: 10px 6px 4px; margin-top: 4px; border-top: 1px solid var(--line); }
 .queue-pager button { min-width: 34px; padding: 5px 10px; font-size: 13px; }
 .queue-pager button.current { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
@@ -717,6 +728,9 @@ select.role.changed { border-color: var(--warn-mark); }
 .switch.changed:hover:not(:disabled) { border-color: var(--warn-mark); }
 .switch:disabled { opacity: .45; }
 .pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.pager-pages { display: flex; align-items: center; gap: 6px; }
+.queue-pager .pager-pages { gap: 4px; }
+.show-more { width: 100%; color: var(--accent); border-style: dashed; }
 .pager button { min-width: 34px; padding: 5px 10px; font-size: 13px; }
 .pager button.current { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .savebar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }

@@ -203,6 +203,21 @@ def test_amarelo_abre_uma_correcao_so(hub, provider, rcfg, tdb):  # noqa: F811
     assert fixes(hub, tdb)[-1]["status"] == "superseded"
 
 
+def test_drift_mantido_nao_abre_correcao(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE iam.feng_person ADD COLUMN phone varchar(20);")
+    check = compare(hub, provider, rcfg, tdb)
+    rid = hub.execute("""INSERT INTO requests (requester_id, title, mode, scope, input, status, keeps_drift_target_id,
+                                               keeps_drift_check_id)
+                         SELECT id, 'mantém', 'sql', 'clientea', '{}', 'awaiting_dba', %s, %s FROM users
+                         WHERE github_id = 1002 RETURNING id""", (tdb["id"], check["id"])).fetchone()["id"]
+    try:
+        compare(hub, provider, rcfg, tdb)
+        [f] = fixes(hub, tdb)                               # a que esperava sai, e não abre outra
+        assert f["status"] == "superseded" and f"#{rid}" in f["reason"]
+    finally:
+        hub.execute("DELETE FROM requests WHERE id = %s", (rid,))
+
+
 def test_vermelho_nao_abre_correcao(hub, provider, rcfg, tdb):  # noqa: F811
     run(tdb["target"], "DROP TABLE loy.feng_plan CASCADE;")
     assert compare(hub, provider, rcfg, tdb)["color"] == "red"

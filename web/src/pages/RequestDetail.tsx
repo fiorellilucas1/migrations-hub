@@ -108,7 +108,7 @@ export function RequestDetail() {
       <div className="page-head">
         <span className="crumb"><Link to="/">requisições</Link> / #{req.id}</span>
         <div className="row">
-          <h1>#{req.id} {req.title}</h1>
+          <h1 className="clamp" title={req.title}>#{req.id} {req.title}</h1>
           <StatusBadge status={req.status} />
           {req.created_via === "mcp" && <span className="badge ai" title="Criada por um cliente de IA (MCP), no nome de quem pediu">via IA</span>}
           {irreversible && <span className="badge warn">irreversível</span>}
