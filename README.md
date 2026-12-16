@@ -10,7 +10,7 @@ Protótipo do hub de migrations. O hub cuida do processo de uma migration:
 
 O motor que gera, aplica e registra as migrations é o **Liquibase**.
 
-Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino locais e fictícios. Ainda não existem: o provider do GitHub App (PRs de verdade), o cofre de segredos e o deploy em ondas. Os alertas no Discord são regras que o gestor monta em Gestão → Alertas (evento, canal, cargos, pessoas e a mensagem, com prévia) e dependem de um bot configurado no `.env`.
+Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino locais e fictícios. O repositório das migrations é um Git local ou um repositório no GitHub, com PR por requisição (`HUB_GIT_PROVIDER`). Ainda não existem: o cofre de segredos e o deploy em ondas. Os alertas no Discord são regras que o gestor monta em Gestão → Alertas (evento, canal, cargos, pessoas e a mensagem, com prévia) e dependem de um bot configurado no `.env`.
 
 ## Começar
 

@@ -33,9 +33,9 @@ def app_jwt(app_id: str, private_key: str, now: float | None = None) -> str:
     return jwt.encode({"iat": now - 60, "exp": now + 540, "iss": app_id}, private_key, algorithm="RS256")
 
 
-def _gh(method: str, path: str, token: str) -> httpx.Response:
+def _gh(method: str, path: str, token: str, **kwargs: Any) -> httpx.Response:
     try:
-        return httpx.request(method, f"{API}{path}", timeout=TIMEOUT, headers={
+        return httpx.request(method, f"{API}{path}", timeout=TIMEOUT, **kwargs, headers={
             "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"})
     except httpx.HTTPError as e:

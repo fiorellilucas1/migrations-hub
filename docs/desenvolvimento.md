@@ -15,7 +15,7 @@ backend/
     views.py                montagem das respostas de migration, check e decisão
     routes/                 me, requests (com a prévia), review (fila, decisões, "testar agora"), versions (com a reversão),
                             deployments (bancos, deploy, rollback de emergência, matriz)
-    git/                    GitProvider e o provider local
+    git/                    GitProvider e os providers: local (volume) e github (GitHub, com o volume de espelho)
     worker.py               fila de publicação (hub-worker)
     runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), house (regras da casa), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (conexão cadastrada ou variável de ambiente), run,
@@ -72,7 +72,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_DEV_USER_GITHUB_ID` | Usuário do login no modo dev | `1008` |
 | `HUB_COOKIE_SECURE` | Flag `Secure` do cookie (`false` só em teste por http) | `true` |
 | `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
-| `HUB_GIT_PROVIDER` | Provider do repositório de changelogs (só `local`) | `local` |
+| `HUB_GIT_PROVIDER` | Onde fica o repositório de changelogs: `local` (Git no volume `hub-git`) ou `github` (no GitHub, com PR por requisição). O runner e o deployer usam sempre o volume | `local` |
+| `HUB_GIT_GITHUB_REPO` | Repositório no GitHub, `org/nome`. Obrigatória com `HUB_GIT_PROVIDER=github`, junto com `HUB_GITHUB_APP_ID` e `HUB_GITHUB_APP_PRIVATE_KEY_FILE` | — |
 | `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
 | `HUB_BASELINE_FILE` | Baseline dos checks de escopo sem v0 registrada: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
 | `HUB_BASELINES_DIR` | Transição: pasta com `<cliente>-<ambiente>.sql\|.dump`, usada enquanto o escopo não tem v0 registrada | `./db/seed/baselines` (só README) |

@@ -574,4 +574,4 @@ está vinculada continua. Não há ferramenta de busca no Jira: a IA só usa a c
 ## Rotas do contrato ainda não implementadas
 
 Estas rotas estão em `openapi.yaml`, mas ainda não existem na API; chamar qualquer uma dá 404:
-- `POST /webhooks/github` (provider do GitHub App)
+- `POST /webhooks/github` (não é necessário: o merge é sempre feito pelo hub)

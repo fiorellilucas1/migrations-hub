@@ -22,7 +22,8 @@ class GitProvider(ABC):
     - o commit tem a pessoa como autora e o hub como committer;
     - se `previous_path` é diferente de `file_path`, o arquivo antigo sai da branch;
     - publicar de novo o mesmo conteúdo não cria commit: devolve o commit atual (idempotente);
-    - abre o PR na primeira publicação e devolve sempre o mesmo `pr_url`.
+    - abre o PR na primeira publicação e devolve o mesmo `pr_url` enquanto ele estiver aberto (a correção de uma
+      requisição tirada da versão, com o PR já mergeado, abre outro).
 
     E para o merge:
     - um commit de merge do hub na `main` (nunca fast-forward), com o `changelog.yaml` no mesmo commit;

@@ -94,6 +94,7 @@ services:
       HUB_JIRA_REDIRECT_URI: ${HUB_JIRA_REDIRECT_URI:-}
       # O merge (POST /requests/{id}/merge) escreve na main do repositório de changelogs.
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
+      HUB_GIT_GITHUB_REPO: ${HUB_GIT_GITHUB_REPO:-}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
       # Cifra das senhas dos bancos de destino cadastrados na Gestão (só a API e o deployer têm). Ver .env.example.
       HUB_SECRETS_KEY: ${HUB_SECRETS_KEY:-}
@@ -119,9 +120,14 @@ services:
     environment:
       HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
+      HUB_GIT_GITHUB_REPO: ${HUB_GIT_GITHUB_REPO:-}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
+      # Só com HUB_GIT_PROVIDER=github: push e PR com a credencial do GitHub App.
+      HUB_GITHUB_APP_ID: ${HUB_GITHUB_APP_ID:-}
+      HUB_GITHUB_APP_PRIVATE_KEY_FILE: ${HUB_GITHUB_APP_PRIVATE_KEY_FILE:-}
     volumes:
       - hub-git:/var/lib/hub-git
+      - ./secrets:/run/hub-secrets:ro
 
   # Avisos no Discord: DM para quem pediu e lembrete da Fila do DBA no canal. Sem o token do bot, fica parado.
   hub-notifier:
@@ -167,7 +173,8 @@ services:
         condition: service_healthy
     environment:
       HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
-      HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
+      # Só lê: com o repositório no GitHub, o volume é o espelho. Sem a chave do GitHub aqui.
+      HUB_GIT_PROVIDER: local
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
       HUB_CHECK_DB_HOST: check-db
       HUB_CHECK_DB_PASSWORD: ${HUB_CHECK_DB_PASSWORD}
@@ -199,7 +206,8 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
-      HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
+      # Só lê: com o repositório no GitHub, o volume é o espelho. Sem a chave do GitHub aqui.
+      HUB_GIT_PROVIDER: local
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
       HUB_DEPLOY_TIMEOUT: ${HUB_DEPLOY_TIMEOUT:-300}
       HUB_DEPLOY_LOCK_TIMEOUT: ${HUB_DEPLOY_LOCK_TIMEOUT:-10s}

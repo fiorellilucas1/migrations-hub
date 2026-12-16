@@ -47,6 +47,18 @@ GITHUB_VARS = ("HUB_GITHUB_CLIENT_ID", "HUB_GITHUB_CLIENT_SECRET", "HUB_GITHUB_O
                "HUB_GITHUB_APP_ID", "HUB_GITHUB_APP_PRIVATE_KEY_FILE")
 
 
+def read_private_key(key_file: str) -> str:
+    """A chave privada do GitHub App (HUB_GITHUB_APP_PRIVATE_KEY_FILE)."""
+    try:
+        with open(key_file, encoding="utf-8") as f:
+            private_key = f.read()
+    except OSError as e:
+        raise RuntimeError(f"HUB_GITHUB_APP_PRIVATE_KEY_FILE: não deu para ler {key_file} ({e.strerror})") from e
+    if "PRIVATE KEY" not in private_key:
+        raise RuntimeError(f"HUB_GITHUB_APP_PRIVATE_KEY_FILE: {key_file} não é uma chave privada (.pem) do GitHub App")
+    return private_key
+
+
 def load_settings() -> Settings:
     secret = os.environ.get("HUB_SESSION_SECRET", "")
     if len(secret) < 32:
@@ -60,14 +72,7 @@ def load_settings() -> Settings:
             raise RuntimeError(f"HUB_AUTH_MODE=github precisa de {', '.join(missing)}")
     private_key = ""
     if auth_mode == "github":
-        key_file = os.environ["HUB_GITHUB_APP_PRIVATE_KEY_FILE"]
-        try:
-            with open(key_file, encoding="utf-8") as f:
-                private_key = f.read()
-        except OSError as e:
-            raise RuntimeError(f"HUB_GITHUB_APP_PRIVATE_KEY_FILE: não deu para ler {key_file} ({e.strerror})") from e
-        if "PRIVATE KEY" not in private_key:
-            raise RuntimeError(f"HUB_GITHUB_APP_PRIVATE_KEY_FILE: {key_file} não é uma chave privada (.pem) do GitHub App")
+        private_key = read_private_key(os.environ["HUB_GITHUB_APP_PRIVATE_KEY_FILE"])
     dev_user = os.environ.get("HUB_DEV_USER_GITHUB_ID")
     return Settings(
         database_url=os.environ["HUB_DATABASE_URL"],
