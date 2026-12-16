@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SqlPre } from "./Code";
 import { api } from "../api";
 import { CHECKS, ITEM_LABEL, OBJECTS, WITH_TABLE, type Check, type Params } from "../lint";
 import { confirmLeave } from "../unsaved";
@@ -93,8 +94,8 @@ export function GuidedRuleEditor({ rule, object: start, onDirty, onClose, onPatt
             {problem ? <div className="alert warn">{problem}</div> : <strong className="rule-sentence">{example?.name ?? "…"}</strong>}
             {example?.ok && example.bad && (
               <>
-                <div className="rule-example"><p className="ok-text">Passa</p><pre>{example.ok}</pre></div>
-                <div className="rule-example"><p className="bad-text">Acusa</p><pre>{example.bad}</pre><p className="rule-why">{example.why}</p></div>
+                <div className="rule-example"><p className="ok-text">Passa</p><SqlPre sql={example.ok} /></div>
+                <div className="rule-example"><p className="bad-text">Acusa</p><SqlPre sql={example.bad} /><p className="rule-why">{example.why}</p></div>
               </>
             )}
             {example && !example.ok && <span className="muted small">O hub não conseguiu montar um exemplo. Teste num SQL seu, abaixo.</span>}

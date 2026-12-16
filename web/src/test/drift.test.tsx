@@ -189,7 +189,7 @@ describe("drift do banco", () => {
         revert_sql: "ALTER TABLE iam.member DROP COLUMN phone;", renamed: [], cascade: [] }] }), history: [] } }]);
     const panel = await openDrift();
     await userEvent.click(await within(panel).findByText("DDL completo"));
-    const marked = within(panel).getAllByText("phone text").find((el) => el.tagName === "SPAN");
+    const marked = within(panel).getAllByText((_, el) => el?.textContent?.trim() === "phone text").find((el) => el.hasAttribute("data-diff"));
     expect(marked).toHaveAttribute("data-diff", "del");
   });
 

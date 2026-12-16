@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SqlPre } from "../Code";
 
 /** Um nó do documento do Jira (Atlassian Document Format), como a API devolve. */
 export type AdfNode = {
@@ -43,7 +44,10 @@ function Node({ n }: { n: AdfNode }): ReactNode {
     case "taskList": return <ul className="adf-tasks">{kids(n)}</ul>;
     case "taskItem": return <li><input type="checkbox" checked={a.state === "DONE"} readOnly aria-label="Item" /> {kids(n)}</li>;
     case "blockquote": return <blockquote>{kids(n)}</blockquote>;
-    case "codeBlock": return <pre className="code">{(n.content ?? []).map((c) => c.text ?? "").join("")}</pre>;
+    case "codeBlock": {
+      const text = (n.content ?? []).map((c) => c.text ?? "").join("");
+      return /sql/i.test(str(a.language)) ? <SqlPre sql={text} /> : <pre className="code">{text}</pre>;
+    }
     case "rule": return <hr />;
     case "hardBreak": return <br />;
     case "panel": return <div className={`adf-panel ${str(a.panelType)}`}>{kids(n)}</div>;

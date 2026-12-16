@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api } from "../../api";
 import { CodeEditor } from "../CodeEditor";
+import { formatSql } from "../../sqlFormat";
 import { suggestName, type Standard } from "../../standards";
 import { StandardsPanel, StandardsSummary } from "../StandardsPanel";
 import type { GuidedOp, RequestCreate, RequestJira, RequestPreview, ScopeItem, ScopeSchema, SqlInput, StandardsReview, TargetDatabase } from "../../types";
@@ -363,6 +364,8 @@ function SqlEditors({ sql, onChange }: { sql: SqlInput; onChange: (s: SqlInput) 
             {t === "sql" ? "SQL" : "Rollback"} <span className="muted small mono">{count(t === "sql" ? sql.sql : sql.rollback_sql)}</span>
           </button>
         ))}
+        <button type="button" className="format-sql" title="Identa o SQL e o rollback, sem mudar o que eles fazem"
+          onClick={() => onChange({ ...sql, sql: formatSql(sql.sql), rollback_sql: formatSql(sql.rollback_sql) })}>Formatar</button>
         <button type="button" className="split-toggle" aria-pressed={split} onClick={() => setSplit(!split)}>
           {split ? "Uma aba por vez" : "Lado a lado"}
         </button>

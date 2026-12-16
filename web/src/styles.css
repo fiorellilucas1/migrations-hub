@@ -616,7 +616,8 @@ button.linklike { background: none; border: none; padding: 0; color: var(--accen
 .code-editor textarea::placeholder { color: var(--gutter-fg); }
 .code-editor:focus-within { border-color: var(--accent); }
 .sql-editors .tabs { align-items: center; }
-.sql-editors .split-toggle { margin-left: auto; margin-bottom: 4px; padding: 4px 10px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+.sql-editors .format-sql { margin-left: auto; }
+.sql-editors .format-sql, .sql-editors .split-toggle { margin-bottom: 4px; padding: 4px 10px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
 .sql-editors .split-title { padding: 10px 12px; font-weight: 600; }
 .sql-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .sql-split .eyebrow { margin-bottom: 6px; }
@@ -1162,7 +1163,7 @@ button.working > * { position: relative; z-index: 1; }
 .dc-btn { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 16px; border-radius: 8px; background: #4e5058; color: #fff; font-size: 14px; font-weight: 500; }
 .dc-item .dc-btn { height: 28px; padding: 0 12px; font-size: 13px; }
 .drift-ddl { margin: 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.drift-ddl span { display: block; }
+.drift-ddl > span { display: block; }
 .drift-ddl .del { background: var(--bad-bg); color: var(--bad-text); }
 .drift-ddl .add { background: var(--ok-bg); color: var(--ok); }
 
