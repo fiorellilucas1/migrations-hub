@@ -32,10 +32,16 @@ class LocalGitProvider(GitProvider):
         }
 
     def _git(self, *args: str, cwd: Path | None = None) -> str:
-        r = subprocess.run(["git", *args], cwd=cwd, env=self._env(cwd), capture_output=True, text=True, timeout=60)
+        try:
+            r = subprocess.run(["git", *args], cwd=cwd, env=self._env(cwd), capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired as e:
+            raise GitError(f"git {args[0]}: passou de 60 s") from e
         if r.returncode != 0:
             raise GitError(f"git {' '.join(args)}: {r.stderr.strip() or r.stdout.strip()}")
         return r.stdout.strip()
+
+    def _push_main(self, work: Path) -> None:
+        self._git("push", "--quiet", "origin", "main", cwd=work)
 
     def ensure_repo(self) -> None:
         """Cria o repositório bare com um primeiro commit na `main`, se ainda não existe."""
@@ -104,7 +110,7 @@ class LocalGitProvider(GitProvider):
             self._git("add", changelog_path, cwd=w)
             self._git("-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}",
                       "commit", "--quiet", "-m", message, cwd=w)
-            self._git("push", "--quiet", "origin", "main", cwd=w)
+            self._push_main(w)
             return self._git("rev-parse", "HEAD", cwd=w)
 
     def commit_main(self, *, file_path: str, content: str, message: str, author_name: str, author_email: str) -> str:
@@ -120,7 +126,7 @@ class LocalGitProvider(GitProvider):
                 return self._git("log", "-1", "--format=%H", "HEAD", "--", file_path, cwd=w)
             self._git("-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}",
                       "commit", "--quiet", "-m", message, "--author", f"{author_name} <{author_email}>", cwd=w)
-            self._git("push", "--quiet", "origin", "main", cwd=w)
+            self._push_main(w)
             return self._git("rev-parse", "HEAD", cwd=w)
 
     def read_file(self, ref: str, path: str) -> str:

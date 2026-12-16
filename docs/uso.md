@@ -136,6 +136,39 @@ Com `HUB_AUTH_MODE=github`, a tela de login só tem **Entrar com GitHub**. Entra
 
 4. `docker compose up -d hub-api` e entre em `http://127.0.0.1:8080`. No primeiro login você é criado como **leitor** (só vê). Para dar permissão, entre como o usuário inicial (abaixo), abra a aba **Gestão** e troque o seu perfil e as permissões (veja [Gestão de usuários](#gestão-de-usuários)).
 
+### Repositório de changelogs no GitHub
+
+O padrão (`HUB_GIT_PROVIDER=local`) guarda as migrations num Git no volume `hub-git`, sem GitHub: é o uso na sua máquina. Para um ambiente publicar num repositório do GitHub, com um PR por requisição:
+
+1. Na org, crie um repositório **privado e vazio** (sem README, licença nem `.gitignore`), ex.: `hub-changelogs-teste`. Privado porque a v0 de cada cliente também vai para lá.
+2. No GitHub App do login, em *Permissions → Repository permissions*, ponha **Contents: Read and write** e **Pull requests: Read and write**. Depois, na org, aceite as permissões novas (**Settings → GitHub Apps → Configure**) e dê ao app acesso a esse repositório (**Only select repositories**).
+3. Faça uma cópia do volume antes da troca:
+
+   ```bash
+   docker compose exec -T hub-worker tar -C /var/lib/hub-git -cf - changelogs.git > hub-git-backup.tar
+   ```
+
+4. No `.env` (com `HUB_GITHUB_APP_ID` e `HUB_GITHUB_APP_PRIVATE_KEY_FILE` já preenchidos, como no login):
+
+   ```bash
+   HUB_GIT_PROVIDER=github
+   HUB_GIT_GITHUB_REPO=Feng-Teste/hub-changelogs-teste
+   ```
+
+5. `docker compose up -d --build`. Na primeira publicação, aprovação ou v0, o hub leva o histórico do volume para o GitHub com os mesmos commits. Para levar logo e conferir a credencial:
+
+   ```bash
+   docker compose exec hub-worker python -c "from app.git import make_provider; make_provider().ensure_repo(); print('ok')"
+   ```
+
+Cuidados:
+
+- **O merge é só pelo hub.** Um PR mergeado pelo GitHub não muda nada no hub, e a requisição continua esperando aprovação. Se o plano da org permitir, crie uma regra na `main` em que só o app pode dar push.
+- **Não dê push nas branches `migration/*`.** O commit de fora não entra no merge do hub, e a próxima correção da requisição falha até ele sair da branch.
+- **Deixe desligado *Automatically delete head branches*.** Não quebra o hub, mas a correção de uma requisição tirada da versão recria a branch.
+- Requisições publicadas antes da troca ficam sem PR até uma correção; a aprovação funciona igual.
+- O repositório não pode ser trocado por outro com histórico diferente: o hub recusa, para não perder o do volume.
+
 ### Usuário inicial (configurar uma instalação nova)
 
 O hub nasce com o usuário `hub-inicial`, com todas as permissões (DBA que aprova, gestor e "entrar como"), para configurar o pessoal na aba **Gestão**. Ele não tem conta no GitHub nem senha. Para entrar como ele, abra:

@@ -128,7 +128,8 @@ export function RequestDetail() {
             ? <a className="mono" href={`${jiraBase}/browse/${req.jira.key}`} target="_blank" rel="noopener noreferrer">{req.jira.key}</a>
             : <code>{req.jira.key}</code>}</>}
           {req.branch && <> · branch <code>{req.branch}</code></>}
-          {latest && <> · commit <code>{latest.commit_sha.slice(0, 10)}</code></>} · <span title={fmtTime(req.updated_at)}>atualizada {timeAgo(req.updated_at)}</span>
+          {latest && <> · commit <code>{latest.commit_sha.slice(0, 10)}</code></>}
+          {latest?.pr_url?.startsWith("https://") && <> · <a href={latest.pr_url} target="_blank" rel="noopener noreferrer">Ver PR</a></>} · <span title={fmtTime(req.updated_at)}>atualizada {timeAgo(req.updated_at)}</span>
         </span>
       </div>
 

@@ -15,3 +15,6 @@ db/seed/baselines/*
 !db/seed/baselines/README.md
 # Qualquer dump solto no repositório também fica de fora.
 *.dump
+
+# Cópia do volume hub-git (docs/uso.md): tem o schema dos clientes.
+hub-git-backup*.tar

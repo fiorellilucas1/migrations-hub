@@ -354,6 +354,18 @@ describe("fila do DBA", () => {
 });
 
 describe("entrar na versão", () => {
+  it.each([
+    ["https://github.com/Org/changelogs/pull/1", 1],
+    ["local:migration/7-a", 0],
+  ])("Ver PR só aparece com o repositório no GitHub (%s)", async (pr_url, links) => {
+    fakeApi([...base(ANA), { path: "/requests/7", body: detail({ migrations: [{ ...detail().migrations[0], pr_url }] }) }]);
+    renderAt("/requests/7");
+    await screen.findByRole("heading", { name: /#7/ });
+    const found = screen.queryAllByRole("link", { name: "Ver PR" });
+    expect(found).toHaveLength(links);
+    if (links) expect(found[0]).toHaveAttribute("href", pr_url);
+  });
+
   it("DBA põe na versão uma aprovada de antes e vê a versão", async () => {
     const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40),
       merged_at: "2026-11-29T18:47:00Z", release_id: 3, release_label: "1.3", release_closed_at: "2026-11-29T18:47:00Z" }] });

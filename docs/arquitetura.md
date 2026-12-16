@@ -28,6 +28,15 @@ Não há banco de destino no compose: o gestor cadastra os bancos na tela de Ges
 
 O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branches e o fechamento das versões testadas) e a API (aprovação e fechamento, na `main`) escrevem; o runner e o deployer só leem.
 
+Com `HUB_GIT_PROVIDER=github` ([`backend/app/git/github.py`](../backend/app/git/github.py)), o repositório fica no GitHub, com um PR por requisição, e o volume é o espelho dele:
+
+- **`main`**: o hub busca do GitHub antes de escrever; o commit vai primeiro para o GitHub e depois para o espelho.
+- **Branches das requisições**: só vão do hub para o GitHub. Um push de alguém na branch do PR não entra no merge, que junta o commit que o hub gerou e testou.
+- **Runner e deployer**: leem só o espelho. Não têm a chave do GitHub e continuam funcionando se ele cair.
+- **Merge**: sempre pelo hub. O GitHub marca o PR como mergeado quando o commit chega na `main`.
+
+A credencial é a do GitHub App (token da instalação, só para esse repositório), na API e no worker.
+
 ## Login
 
 Só pelo GitHub, sem usuário e senha nem cadastro pelo login ([`backend/app/auth.py`](../backend/app/auth.py), [`backend/app/github_oauth.py`](../backend/app/github_oauth.py)). Em `HUB_AUTH_MODE=github`:
