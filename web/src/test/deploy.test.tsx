@@ -52,10 +52,10 @@ describe("deploy, reverter e emergência (linha do tempo)", () => {
     const card = await screen.findByRole("region", { name: "Deploy" });
     expect(card.querySelector(".from-to")).toHaveTextContent("1.2→1.4");
     expect(within(card).getByRole("button", { name: "Segure para aplicar" })).toBeInTheDocument();
-    expect(within(card).getByText(code("CREATE TABLE iam.v4 (id int);"))).toBeInTheDocument();
+    expect(within(card).getByText(code("CREATE TABLE iam.v4 (\n  id int\n);"))).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Aplicar até a 1.3" }));
     expect(screen.getByRole("button", { name: "Aplicar até a 1.3" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(card).queryByText(code("CREATE TABLE iam.v4 (id int);"))).not.toBeInTheDocument();
+    expect(within(card).queryByText(code("CREATE TABLE iam.v4 (\n  id int\n);"))).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Aplicar até a 1.4" })).toHaveTextContent("fica pendente");
     await hold(within(card).getByRole("button", { name: "Segure para aplicar" }));
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ target_database_id: 1, to_version: 3 });

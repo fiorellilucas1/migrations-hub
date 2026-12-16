@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { formatSql } from "../sqlFormat";
 
 /*
  * Cores no SQL e no diff, sem biblioteca: um tokenizador por regex que só separa comentário, texto,
@@ -69,12 +70,18 @@ export function CopyButton({ text, label = "Copiar o SQL" }: { text: string; lab
   );
 }
 
-/** Bloco de SQL com cores e o botão de copiar. */
+/** SQL identado e colorido, sem moldura nem botão. */
+export function SqlPre({ sql }: { sql: string }) {
+  const text = useMemo(() => formatSql(sql), [sql]);
+  return <pre className="code">{highlightSql(text)}</pre>;
+}
+
+/** Bloco de SQL identado, com cores e o botão de copiar (copia o que está na tela). */
 export function SqlBlock({ sql }: { sql: string }) {
   return (
     <div className="code-box">
-      <pre className="code">{highlightSql(sql)}</pre>
-      <CopyButton text={sql} />
+      <SqlPre sql={sql} />
+      <CopyButton text={formatSql(sql)} />
     </div>
   );
 }

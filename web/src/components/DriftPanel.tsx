@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { SqlBlock } from "./Code";
+import { highlightSql, SqlBlock } from "./Code";
 import { fmtTime } from "./CheckRunView";
 import { HoldButton } from "./HoldButton";
 import { useSession } from "../session";
@@ -233,7 +233,7 @@ function DdlLines({ ddl, other, mark }: { ddl: string | null; other: string | nu
     <pre className="drift-ddl">
       {ddl.split("\n").map((l, i) => {
         const diff = !!l.trim() && !seen.has(norm(l));
-        return <span key={i} className={diff ? mark : undefined} data-diff={diff ? mark : undefined}>{l || "​"}</span>;
+        return <span key={i} className={diff ? mark : undefined} data-diff={diff ? mark : undefined}>{l ? highlightSql(l) : "​"}</span>;
       })}
     </pre>
   );
