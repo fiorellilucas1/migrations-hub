@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { CheckRun, CheckStep } from "../types";
 import { isLive, lintCount, resultOf, stepTone } from "./CheckRunView";
@@ -8,13 +8,14 @@ import { Icon } from "./Icon";
 export const STEPS = ["preparar", "dry-run", "lint", "aplicar", "desfazer", "reaplicar"];
 
 const HOLD_MS = 900;   // o resultado parado na tela, para dar tempo de ler
+const ENTER_MS = 450;
 const LAND_MS = 550;   // a descida até a barra
 const TITLE: Record<CheckRun["status"], string> = {
   running: "Check rodando", queued: "Check na fila", succeeded: "Check passou", failed: "Check reprovado", error: "Erro no check",
 };
 
 /**
- * O check rodando, passo a passo. Quando ele termina, mostra o resultado por um instante e desce até a barra "Passos e
+ * O check rodando, passo a passo. Abre empurrando o que está embaixo quando o check começa com a tela aberta. Quando ele termina, mostra o resultado por um instante e desce até a barra "Passos e
  * log", que é quem conta dali em diante. Só quem foi visto rodando faz isso: abrir um check já terminado não mostra nada.
  */
 export function LiveCheck({ run, runs }: { run: CheckRun | null; runs: CheckRun[] }) {
@@ -31,6 +32,13 @@ export function LiveCheck({ run, runs }: { run: CheckRun | null; runs: CheckRun[
   const shown = isLive(run) ? run : leaving ? ended : null;
 
   const slot = useRef<HTMLDivElement>(null);
+  // Só abre animado se apareceu com a tela já aberta; entrar na página com o check rodando o mostra direto.
+  const visible = !!shown;
+  const wasVisible = useRef(visible);
+  useLayoutEffect(() => {
+    if (visible && !wasVisible.current) open(slot.current);
+    wasVisible.current = visible;
+  }, [visible]);
   useEffect(() => {
     if (!leaving) return;
     let stop = () => {};
@@ -74,6 +82,30 @@ function Panel({ run }: { run: CheckRun }) {
   );
 }
 
+const canAnimate = (el: HTMLElement) =>
+  !!el.animate && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+/** O vão da grade e quem vem depois do painel: o vão não anima com a altura, então eles andam esse pedaço. */
+function below(slot: HTMLElement) {
+  const siblings = [...slot.parentElement!.children];
+  return { gap: parseFloat(getComputedStyle(slot.parentElement!).rowGap) || 0, rest: siblings.slice(siblings.indexOf(slot) + 1) };
+}
+
+/** Abre o painel de cima para baixo, enquanto o que está embaixo desce para dar lugar. */
+function open(slot: HTMLElement | null) {
+  const panel = slot?.firstElementChild;
+  if (!slot || !panel || !canAnimate(slot)) return;
+  const { gap, rest } = below(slot);
+  const { height } = slot.getBoundingClientRect();
+  const timing = { duration: ENTER_MS, easing: "cubic-bezier(.2, .7, .2, 1)" };
+  slot.animate([{ height: "0px" }, { height: `${height}px` }], timing);
+  rest.forEach((el) => el.animate([{ transform: `translateY(${-gap}px)` }, { transform: "none" }], timing));
+  // O corte acompanha a altura; as folgas de 40px são para não cortar a sombra.
+  panel.animate([
+    { clipPath: `inset(-40px -40px ${height}px)`, opacity: 0 },
+    { clipPath: "inset(-40px -40px -40px)", opacity: 1 },
+  ], timing);
+}
+
 /**
  * Leva o painel até a barra "Passos e log" enquanto o que está embaixo sobe para o lugar dele. Devolve como cancelar.
  * Sem animação (movimento reduzido ou navegador sem suporte), só termina.
@@ -81,11 +113,11 @@ function Panel({ run }: { run: CheckRun }) {
 function land(slot: HTMLElement | null, done: () => void): () => void {
   const panel = slot?.firstElementChild as HTMLElement | null | undefined;
   const bar = slot?.parentElement?.querySelector<HTMLElement>(".steps-panel");
-  if (!slot || !panel || !bar || !slot.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+  if (!slot || !panel || !bar || !canAnimate(slot)) {
     done();
     return () => {};
   }
-  const gap = parseFloat(getComputedStyle(slot.parentElement!).rowGap) || 0;
+  const { gap, rest } = below(slot);
   const { top, height } = panel.getBoundingClientRect();
   const to = bar.getBoundingClientRect();
   const dy = to.top - (height + gap) - top;   // a barra também sobe quando o painel sai
@@ -94,9 +126,6 @@ function land(slot: HTMLElement | null, done: () => void): () => void {
 
   // Fora do fluxo, o painel desce inteiro por cima do SQL enquanto o lugar dele fecha.
   Object.assign(panel.style, { position: "absolute", top: "0", left: "0", right: "0", overflow: "hidden" });
-  // O vão da grade não fecha junto com o painel: quem vem depois sobe esse pedaço e, no fim, ele some de vez.
-  const siblings = [...slot.parentElement!.children];
-  const rest = siblings.slice(siblings.indexOf(slot) + 1);
   const anims = [
     slot.animate([{ height: `${height}px` }, { height: "0px" }], timing),
     ...rest.map((el) => el.animate([{ transform: "none" }, { transform: `translateY(${-gap}px)` }], timing)),
