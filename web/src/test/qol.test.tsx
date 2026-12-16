@@ -158,13 +158,13 @@ describe("alterações não salvas na Gestão", () => {
     renderAt("/gestao");
     await userEvent.click(await screen.findByRole("switch", { name: "Fechar versão — dev-ana" }));
     await userEvent.click(screen.getByRole("tab", { name: "Cargos" }));
-    await userEvent.click(screen.getByRole("link", { name: "Matriz" }));
+    await userEvent.click(screen.getByRole("link", { name: "Versões" }));
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(screen.getByText("1 alteração não salva")).toBeInTheDocument();
     confirm.mockReturnValue(true);
     await userEvent.click(screen.getByRole("link", { name: "Requisições" }));
     expect(await screen.findByRole("heading", { name: "Requisições" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: "Matriz" }));   // nada pendente: não pergunta mais
+    await userEvent.click(screen.getByRole("link", { name: "Versões" }));   // nada pendente: não pergunta mais
     expect(confirm).toHaveBeenCalledTimes(3);
   });
 });

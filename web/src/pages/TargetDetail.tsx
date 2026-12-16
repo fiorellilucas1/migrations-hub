@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { DeployBar } from "../components/DeployBar";
 import { SqlBlock } from "../components/Code";
@@ -29,9 +29,16 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function TargetDetail() {
   const id = Number(useParams().id);
+  return <Target key={id} id={id} />;   // outro banco, outra tela: nada do escolhido num vaza para o outro
+}
+
+function Target({ id }: { id: number }) {
+  const [params] = useSearchParams();
+  const wanted = params.get("to");   // a versão que veio no link (da tela de Versões)
   const navigate = useNavigate();
   const { me } = useSession();
   const [target, setTarget] = useState<TargetDatabase | null>(null);
+  const [targets, setTargets] = useState<TargetDatabase[]>([]);
   const [applied, setApplied] = useState<AppliedMigration[]>([]);
   const [pending, setPending] = useState<PendingVersion[]>([]);
   const [history, setHistory] = useState<Deployment[]>([]);
@@ -58,7 +65,7 @@ export function TargetDetail() {
       .then(([t, a, p, h, d]) => {
         const found = t.items.find((x) => x.id === id);
         if (!found) throw new Error(`Banco de destino ${id} não encontrado.`);
-        setError(null); setTarget(found); setApplied(a.items); setPending(p.items); setHistory(h.items); setProgress(d.progress);
+        setError(null); setTarget(found); setTargets(t.items); setApplied(a.items); setPending(p.items); setHistory(h.items); setProgress(d.progress);
         if (busy(d.progress)) setWatched(id);
       })
       .catch((e) => setError(e.message)).finally(() => setTries((n) => n + 1)), [id]);
@@ -84,7 +91,7 @@ export function TargetDetail() {
 
   // Alvo do deploy: a versão pendente escolhida (padrão: a última), pela última requisição dela. Roda tudo da primeira
   // pendente até ela, uma versão inteira por vez.
-  const top = deployTo ?? pendingGroups.at(-1)?.last ?? null;
+  const top = deployTo ?? pendingGroups.find((g) => wanted && g.label === wanted)?.last ?? pendingGroups.at(-1)?.last ?? null;
   const runGroups = pendingGroups.filter((g) => top !== null && g.last <= top);
   const toRun = runGroups.flatMap((g) => g.items);
   const blocked = toRun.filter((p) => p.blocked_reason);
@@ -114,6 +121,7 @@ export function TargetDetail() {
           <h1>{target.client}/{target.environment}</h1>
           <span className={`badge ${target.environment === "prod" ? "env-prod" : ""}`}>{target.environment}</span>
         </div>
+        <TargetPicker target={target} targets={targets} onPick={(t) => navigate(`/databases/${t.id}${tab === "drift" ? "#drift" : ""}`)} />
       </div>
 
       <div className="page-tabs" role="tablist" aria-label="Banco">
@@ -263,6 +271,28 @@ export function TargetDetail() {
       </div>
       )}
     </>
+  );
+}
+
+/** Troca de banco sem voltar para a lista. Se o cliente não tem o ambiente de agora, abre o primeiro dele. */
+function TargetPicker({ target, targets, onPick }: { target: TargetDatabase; targets: TargetDatabase[]; onPick: (t: TargetDatabase) => void }) {
+  if (targets.length < 2) return null;
+  const clients = [...new Set(targets.map((t) => t.client))];
+  const mine = targets.filter((t) => t.client === target.client);
+  return (
+    <div className="v-filters">
+      <label>Cliente
+        <select value={target.client} onChange={(e) => {
+          const of = targets.filter((t) => t.client === e.target.value);
+          onPick(of.find((t) => t.environment === target.environment) ?? of[0]);
+        }}>{clients.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+      </label>
+      <label>Ambiente
+        <select value={target.id} onChange={(e) => onPick(mine.find((t) => t.id === Number(e.target.value))!)}>
+          {mine.map((t) => <option key={t.id} value={t.id}>{t.environment}</option>)}
+        </select>
+      </label>
+    </div>
   );
 }
 

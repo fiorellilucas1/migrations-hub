@@ -42,7 +42,7 @@ db/
 web/                        front (React + Vite + TypeScript)
   src/api-types.ts          tipos gerados do contrato (npm run types); o test.sh confere se estão em dia
   src/api.ts                chamadas à API, erros problem+json viram mensagem
-  src/pages/                Requisições, Nova, Corrigir, Detalhe, Fila do DBA, Versões, Bancos, Detalhe do banco (linha do tempo), Matriz
+  src/pages/                Requisições, Nova, Corrigir, Detalhe, Fila do DBA, Versões, Uma versão, Bancos, Detalhe do banco (linha do tempo)
   src/components/guided/    construtor da requisição: catálogo das operações do modo guiado e a tela em 3 colunas
   src/components/           HoldButton (segurar para confirmar), Tabs, Code (SQL e diff com cores), RunnerLog, CheckRunView, DecisionForm
   src/test/                 Vitest + Testing Library, com a API simulada

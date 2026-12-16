@@ -348,7 +348,8 @@ o Jira, pela API REST v3 (`app/jira_api.py`).
 | Tela Gestão: usuários e permissões | [`backend/app/routes/users.py`](../backend/app/routes/users.py), [`web/src/pages/Gestao.tsx`](../web/src/pages/Gestao.tsx) |
 | Revisão do DBA e "testar agora" | [`backend/app/routes/review.py`](../backend/app/routes/review.py) |
 | Versões, reversão e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
-| Tela Versões: árvore do Git (lida do banco do hub) | [`backend/app/routes/tree.py`](../backend/app/routes/tree.py), [`web/src/pages/GitTree.tsx`](../web/src/pages/GitTree.tsx) |
+| Tela Versões: onde cada versão já chegou, a página de uma versão e as em preparo | [`web/src/pages/Versions.tsx`](../web/src/pages/Versions.tsx), [`web/src/pages/VersionDetail.tsx`](../web/src/pages/VersionDetail.tsx), [`web/src/components/OpenReleases.tsx`](../web/src/components/OpenReleases.tsx), [`web/src/rollout.ts`](../web/src/rollout.ts) |
+| Árvore do Git (lida do banco do hub) | [`backend/app/routes/tree.py`](../backend/app/routes/tree.py) |
 | Bancos de destino, deploy, rollback de emergência e matriz de versões | [`backend/app/routes/deployments.py`](../backend/app/routes/deployments.py), [`backend/app/deployer/`](../backend/app/deployer/) |
 | Drift: diferenças, SQL de volta e conferência pelo catálogo | [`backend/app/drift.py`](../backend/app/drift.py), [`backend/app/schema_catalog.py`](../backend/app/schema_catalog.py) |
 | Drift: comparação no deployer (esperado, foto, volta na cópia, cor), correção aprovada pelo DBA, API e aba Drift | [`backend/app/deployer/drift_job.py`](../backend/app/deployer/drift_job.py), [`backend/app/routes/drift.py`](../backend/app/routes/drift.py), [`web/src/components/DriftPanel.tsx`](../web/src/components/DriftPanel.tsx) |

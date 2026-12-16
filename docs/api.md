@@ -338,7 +338,7 @@ Sem paginação no protótipo.
 
 ## `GET /git-tree`
 
-A árvore do Git (é o que a tela Versões mostra), lida do banco do hub (cada commit e cada merge que o hub faz fica em `hub.migrations`), não do `git log`. Funciona igual com o Git local e com o GitHub.
+A árvore do Git (a página de uma versão usa para mostrar as reversões), lida do banco do hub (cada commit e cada merge que o hub faz fica em `hub.migrations`), não do `git log`. Funciona igual com o Git local e com o GitHub.
 
 - `main_version`: a maior versão mergeada (ou `null`).
 - `targets`: os bancos ativos, com os campos de `GET /target-databases`.

@@ -198,10 +198,10 @@ export function RequestDetail() {
               <p className="eyebrow">Versão</p>
               <span className="muted">
                 {latest?.release_label
-                  ? <>Está na <strong>versão {latest.release_label}</strong>. O deploy é feito na tela de <Link to="/databases">Bancos</Link>.</>
+                  ? <>Está na <Link to={`/versions/${latest.release_label}`}>versão {latest.release_label}</Link>. O deploy é feito na tela de <Link to="/databases">Bancos</Link>.</>
                   : latest?.merged_at
                     ? <>Na versão aberta{req.jira ? <> da <strong>{req.jira.key}</strong></> : ""}, junto com as outras requisições
-                      da demanda. Vai para os bancos depois que alguém fechar a versão em <Link to="/versions">Versões</Link>.</>
+                      da demanda. Vai para os bancos depois que alguém fechar a versão em <Link to="/versions?tab=preparo">Versões</Link>.</>
                     : req.jira
                       ? <>Aprovada, entra na hora na versão da demanda <strong>{req.jira.key}</strong> no escopo <code>{req.scope}</code>:
                         a aberta, junto com as outras requisições dela, ou um patch (1.2.1), se a versão já fechou.</>

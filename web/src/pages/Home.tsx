@@ -71,7 +71,7 @@ function Stages({ s, dba }: { s: Overview["stages"]; dba: boolean }) {
       note: s.oldest_awaiting_dba ? `a mais antiga ${timeAgo(s.oldest_awaiting_dba)}` : "fila vazia" },
     // Só aprovadas antes de a aprovação já pôr na versão: sem nenhuma, a etapa não existe.
     ...(s.approved ? [{ to: "/requests?status=approved", label: "Aprovadas", n: s.approved, note: "falta pôr na versão" }] : []),
-    { to: "/versions", label: "Na versão aberta", n: s.open_requests, note: s.open_releases ? plural(s.open_releases, "versão para fechar", "versões para fechar") : "nenhuma aberta" },
+    { to: "/versions?tab=preparo", label: "Na versão aberta", n: s.open_requests, note: s.open_releases ? plural(s.open_releases, "versão para fechar", "versões para fechar") : "nenhuma aberta" },
     { to: "/databases", label: "Esperando deploy", n: s.pending_deploys, hot: s.pending_deploys > 0,
       note: s.pending_targets ? `em ${plural(s.pending_targets, "banco", "bancos")}` : "bancos em dia" },
   ];
@@ -96,7 +96,7 @@ function describe(w: Waiting): { icon: IconName; tone: string; title: string; no
       note: `#${w.request_id}, ${w.who}, ${ago}${w.irreversible ? ". Operação irreversível" : ""}` };
     case "drift_fix": return { icon: "alert", tone: "warn", title: `Correção de drift em ${w.title}`, note: `o hub já montou o SQL, ${ago}`, to: `/databases/${w.target_database_id}#drift`, action: "Revisar" };
     case "merge": return { icon: "versions", tone: "", title: w.title, note: `#${w.request_id}, aprovada, falta pôr na versão`, to: `/requests/${w.request_id}`, action: "Pôr na versão" };
-    case "close_release": return { icon: "versions", tone: "", title: `Fechar a versão da demanda ${w.jira_key}`, to: "/versions", action: "Ver versão",
+    case "close_release": return { icon: "versions", tone: "", title: `Fechar a versão da demanda ${w.jira_key}`, to: "/versions?tab=preparo", action: "Ver versão",
       note: plural(w.count ?? 0, "requisição aprovada", "requisições aprovadas") };
     case "deploy": return { icon: "deploy", tone: "", title: `Deploy em ${w.title}`, to: `/databases/${w.target_database_id}`, action: "Ver banco",
       note: `${w.versions.length > 4 ? `${w.versions.length} versões` : `${w.versions.length === 1 ? "versão" : "versões"} ${list(w.versions)}`} já pode${w.versions.length === 1 ? "" : "m"} ir` };
@@ -188,7 +188,7 @@ function Targets({ items }: { items: TargetDatabase[] }) {
   const clients = [...new Set(items.map((t) => t.client))];
   return (
     <section className="panel list home-targets" aria-label="Bancos">
-      <header><h2>Bancos</h2><Link to="/matrix">Ver a matriz</Link></header>
+      <header><h2>Bancos</h2><Link to="/versions">Ver por versão</Link></header>
       <div style={{ overflowX: "auto" }}>
         <table>
           <thead><tr><th scope="col">Cliente</th>{envs.map((e) => <th key={e} scope="col">{e}</th>)}</tr></thead>

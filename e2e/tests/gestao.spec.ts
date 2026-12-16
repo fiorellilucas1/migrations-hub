@@ -26,10 +26,10 @@ test.beforeEach(async ({ page }) => {
   await entrarComoGestor(page);
 });
 
-test("a aba Gestão fica depois de Matriz e abre a tela", async ({ page }) => {
+test("a aba Gestão fica depois de Bancos e abre a tela", async ({ page }) => {
   const nav = page.getByRole("navigation").first();
   const abas = await nav.getByRole("link").allTextContents();
-  expect(abas.indexOf("Gestão")).toBe(abas.indexOf("Matriz") + 1);
+  expect(abas.indexOf("Gestão")).toBe(abas.indexOf("Bancos") + 1);
   await abrirGestao(page);
   await expect(page).toHaveURL(/\/gestao$/);
   await expect(page.getByText("Tudo salvo")).toBeVisible();
