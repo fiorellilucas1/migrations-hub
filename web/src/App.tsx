@@ -6,18 +6,18 @@ import { Login } from "./pages/Login";
 import { EditRequest } from "./pages/EditRequest";
 import { Gestao } from "./pages/Gestao";
 import { Integrar } from "./pages/Integrar";
-import { GitTree } from "./pages/GitTree";
 import { NewRequest } from "./pages/NewRequest";
 import { RequestDetail } from "./pages/RequestDetail";
 import { RequestList } from "./pages/RequestList";
 import { ReviewQueue } from "./pages/ReviewQueue";
 import { TargetDetail } from "./pages/TargetDetail";
 import { TargetList } from "./pages/TargetList";
-import { VersionMatrix } from "./pages/VersionMatrix";
+import { VersionDetail } from "./pages/VersionDetail";
+import { Versions } from "./pages/Versions";
 import { useSession } from "./session";
 
 /** Telas que usam a largura toda do monitor; as outras param numa largura boa de ler. */
-const WIDE = /^\/(matrix|versions|review|requests\/.+|databases\/.+)/;
+const WIDE = /^\/(review|requests\/.+|databases\/.+)/;
 /** Antes a lista morava em "/": link salvo com filtro continua abrindo a lista. */
 const OLD_FILTERS = ["status", "mine", "q"];
 
@@ -47,9 +47,11 @@ export function App() {
             <Route path="/requests/:id" element={<RequestDetail />} />
             <Route path="/requests/:id/edit" element={<EditRequest />} />
             <Route path="/review" element={<ReviewQueue />} />
-            <Route path="/versions" element={<GitTree />} />
+            <Route path="/versions" element={<Versions />} />
+            <Route path="/versions/:label" element={<VersionDetail />} />
             <Route path="/databases" element={<TargetList />} />
-            <Route path="/matrix" element={<VersionMatrix />} />
+            {/* A Matriz virou parte de Versões: links antigos (e os dos alertas do Discord) continuam valendo. */}
+            <Route path="/matrix" element={<Navigate to="/versions" replace />} />
             <Route path="/databases/:id" element={<TargetDetail />} />
             <Route path="/gestao" element={me.can_manage_users ? <Gestao /> : <Navigate to="/" replace />} />
             <Route path="/integrar" element={<Integrar />} />

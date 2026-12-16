@@ -61,6 +61,17 @@ describe("deploy, reverter e emergência (linha do tempo)", () => {
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ target_database_id: 1, to_version: 3 });
   });
 
+  it("o link de uma versão abre com ela como alvo, e dá para trocar de banco sem voltar à lista", async () => {
+    fakeApi([...base(BIA), ...target1(), { path: "/target-databases/2/applied-migrations", body: { items: [] } },
+      { path: "/target-databases/2/pending", body: { items: [pending(3)] } }, { path: "/target-databases/2/deploy-progress", body: { progress: null } },
+      { path: /^\/deployments\?target_database_id=2/, body: { items: [], next_cursor: null } }]);
+    renderAt("/databases/1?to=1.3");
+    expect(await screen.findByRole("button", { name: "Aplicar até a 1.3" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveValue("clientea");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Ambiente" }), "prod");
+    expect(await screen.findByRole("heading", { name: "clientea/prod" })).toBeInTheDocument();
+  });
+
   it("versão fora da ordem: mostra o motivo; o DBA fura a ordem com motivo, quem não é DBA não", async () => {
     const travada = [pending(3), pending(4, undefined, "espera dev: falta em clientea/dev")];
     const calls = fakeApi([...base(BIA), ...target1({ pending: travada }),
