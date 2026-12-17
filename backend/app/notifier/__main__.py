@@ -5,6 +5,7 @@ import time
 import psycopg
 from psycopg.rows import dict_row
 
+from .. import heartbeat
 from .discord_api import Discord
 from .run import NotifierConfig, adopt_env, fan_out, remind, send_one
 
@@ -14,7 +15,9 @@ log = logging.getLogger("hub.notifier")
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = NotifierConfig.from_env()
+    heartbeat.start("notifier")
     if not cfg.bot_token:
+        heartbeat.doing("disabled")
         log.warning("HUB_DISCORD_BOT_TOKEN vazio: notifier desligado, nenhum aviso vai para o Discord")
         while True:  # parado de propósito: sair faria o compose reiniciar o serviço em loop
             time.sleep(3600)
@@ -34,7 +37,10 @@ def main() -> None:
             except Exception:
                 log.exception("erro inesperado no notifier")
                 worked = False
-            if not worked:
+            if worked:
+                heartbeat.doing("notify")
+            else:
+                heartbeat.idle()
                 time.sleep(cfg.poll_seconds)
 
 

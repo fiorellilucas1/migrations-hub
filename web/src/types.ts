@@ -9,6 +9,8 @@ export type ReleasePending = S["ReleasePending"];
 export type ReleaseList = { items: Release[];
   upcoming: { jira_key: string; jira_summary: string | null; scope: string; pending: ReleasePending[] }[] };
 export type Overview = S["Overview"];
+export type StatusOverview = S["StatusOverview"];
+export type StatusProcess = S["StatusProcess"];
 export type UserAdmin = S["UserAdmin"];
 export type TargetAdmin = S["TargetAdmin"];
 export type Baseline = S["Baseline"];

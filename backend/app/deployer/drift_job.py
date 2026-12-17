@@ -31,7 +31,7 @@ from psycopg import Connection, sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .. import alerts, drift, lint_rules, schema_catalog
+from .. import alerts, drift, heartbeat, lint_rules, schema_catalog
 from ..drift_keep import keep_request
 from ..git import GitProvider
 from ..runner import lint as lint_mod
@@ -139,6 +139,7 @@ def check_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig) -> boo
         if not hub.execute(LOCK, (job["target_database_id"],)).fetchone()["ok"]:
             return False  # um deploy está neste banco
         hub.execute("UPDATE drift_checks SET status = 'running', started_at = now() WHERE id = %s", (job["id"],))
+    heartbeat.doing("drift_check", drift_check_id=job["id"], target_database_id=job["target_database_id"])
     log.info("drift %s: banco %s", job["id"], job["target_database_id"])
     out = Outcome()
     secrets: list[str] = []
@@ -272,6 +273,7 @@ def fix_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, timeout:
         if not hub.execute(LOCK, (job["target_database_id"],)).fetchone()["ok"]:
             return False
         hub.execute("UPDATE drift_fixes SET status = 'running', started_at = now() WHERE id = %s", (job["fix_id"],))
+    heartbeat.doing("drift_fix", drift_fix_id=job["fix_id"], target_database_id=job["target_database_id"])
     log.info("correção de drift %s: banco %s", job["fix_id"], job["target_database_id"])
     job = {**job, "id": f"c{job['fix_id']}"}
     lines: list[str] = []

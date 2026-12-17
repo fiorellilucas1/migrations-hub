@@ -8,6 +8,7 @@ import time
 import psycopg
 from psycopg.rows import dict_row
 
+from .. import heartbeat
 from ..git import make_provider
 from . import drift_job
 from .run import DeployerConfig, deploy_one, recover_interrupted
@@ -31,6 +32,7 @@ def main() -> None:
         elif n := drift_job.recover_interrupted(hub):
             log.warning("%s comparação(ões) de drift interrompida(s) marcadas como error", n)
         log.info("deployer iniciado (timeout %ss, drift a cada %sh)", cfg.timeout, hours)
+        heartbeat.start("deployer")
         next_enqueue = 0.0
         while True:
             try:
@@ -45,6 +47,7 @@ def main() -> None:
                 log.exception("erro inesperado no deployer")
                 worked = False
             if not worked:
+                heartbeat.idle()
                 time.sleep(poll)
 
 

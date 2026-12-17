@@ -57,6 +57,7 @@ export function Sidebar() {
         <span className="side-group">Configuração</span>
         {me.can_manage_users && <Item to="/gestao" icon="people" label="Gestão" />}
         <Item to="/integrar" icon="plug" label="Integrações" />
+        {me.can_manage_users && <Item to="/status" icon="pulse" label="Status" />}
       </nav>
       <div className="side-user">
         <span className="side-me">

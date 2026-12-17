@@ -37,6 +37,8 @@ Com `HUB_GIT_PROVIDER=github` ([`backend/app/git/github.py`](../backend/app/git/
 
 A credencial é a do GitHub App (token da instalação, só para esse repositório), na API e no worker.
 
+O worker, o runner, o deployer e o notifier mandam um sinal de vida para a tela **Status** (ver [Tela Status](#tela-status)).
+
 ## Login
 
 Só pelo GitHub, sem usuário e senha nem cadastro pelo login ([`backend/app/auth.py`](../backend/app/auth.py), [`backend/app/github_oauth.py`](../backend/app/github_oauth.py)). Em `HUB_AUTH_MODE=github`:
@@ -305,6 +307,28 @@ Os alertas são regras que o gestor monta em **Gestão → Alertas**, sem códig
 - **Regras de fábrica:** o changeset 0029 cria, editáveis, as regras com o texto dos avisos que existiam antes: as DMs de quem pediu (entrou na Fila do DBA, reprovada nos checks, aprovada, reprovada pelo DBA, falha na geração; a do merge vem desligada desde o changeset 0040, porque a de aprovada já diz a versão) e o lembrete da Fila do DBA (6 h úteis). Na primeira subida, o notifier copia `HUB_DISCORD_ALERT_CHANNEL_ID` e `HUB_DISCORD_DBA_ROLE_ID` para o lembrete, se ele ainda não tem canal.
 - **Teste:** no editor, **Enviar teste** manda a mensagem com os valores de exemplo, marcada como teste, para o canal da regra ou para a DM de quem está editando (sempre com confirmação).
 
+## Tela Status
+
+A tela **Status** (menu Configuração, só gestor) mostra o que cada processo do hub está fazendo agora: um cartão por
+processo (runner, worker, deployer e notifier) com o estado, quanto tem na fila dele e uma barra com os últimos 30
+trabalhos (verde rodou, vermelho foi erro do hub). Clicar num cartão abre embaixo o que ele está fazendo, a fila e os
+últimos. A tela lê `GET /status` a cada 5 s com a aba à vista.
+
+- **Sinal de vida (`hub.process_heartbeats`, `app/heartbeat.py`):** cada processo liga, na subida, uma thread com
+  conexão própria que grava a cada `HUB_HEARTBEAT_SECONDS` (5) quem ele é (serviço e hostname do contêiner) e o que está
+  fazendo (`activity` e `ref`: o check, a versão, a requisição, o deploy, o banco do drift). O loop do processo conta o
+  que pegou com `heartbeat.doing(...)` e a mudança vai na hora. A thread grava mesmo durante um passo longo, então "sem
+  sinal" é o processo que caiu ou travou: mais de 30 s sem sinal. O sinal nunca derruba o processo: erro de banco só vai
+  para o log.
+- **O que cada um conta:** o runner, o check (com os 6 passos de `check_runs.progress`), o teste da versão (aplicar,
+  desfazer, reaplicar) e a leitura do estado do schema; o worker, a publicação (arquivo, commit e push, check na fila) e
+  a gravação da versão na `main`; o deployer, o deploy (o lote pedido de uma vez, por versão) e o drift; o notifier,
+  o envio, ou `disabled` sem o token do Discord.
+- **Filas e histórico (`app/status.py`):** saem das próprias tabelas: `check_runs` e `releases` em `closing` (runner),
+  `requests` em `awaiting_publish` e as versões já testadas (worker; a que falhou no Git aparece em "Precisa de
+  atenção"), `deployments` em `queued` agrupados por lote, `drift_checks` e `drift_fixes` aprovadas (deployer) e
+  `notifications` pendentes (notifier).
+
 ## Demanda do Jira
 
 Toda requisição nova tem a demanda do Jira da FENG de onde ela veio (obrigatória com o Jira ligado no hub). O hub só lê
@@ -364,6 +388,7 @@ o Jira, pela API REST v3 (`app/jira_api.py`).
 | Drift: comparação no deployer (esperado, foto, volta na cópia, cor), correção aprovada pelo DBA, API e aba Drift | [`backend/app/deployer/drift_job.py`](../backend/app/deployer/drift_job.py), [`backend/app/routes/drift.py`](../backend/app/routes/drift.py), [`web/src/components/DriftPanel.tsx`](../web/src/components/DriftPanel.tsx) |
 | Alertas no Discord: vínculo da conta, regras (Gestão → Alertas), eventos, montagem da mensagem, envio e lembrete da Fila do DBA | [`backend/app/routes/discord.py`](../backend/app/routes/discord.py), [`backend/app/discord_oauth.py`](../backend/app/discord_oauth.py), [`backend/app/alerts/`](../backend/app/alerts/), [`backend/app/routes/alerts.py`](../backend/app/routes/alerts.py), [`backend/app/notifier/`](../backend/app/notifier/), [`web/src/pages/GestaoAlertas.tsx`](../web/src/pages/GestaoAlertas.tsx), [`web/src/alerts/`](../web/src/alerts/), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx) |
 | Demanda do Jira: cliente, OAuth, rotas, modal de busca e cartão dos detalhes | [`backend/app/jira_api.py`](../backend/app/jira_api.py), [`backend/app/jira_oauth.py`](../backend/app/jira_oauth.py), [`backend/app/routes/jira.py`](../backend/app/routes/jira.py), [`web/src/components/jira/`](../web/src/components/jira/) |
+| Tela Status: sinal de vida dos processos, filas e histórico | [`backend/app/heartbeat.py`](../backend/app/heartbeat.py), [`backend/app/status.py`](../backend/app/status.py), [`backend/app/routes/status.py`](../backend/app/routes/status.py), [`web/src/pages/Status.tsx`](../web/src/pages/Status.tsx) |
 | Banco do hub | [`db/changelog/changes/`](../db/changelog/changes/) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |
 | Front | [`web/`](../web/); o construtor da requisição em [`web/src/components/guided/`](../web/src/components/guided/) |

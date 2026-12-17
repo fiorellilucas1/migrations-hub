@@ -528,6 +528,16 @@ Tudo pede `can_manage_users` (403 para os outros).
 Enquanto um check roda, `progress` no check traz os passos já terminados (`name`, `status`, `seconds` e, no
 `lint`, `findings`: quantos achados); no fim volta a nulo e vale o `result`.
 
+## Status (`/status`, gestor)
+
+- `GET /status`: o que cada processo está fazendo agora, para a tela Status. `processes` traz sempre runner, worker,
+  deployer e notifier, nessa ordem. Cada um tem `state` (`working`, `idle`, `disabled` para o notifier sem token,
+  `down` sem sinal há mais de 30 s, `unknown` se nunca mandou sinal), o trabalho de agora em `now` (com os passos do
+  check, da versão ou da publicação, ou o lote do deploy por versão em `deploy`), a fila (`queue`, no máximo 8, com o
+  total em `queue_count`), `recent` (os 5 últimos), `history` (os 30 últimos, `ok: false` é erro do hub) e os números
+  do cartão (`avg_seconds`, `last_24h`, `last_hour`). O worker traz também `attention` (as requisições que falharam no
+  Git) e `last_release`. O sinal vem de `hub.process_heartbeats`; o resto, das filas.
+
 ## Linter (`/lint`, gestor)
 
 Tudo pede `can_manage_users` (403 para os outros), menos o `review`. Vale para os próximos checks.
