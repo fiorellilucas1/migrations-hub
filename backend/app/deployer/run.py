@@ -34,7 +34,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from .. import alerts
+from .. import alerts, heartbeat
 from ..generation import target_labels
 from ..git import GitProvider
 from ..runner.liquibase import Liquibase
@@ -235,6 +235,7 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
             return False  # outro deployer está neste banco
         hub.execute("UPDATE deployments SET status = 'running', started_at = now() WHERE id = %s", (job["id"],))
 
+    heartbeat.doing("deploy", deployment_id=job["id"], target_database_id=job["target_database_id"])
     log.info("deploy %s (%s): requisição #%s%s no banco %s", job["id"], job["kind"], job["request_id"], _rel(job),
              job["target_database_id"])
     out = Result()

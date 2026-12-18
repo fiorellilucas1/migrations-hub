@@ -31,7 +31,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
-from .. import alerts, lint_rules, releases
+from .. import alerts, heartbeat, lint_rules, releases
 from ..schema_state import KNOWN_SCOPES
 from ..generation import scope_label, target_labels
 from ..git import GitError, GitProvider
@@ -468,6 +468,7 @@ def check_release_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
             if rel is None:   # outro runner terminou entre a lista e a trava
                 continue
             main = releases.main_of(hub, rel["scope"])
+            heartbeat.doing("release", release_id=rel["id"], step="preparar")
             try:
                 error = _test_release(cfg, hub, provider, rel)
             except Exception as e:
@@ -515,6 +516,7 @@ def _test_release(cfg: RunnerConfig, hub: Connection, provider: GitProvider, rel
             before = schema.snapshot(**snap)
             for name, command in (("aplicar", ["update"]), ("desfazer", ["rollback-count", f"--count={len(files)}"]),
                                   ("reaplicar", ["update"])):
+                heartbeat.step(name)
                 r = run(both, *command)
                 if not r.ok:
                     return f"{name}: {_last_error(r.output)}"
@@ -632,6 +634,7 @@ def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvid
                  None)
     if scope is None:
         return False
+    heartbeat.doing("schema", scope=scope)
     try:
         src = choose_baseline(cfg, hub, scope)
         template, version = main_template(cfg, hub, provider, scope, src)
@@ -697,6 +700,7 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
                          AND %s = (SELECT max(id) FROM migrations WHERE request_id = %s)""",
                     (job["request_id"], job["migration_id"], job["request_id"]))
 
+    heartbeat.doing("check", check_run_id=job["check_run_id"], request_id=job["request_id"])
     log.info("check %s (requisição %s, commit %s)", job["check_run_id"], job["request_id"], job["commit_sha"][:12])
     try:
         outcome = execute(cfg, hub, provider, job)

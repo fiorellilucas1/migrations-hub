@@ -22,7 +22,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from . import alerts, checks, releases
+from . import alerts, checks, heartbeat, releases
 from .generation import GenerationError, generate, slugify
 from .git import GitError, GitProvider, make_provider
 
@@ -45,12 +45,14 @@ def author_email(github_id: int, login: str) -> str:
 
 
 def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
+    heartbeat.doing("publish", request_id=row["id"], step="arquivo")
     f = generate(request_id=row["id"], title=row["title"], mode=row["mode"], scope=row["scope"],
                  input=row["input"], author=row["github_login"], facts=row["schema_facts"])
     branch = row["branch"] or f"migration/{row['id']}-{slugify(row['title'])}"
     previous = conn.execute(
         "SELECT file_path FROM migrations WHERE request_id = %s ORDER BY id DESC LIMIT 1", (row["id"],)
     ).fetchone()
+    heartbeat.step("git")
     result = provider.publish(
         branch=branch, file_path=f.file_path, content=f.content,
         message=f"migration: {row['title']} (requisição {row['id']})",
@@ -64,6 +66,7 @@ def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
            ON CONFLICT (request_id, commit_sha) DO NOTHING RETURNING id""",
         (row["id"], f.changeset_id, f.file_path, row["scope"], result.pr_url, result.commit_sha),
     ).fetchone()
+    heartbeat.step("check")
     status = "awaiting_checks"
     if mig is not None:
         checks.enqueue(conn, mig["id"], row["scope"])   # um check por banco do escopo
@@ -133,6 +136,7 @@ def finish_release_one(conn: Connection, provider: GitProvider, only_release_id:
             return True
         user = conn.execute("SELECT id, github_id, github_login, name FROM users WHERE id = %s",
                             (rel["close_requested_by"],)).fetchone()
+        heartbeat.doing("finish_release", release_id=rel["id"])
         try:
             done = releases.finish(conn, provider, rel, user)
             log.info("versão %s fechada (%s, %s)", releases.label(done), done["jira_key"], done["scope"])
@@ -153,6 +157,7 @@ def main() -> None:
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
                          options="-c search_path=hub") as conn:
         log.info("worker iniciado (provider %s)", type(provider).__name__)
+        heartbeat.start("worker")
         while True:
             try:
                 worked = finish_release_one(conn, provider) or publish_one(conn, provider)
@@ -160,6 +165,7 @@ def main() -> None:
                 log.exception("erro inesperado no worker")
                 worked = False
             if not worked:
+                heartbeat.idle()
                 time.sleep(poll)
 
 

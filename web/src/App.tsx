@@ -9,6 +9,7 @@ import { Integrar } from "./pages/Integrar";
 import { NewRequest } from "./pages/NewRequest";
 import { RequestDetail } from "./pages/RequestDetail";
 import { RequestList } from "./pages/RequestList";
+import { Status } from "./pages/Status";
 import { ReviewQueue } from "./pages/ReviewQueue";
 import { TargetDetail } from "./pages/TargetDetail";
 import { TargetList } from "./pages/TargetList";
@@ -55,6 +56,7 @@ export function App() {
             <Route path="/databases/:id" element={<TargetDetail />} />
             <Route path="/gestao" element={me.can_manage_users ? <Gestao /> : <Navigate to="/" replace />} />
             <Route path="/integrar" element={<Integrar />} />
+            <Route path="/status" element={me.can_manage_users ? <Status /> : <Navigate to="/" replace />} />
             <Route path="*" element={<p>Página não encontrada.</p>} />
           </Routes>
         </main>
