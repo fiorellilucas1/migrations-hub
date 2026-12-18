@@ -4,9 +4,8 @@ Protótipo do hub de migrations. O hub cuida do processo de uma migration:
 1. alguém pede a mudança no banco, no modo guiado (13 operações com rollback automático) ou em SQL;
 2. o hub gera o arquivo do changelog e abre o PR;
 3. roda os checks num banco descartável: dry-run, lint (Squawk), aplicar, desfazer e reaplicar;
-4. o DBA aprova ou reprova (quem pediu não aprova a própria); aprovada, a requisição já entra na versão aberta da demanda do Jira, como um commit numa branch;
-5. fechar a versão é o merge: o hub testa a versão inteira sobre a `main` atual e dá o número dela;
-6. o DBA aplica as versões nos bancos de destino, em ordem, e desfaz uma versão revertendo para a frente (uma versão nova).
+4. o DBA aprova ou reprova (quem pediu não aprova a própria); aprovada, a requisição vira na hora a próxima versão da linha do escopo dela: `WL 43` no whitelabel, `flamengo 8` num cliente;
+5. o DBA aplica as versões nos bancos de destino, em ordem, e desfaz uma versão revertendo para a frente (uma versão nova). A versão de um banco é o par `WL.X` (`43.8`).
 
 O motor que gera, aplica e registra as migrations é o **Liquibase**.
 

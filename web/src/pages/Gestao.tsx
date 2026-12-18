@@ -75,7 +75,7 @@ export function Gestao() {
         <button type="button" role="tab" aria-selected={tab === "alerts"} onClick={() => pick("alerts")}>Alertas</button>
         <button type="button" role="tab" aria-selected={tab === "linter"} onClick={() => pick("linter")}>Linter</button>
       </div>
-      {tab === "users" ? <GestaoUsuarios /> : tab === "cargos" ? <GestaoCargos /> : tab === "targets" ? <GestaoEscopos /> : tab === "alerts" ? <GestaoAlertas /> : <GestaoLinter />}
+      <div key={tab} className="swap-in">{tab === "users" ? <GestaoUsuarios /> : tab === "cargos" ? <GestaoCargos /> : tab === "targets" ? <GestaoEscopos /> : tab === "alerts" ? <GestaoAlertas /> : <GestaoLinter />}</div>
     </>
   );
 }
@@ -169,7 +169,7 @@ function GestaoUsuarios() {
     <section className="stack gestao" style={{ gap: 16 }}>
       <div className="row spread gestao-head">
         <div className="stack" style={{ gap: 4 }}>
-          <h1>Gestão</h1>
+          <h1>Usuários</h1>
           <span className="muted small">{total} {total === 1 ? "usuário" : "usuários"}{search && ` com “${search}”`}</span>
         </div>
         <label className="gestao-search">

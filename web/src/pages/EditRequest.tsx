@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { SkeletonRows } from "../components/Skeleton";
 import { api } from "../api";
 import { RequestBuilder, type FormValue } from "../components/guided/RequestBuilder";
 import type { RequestDetail } from "../types";
@@ -13,7 +14,7 @@ export function EditRequest() {
   useEffect(() => { api.getRequest(id).then(setReq).catch((e) => setError(e.message)); }, [id]);
 
   if (error) return <div className="alert bad">{error}</div>;
-  if (!req) return <p className="muted">Carregando…</p>;
+  if (!req) return <section className="panel list"><SkeletonRows rows={5} /></section>;
   return (
     <>
       <div className="page-head">

@@ -1075,7 +1075,7 @@ export interface paths {
         /**
          * Pôr na versão uma requisição aprovada antes
          * @deprecated
-         * @description Aprovar já põe a requisição na versão da demanda (`POST /migrations/{id}/decisions`). Isto serve só para
+         * @description Aprovar já cria a versão (`POST /migrations/{id}/decisions`). Isto serve só para
          *     quem ficou em `approved` antes dessa mudança: termina a aprovação. Pede `can_approve` e o check em dia. Se o
          *     Git falha, nada é gravado no hub (502).
          *
@@ -1172,8 +1172,7 @@ export interface paths {
          *     operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
          *     commit: um commit novo na requisição volta para a fila.
          *
-         *     Aprovar já põe a requisição na versão da demanda (status `merged`): na aberta, se há uma; numa nova; ou num
-         *     patch, se a da demanda já fechou. Sem demanda, vira versão própria, fechada na hora. Exige o check em dia
+         *     Aprovar já transforma a requisição (status `merged`) na próxima versão da linha do escopo: WL 43, flamengo 8. Exige o check em dia
          *     (`check_outdated` falso). As outras requisições da mesma versão são testadas de novo. Se o Git falha, nada é
          *     gravado (502).
          *
@@ -1210,10 +1209,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Versões agrupadas pela demanda do Jira
-         * @description Abertas (e fechando) primeiro, da mais nova para a mais velha; depois as fechadas, da maior para a menor.
-         *     Até 200, sem paginação no protótipo.
-         *
+         * Versões, uma por requisição aprovada
+         * @description Da mais nova para a mais antiga, na ordem em que foram aprovadas.
          */
         get: operations["listReleases"];
         put?: never;
@@ -1231,62 +1228,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Uma versão, com as requisições dela */
+        /** Uma versão */
         get: operations["getRelease"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/releases/{release_id}/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Fechar a versão
-         * @description Dá o número (major.minor) e um `version_number` para cada requisição, na ordem em que entraram, e grava o
-         *     `changelog.yaml` da `main` com elas. Pede `can_merge`.
-         *
-         *     Se a `main` do escopo mudou desde o último check da versão, ela volta como `closing`: o hub testa a versão
-         *     inteira sobre a `main` de agora e fecha sozinho. Se o teste falha, ela volta para `open` com o motivo em
-         *     `close_error`.
-         *
-         *     409 se a versão não está aberta, não tem requisição, ou se a demanda ainda tem requisição em andamento e
-         *     falta `leave_pending: true`.
-         *
-         */
-        post: operations["closeRelease"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/releases/{release_id}/requests/{request_id}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Tirar uma requisição da versão aberta
-         * @description A requisição fica `rejected` com o motivo, e quem pediu pode corrigir. É a saída quando a versão não fecha por
-         *     causa dela. As requisições da demanda em andamento são testadas de novo. Se era a última, a versão aberta
-         *     deixa de existir. Só DBA com `can_approve`. 409 se a versão não está aberta.
-         *
-         */
-        post: operations["removeRequestFromRelease"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1303,10 +1248,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reverter a versão inteira
-         * @description Cria uma requisição no modo SQL que desfaz todas as requisições da versão, da última para a primeira, com a
-         *     demanda da versão: na aprovação, entra num patch dela. Só DBA. 409 se a versão não está fechada ou já tem
-         *     reversão.
+         * Reverter a versão
+         * @description Cria uma requisição no modo SQL que desfaz a versão. Ela segue o caminho normal e, aprovada, vira a próxima
+         *     versão da mesma linha. Só DBA. 409 se a versão já tem reversão.
          *
          */
         post: operations["revertRelease"];
@@ -1733,13 +1677,41 @@ export interface paths {
          * Voltar um banco para uma versão
          * @description Cria um deploy `rollback` em `queued` para cada versão aplicada no banco (pela view
          *     `applied_migrations`) acima de `to_version`, da maior para a menor. O deployer desfaz uma de cada
-         *     vez com `liquibase rollback-count --count=1` e um changelog só com o arquivo da versão; não usa tag
+         *     vez com `liquibase rollback-count` e um changelog só com o arquivo da versão; não usa tag
          *     do Liquibase. Se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
          *     Não há trava por operação irreversível: a confirmação de operação
          *     irreversível é na aprovação. Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`).
          *
          */
         post: operations["rollbackTargetDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/target-databases/{target_database_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Levar um banco para um par WL.X
+         * @description Diz até onde vai cada linha, para cima ou para baixo. Primeiro um `rollback` para cada versão que passou do
+         *     destino, na ordem inversa da que entrou neste banco; depois um `apply` para cada uma que falta, na ordem de
+         *     aprovação. Se um falha, os seguintes ficam `canceled`.
+         *
+         *     Uma versão de cliente só fica com a WL de que precisa (`min_whitelabel`). Aplicar segue a ordem de promoção, como
+         *     em `POST /deployments`; desfazer, não. Pede a permissão de deploy do ambiente do banco (`can_deploy_<env>`).
+         *
+         */
+        post: operations["moveTargetDatabase"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1762,9 +1734,8 @@ export interface paths {
          *     ordem (as mesmas da prévia em `/target-databases/{id}/pending`). O deployer aplica uma de cada
          *     vez; se uma falha, ela fica `failed` e as seguintes ficam `canceled`.
          *     Regras: `to_version` precisa ser uma versão mergeada; precisa haver algo pendente; um deploy por
-         *     banco de cada vez; e a ordem de promoção (dev → stg → prod): a versão de um cliente só vai para um ambiente
-         *     depois do banco do cliente no ambiente anterior; a do `whitelabel`, depois de todos os bancos do ambiente
-         *     anterior. Fora da ordem: 409 com o que falta, a menos que
+         *     banco de cada vez; e a ordem de promoção (dev → stg → prod): o banco só recebe a versão (do cliente ou do
+         *     `whitelabel`) depois do banco do mesmo cliente no ambiente anterior. Fora da ordem: 409 com o que falta, a menos que
          *     um DBA mande `override_reason` (outro papel: 403). Pede a permissão de deploy do ambiente do banco
          *     (`can_deploy_<env>`).
          *
@@ -2010,7 +1981,7 @@ export interface components {
             can_manage_users: boolean;
             /** @description Pode criar e corrigir requisições. */
             can_create: boolean;
-            /** @description Pode fechar versão. */
+            /** @description Sem efeito: era a permissão de fechar versão, que não existe mais. */
             can_merge: boolean;
             /** @description Pode fazer deploy e rollback nos bancos de dev. */
             can_deploy_dev: boolean;
@@ -2618,7 +2589,7 @@ export interface components {
                 /** Format: int64 */
                 drift_check_id: number;
             } | null;
-            /** @description Versão inteira que esta requisição desfaz (`POST /releases/{id}/revert`). Nulo nas comuns. */
+            /** @description Versão que esta requisição desfaz (`POST /releases/{id}/revert`). Nulo nas comuns. */
             reverts_release?: {
                 /** Format: int64 */
                 id: number;
@@ -2664,19 +2635,14 @@ export interface components {
             commit_sha: string;
             /** @description Se é o commit mais recente da requisição. Só ele pode ser aprovado. */
             is_latest_commit: boolean;
-            /** @description Ordem interna de aplicação. Nula até a versão da demanda fechar. */
+            /** @description Ordem interna de aplicação. Nula até a aprovação. */
             version_number: number | null;
             /**
-             * Format: date-time
-             * @description Quando a versão fechou. Nulo antes do merge e enquanto a versão está aberta.
-             */
-            release_closed_at?: string | null;
-            /**
              * Format: int64
-             * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+             * @description Versão que a requisição gerou. Nulo antes da aprovação.
              */
             release_id?: number | null;
-            /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+            /** @description Rótulo da versão: WL 43 ou flamengo 8. Nulo antes da aprovação. */
             release_label?: string | null;
             merged_at?: components["schemas"]["Timestamp"] | null;
             merge_commit_sha?: string | null;
@@ -2686,8 +2652,8 @@ export interface components {
             warnings?: components["schemas"]["LintFinding"][];
             /** @description Estado da rodada mais recente (rodando enquanto algum banco roda; `failed` se algum reprovou). */
             latest_check_status?: components["schemas"]["CheckRunStatus"] | null;
-            /** @description O último check rodou sobre outra base: depois dele, a `main` do escopo ou a versão aberta da demanda
-             *     mudou, ou a requisição trocou de demanda. Não dá para aprovar assim. O hub testa de novo sozinho; o DBA
+            /** @description O último check rodou sobre outra base: depois dele, entrou versão nova na `main` do escopo. Não dá para
+             *     aprovar assim. O hub testa de novo sozinho; o DBA
              *     também pode usar o "testar agora".
              *      */
             check_outdated: boolean;
@@ -2701,11 +2667,8 @@ export interface components {
                 awaiting_dba: number;
                 /** Format: date-time */
                 oldest_awaiting_dba: string | null;
-                /** @description Aprovadas antes de a aprovação já pôr na versão. */
+                /** @description Aprovadas antes de a aprovação já criar a versão. */
                 approved: number;
-                /** @description Aprovadas em versão ainda aberta. */
-                open_requests: number;
-                open_releases: number;
                 /** @description Versões pendentes, somadas em todos os bancos. */
                 pending_deploys: number;
                 /** @description Bancos com alguma versão pendente. */
@@ -2714,7 +2677,7 @@ export interface components {
             /** @description O que só anda se quem chamou agir. No máximo 12; o total vem em `waiting_total`. */
             waiting: {
                 /** @enum {string} */
-                kind: "fix_request" | "review" | "drift_fix" | "merge" | "close_release" | "deploy";
+                kind: "fix_request" | "review" | "drift_fix" | "merge" | "deploy";
                 title: string;
                 /** Format: date-time */
                 since: string | null;
@@ -2722,12 +2685,9 @@ export interface components {
                 request_id: number | null;
                 /** Format: int64 */
                 target_database_id: number | null;
-                jira_key: string | null;
                 /** @description Quem pediu (review). */
                 who: string | null;
                 irreversible: boolean;
-                /** @description Requisições na versão (close_release). */
-                count: number | null;
                 /** @description As versões que já podem ir para o banco (deploy). */
                 versions: string[];
             }[];
@@ -2747,7 +2707,7 @@ export interface components {
             targets: components["schemas"]["TargetDatabase"][];
             events: {
                 /** @enum {string} */
-                kind: "deployed" | "deploy_failed" | "rolled_back" | "release_closed" | "approved" | "rejected";
+                kind: "deployed" | "deploy_failed" | "rolled_back" | "approved" | "rejected";
                 title: string;
                 /** @description Nulo no que o hub fez sozinho. */
                 who: string | null;
@@ -2926,63 +2886,24 @@ export interface components {
             request: components["schemas"]["Request"];
             migration: components["schemas"]["Migration"];
         };
-        ReleaseClose: {
-            /**
-             * @description Fecha mesmo com requisição da demanda em andamento. Quando aprovada, ela entra num patch.
-             * @default false
-             */
-            leave_pending: boolean;
-        };
-        /** @description Requisição da demanda que ainda não foi aprovada. */
-        ReleasePending: {
-            /** Format: int64 */
-            request_id: number;
-            title: string;
-            status: components["schemas"]["RequestStatus"];
-            requester: string;
-        };
-        /** @description Requisições aprovadas de uma demanda do Jira num escopo. Aberta até alguém fechar; fechada, tem o número
-         *     (`label`: 1.41, ou 1.41.2 num patch). Sem demanda (`jira_key` nulo), fecha na aprovação.
+        /** @description A versão que uma requisição aprovada gerou, numerada na linha do escopo. O número só se compara dentro do mesmo
+         *     escopo.
          *      */
         Release: {
             id: components["schemas"]["Id"];
             scope: components["schemas"]["Scope"];
-            jira_key: string | null;
-            jira_summary: string | null;
-            /** @enum {string} */
-            status: "open" | "closing" | "closed";
-            major: number | null;
-            minor: number | null;
-            /** @description 0 na versão; 1, 2… nos ajustes depois de fechada. */
-            patch: number;
-            /**
-             * Format: int64
-             * @description Patch: a versão de que ele é ajuste.
-             */
-            parent_id: number | null;
-            /** @description Patch: o rótulo da versão de que ele é ajuste (1.41). */
-            parent_label: string | null;
-            /** @description 1.41 ou 1.41.2; nulo enquanto aberta. */
-            label: string | null;
+            /** @description Posição na linha do escopo. */
+            number: number;
+            /** @description WL 43 ou flamengo 8. */
+            label: string;
+            /** @description Ordem interna de aplicação, única no hub. */
+            version_number: number;
+            request_id: components["schemas"]["Id"];
+            /** @description Título da requisição. */
+            title: string;
             created_at: components["schemas"]["Timestamp"];
-            closed_at: components["schemas"]["Timestamp"] | null;
-            /** @description Login de quem fechou. */
-            closed_by: string | null;
-            /** @description Por que o último fechamento não saiu. */
-            close_error: string | null;
-            /** @description Requisições da demanda em andamento, que ainda não entraram. Vazio na fechada. */
-            pending: components["schemas"]["ReleasePending"][];
-            /** @description As requisições aprovadas, na ordem em que entraram. */
-            requests: {
-                /** Format: int64 */
-                migration_id: number;
-                /** Format: int64 */
-                request_id: number;
-                title: string;
-                version_number: number | null;
-                merged_at: components["schemas"]["Timestamp"];
-                requester: string;
-            }[];
+            /** @description Login de quem aprovou. */
+            created_by: string | null;
         };
         Version: {
             version_number: number;
@@ -3004,9 +2925,9 @@ export interface components {
             is_active: boolean;
             /** @description Ordem interna da última requisição aplicada. Nulo se nada foi aplicado pelo hub. */
             current_version: number | null;
-            /** @description Versão (rótulo) da última requisição aplicada. Nulo se nada foi aplicado ou ela não tem versão. */
+            /** @description Versão do banco, o par WL.X: a última whitelabel e a última do cliente aplicadas (42.5). Nulo se nada foi aplicado. */
             current_release?: string | null;
-            /** @description Versões fechadas que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas. */
+            /** @description Versões que se aplicam ao banco (as do escopo dele + as do `whitelabel` do ambiente) e ainda não foram aplicadas. */
             pending_count: number;
             /** @description Estado da última comparação de drift. Nulo se nunca comparou. */
             drift_status?: components["schemas"]["DriftStatus"] | null;
@@ -3165,9 +3086,9 @@ export interface components {
             }[];
         };
         GitTree: {
-            /** @description Ordem interna da última requisição numa versão fechada. Nulo se não há. */
+            /** @description Ordem interna da última versão aprovada. Nulo se não há. */
             main_version: number | null;
-            /** @description A última versão fechada (rótulo). Nulo se não há. */
+            /** @description A última versão aprovada, de qualquer linha (rótulo). Nulo se não há. */
             main_release?: string | null;
             targets: components["schemas"]["TargetDatabase"][];
             branches: {
@@ -3183,21 +3104,19 @@ export interface components {
                 reverted_by_version: number | null;
                 /**
                  * Format: int64
-                 * @description Versão inteira que esta requisição desfaz.
+                 * @description Versão que esta requisição desfaz.
                  */
                 reverts_release_id?: number | null;
                 /** @description Rótulo da versão que esta requisição desfaz. */
                 reverts_release_label?: string | null;
                 /** @description Versão (rótulo) da reversão mergeada que desfaz a versão desta requisição. */
                 reverted_by_release?: string | null;
-                /** @description Demanda da versão em que a requisição entrou. */
-                release_jira_key?: string | null;
                 /**
                  * Format: int64
-                 * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+                 * @description Versão que a requisição gerou. Nulo antes da aprovação.
                  */
                 release_id?: number | null;
-                /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+                /** @description Rótulo da versão: WL 43 ou flamengo 8. Nulo antes da aprovação. */
                 release_label?: string | null;
                 /** @description Login do DBA da última aprovação. */
                 approved_by: string | null;
@@ -3233,13 +3152,12 @@ export interface components {
                 request_id: number;
                 title: string;
                 scope: components["schemas"]["Scope"];
-                jira_key: string | null;
                 /**
                  * Format: int64
-                 * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+                 * @description Versão que a requisição gerou. Nulo antes da aprovação.
                  */
                 release_id: number | null;
-                /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+                /** @description Rótulo da versão: WL 43 ou flamengo 8. Nulo antes da aprovação. */
                 release_label: string | null;
             }[];
             targets: (components["schemas"]["TargetDatabase"] & {
@@ -3261,6 +3179,10 @@ export interface components {
             })[];
         };
         AppliedMigration: {
+            /** @description Posição na linha do escopo. */
+            number: number | null;
+            /** @description Versão de cliente: a WL de que ela precisa, a última aprovada antes dela (com que o check a testou). Nulo nas whitelabel. */
+            min_whitelabel: number | null;
             /** Format: int64 */
             migration_id: number;
             version_number: number;
@@ -3273,17 +3195,16 @@ export interface components {
             reverted_by: number | null;
             /** @description Requisição de reversão desta, pela reversão antiga (aberta ou mergeada). Nulo se não há. */
             revert_request_id: number | null;
-            jira_key?: string | null;
-            /** @description Versão (rótulo) da reversão mergeada que desfaz a versão inteira. Nulo se não há. */
+            /** @description Versão (rótulo) da reversão mergeada que desfaz a versão. Nulo se não há. */
             reverted_by_release?: string | null;
-            /** @description Requisição que reverte a versão inteira (aberta ou mergeada). Nulo se não há. */
+            /** @description Requisição que reverte a versão (aberta ou mergeada). Nulo se não há. */
             release_revert_request_id?: number | null;
             /**
              * Format: int64
-             * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+             * @description Versão que a requisição gerou. Nulo antes da aprovação.
              */
             release_id?: number | null;
-            /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+            /** @description Rótulo da versão: WL 43 ou flamengo 8. Nulo antes da aprovação. */
             release_label?: string | null;
         };
         DriftKeep: {
@@ -3304,6 +3225,10 @@ export interface components {
         };
         PendingVersion: {
             version_number: number;
+            /** @description Posição na linha do escopo. */
+            number: number | null;
+            /** @description Versão de cliente: a WL de que ela precisa, a última aprovada antes dela (com que o check a testou). Nulo nas whitelabel. */
+            min_whitelabel: number | null;
             /** Format: int64 */
             migration_id: number;
             /** Format: int64 */
@@ -3312,19 +3237,26 @@ export interface components {
             scope: components["schemas"]["Scope"];
             file_path: string;
             changeset_id: string;
-            jira_key?: string | null;
             /**
              * Format: int64
-             * @description Versão da demanda em que a requisição entrou no merge. Nulo antes do merge.
+             * @description Versão que a requisição gerou. Nulo antes da aprovação.
              */
             release_id?: number | null;
-            /** @description Rótulo da versão (1.2, 1.2.1). Nulo antes do merge e enquanto a versão está aberta. */
+            /** @description Rótulo da versão: WL 43 ou flamengo 8. Nulo antes da aprovação. */
             release_label?: string | null;
             /** @description SQL do último check que o gerou. Nulo se nenhum check gerou SQL. */
             generated_sql: string | null;
             /** @description Por que a versão ainda não pode ir para este banco (ordem dev → stg → prod). Nulo se pode.
              *      */
             blocked_reason: string | null;
+        };
+        TargetMove: {
+            /** @description Até que WL o banco deve ir. 0 tira todas. */
+            whitelabel: number;
+            /** @description Até que versão do próprio cliente. 0 tira todas. */
+            client: number;
+            /** @description Só DBA. Motivo para furar a ordem de promoção. */
+            override_reason?: string;
         };
         RollbackCreate: {
             /** @description Versão em que o banco deve ficar. 0 desfaz tudo o que o hub aplicou. */
@@ -5290,8 +5222,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description A migration não está na fila (não é o commit mais recente, o último check não passou, já tem
-             *     decisão de DBA ou a requisição não está em `awaiting_dba`), o check está desatualizado, a versão da
-             *     demanda está fechando, ou falta confirmar a operação irreversível.
+             *     decisão de DBA ou a requisição não está em `awaiting_dba`), o check está desatualizado, ou falta confirmar a operação irreversível.
              *      */
             409: {
                 headers: {
@@ -5337,8 +5268,9 @@ export interface operations {
     listReleases: {
         parameters: {
             query?: {
-                status?: "open" | "closed";
+                /** @description Só a linha deste escopo. */
                 scope?: components["schemas"]["Scope"];
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -5354,18 +5286,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Release"][];
-                        /** @description Demandas com requisição em andamento e nenhuma versão aberta ainda: a versão abre quando a
-                         *     primeira for aprovada. Vazio com `status=closed`.
-                         *      */
-                        upcoming: {
-                            jira_key: string;
-                            jira_summary: string | null;
-                            scope: components["schemas"]["Scope"];
-                            pending: components["schemas"]["ReleasePending"][];
-                        }[];
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -5393,72 +5317,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-        };
-    };
-    closeRelease: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                release_id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["ReleaseClose"];
-            };
-        };
-        responses: {
-            /** @description A versão fechada (`closed`), ou em teste para fechar (`closing`). */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Release"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            502: components["responses"]["BadGateway"];
-        };
-    };
-    removeRequestFromRelease: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                release_id: components["schemas"]["Id"];
-                request_id: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    reason: string;
-                };
-            };
-        };
-        responses: {
-            /** @description A requisição, reprovada. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RequestDetail"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
         };
     };
     revertRelease: {
@@ -6077,6 +5935,47 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description O banco já está nessa versão ou abaixo dela, ou tem deploy em andamento. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    moveTargetDatabase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_database_id: components["parameters"]["TargetDatabaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetMove"];
+            };
+        };
+        responses: {
+            /** @description Os deploys criados, em `queued`, na ordem em que vão rodar. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Deployment"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description O banco já está nesse par, a linha não vai até lá, falta a WL de que uma versão precisa, fora da ordem de promoção (sem `override_reason`), ou deploy em andamento. */
             409: {
                 headers: {
                     [name: string]: unknown;

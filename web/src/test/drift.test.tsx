@@ -50,7 +50,7 @@ describe("drift do banco", () => {
       expect.stringMatching(/^falta no banco\s*email text/),
       expect.stringMatching(/^a mais no banco\s*CREATE INDEX ix_member_phone/),
     ]);
-    expect(within(panel).getByText(/esperado v0 \+ 1.1, 1.2/)).toBeInTheDocument();
+    expect(within(panel).getByText(/esperado v0 \+ WL 1, WL 2/)).toBeInTheDocument();
     expect(within(panel).getByText("SQL que desfaz o drift")).toBeInTheDocument();
     expect(within(panel).queryByRole("complementary")).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Verificar agora" })).not.toBeInTheDocument();

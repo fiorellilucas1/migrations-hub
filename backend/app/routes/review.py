@@ -6,7 +6,7 @@ Regras:
   decisão de DBA pode ser decidido (a decisão fica presa ao commit: um commit novo invalida);
 - quem pediu não aprova a própria requisição (pode reprovar), a não ser com `can_self_approve`;
 - aprovar com aviso de operação irreversível exige `acknowledge_irreversible: true`;
-- aprovar já põe a requisição na versão da demanda, na mesma transação, e exige o check em dia.
+- aprovar já transforma a requisição na próxima versão do escopo, na mesma transação, e exige o check em dia.
 """
 from __future__ import annotations
 

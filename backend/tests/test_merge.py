@@ -73,7 +73,7 @@ def test_merge_da_versao_na_ordem_e_atualiza_o_changelog(client, provider):
 
     main = git(provider.repo, "rev-parse", "main")
     assert ra.json()["migrations"][0]["merge_commit_sha"] == main
-    assert git(provider.repo, "log", "-1", "--format=%s", main) == f"merge: requisição {a} (versão fechada na aprovação)"
+    assert git(provider.repo, "log", "-1", "--format=%s", main) == f"WL 1: requisição {a}"
     changelog = git(provider.repo, "show", "main:changelogs/changelog.yaml")
     assert changelog.index(f"file: clientea/r{b}_t.yaml") < changelog.index(f"file: whitelabel/r{a}_t.yaml")
     assert f"# ordem {vb} (requisição {b})" in changelog and "relativeToChangelogFile: true" in changelog
@@ -115,7 +115,7 @@ def test_aprovada_de_antes_entra_na_versao_pelo_merge(client, provider):
     check_ok(client, rid, mig)
     r = merge(dba, rid)
     assert r.status_code == 200 and r.json()["status"] == "merged" and r.json()["migrations"][0]["release_id"]
-    assert merge(dba, rid).status_code == 409                            # já na versão
+    assert merge(dba, rid).status_code == 409                            # já é versão
 
 
 class FailingMerge(GitProvider):
@@ -151,14 +151,12 @@ def outdated(c, mig):
     return login(c).get(f"{API}/migrations/{mig}").json()["check_outdated"]
 
 
-def test_aprovar_testa_de_novo_so_as_da_mesma_versao(client, provider):
+def test_aprovar_testa_de_novo_quem_parte_da_mesma_main(client, provider):
     dba = client_as(client, 1002)
     a, _ = ready_to_approve(client, provider, "A", jira="DB-310")
-    b, mb = ready_to_approve(client, provider, "B", jira="DB-310")
-    other, mo = ready_to_approve(client, provider, "Outra demanda", jira="DB-311")
+    b, mb = ready_to_approve(client, provider, "B", jira="DB-311")       # outra demanda: não importa, é a mesma linha
     assert approve(dba, a).status_code == 200
     assert outdated(client, mb) and queued(client, mb) == 1
-    assert not outdated(client, mo) and queued(client, mo) == 0          # a versão aberta não muda a main dela
     assert approve(dba, b, fresh=False).status_code == 409               # check na fila
     sql(client, "DELETE FROM check_runs WHERE migration_id = %s AND status = 'queued'", (mb,))
     r = approve(dba, b, fresh=False)
@@ -173,7 +171,7 @@ def test_mudar_a_main_testa_de_novo_so_os_escopos_que_partem_dela(client, provid
     wl, mwl = ready_to_approve(client, provider, "WL")
     cl, mcl = ready_to_approve(client, provider, "Cliente", scope="clientea")
     of_client, _ = ready_to_approve(client, provider, "Do cliente", scope="clientea")
-    assert approve(dba, of_client).status_code == 200                    # sem demanda: já fecha
+    assert approve(dba, of_client).status_code == 200                    # a linha do cliente cresceu
     assert outdated(client, mcl) and queued(client, mcl) == 1
     assert not outdated(client, mwl) and queued(client, mwl) == 0
     of_all, mall = ready_to_approve(client, provider, "De todos")
@@ -183,15 +181,12 @@ def test_mudar_a_main_testa_de_novo_so_os_escopos_que_partem_dela(client, provid
     assert wl not in {i["request"]["id"] for i in queue}                 # fora da fila enquanto o teste não volta
 
 
-def test_trocar_de_demanda_testa_de_novo(client, provider, monkeypatch):
+def test_trocar_de_demanda_nao_testa_de_novo(client, provider, monkeypatch):
     from app.routes import requests as req_routes
     rid, mig = ready_to_approve(client, provider, "A", jira="DB-320")
-    other, _ = ready_to_approve(client, provider, "B", jira="DB-321")
-    assert approve(client_as(client, 1002), other).status_code == 200
-    assert not outdated(client, mig)
     monkeypatch.setattr(req_routes, "jira_link", lambda *a, **k: {"key": "DB-321", "summary": "x"})
     assert login(client).patch(f"{API}/requests/{rid}", json={"jira_issue": "DB-321"}).status_code == 200
-    assert outdated(client, mig) and queued(client, mig) == 1
+    assert not outdated(client, mig) and queued(client, mig) == 0        # a versão não depende da demanda
 
 
 def test_rodar_checks_depois_do_merge_e_recusado(client, provider):

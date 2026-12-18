@@ -241,7 +241,7 @@ arquivo de novo: o status e a aprovação continuam como estão.
 
 ## `GET /migrations/{id}`
 
-Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings`, `latest_check_status` e `check_outdated` (o último check rodou sobre outra base: a `main` do escopo ou a versão aberta da demanda mudou; não dá para aprovar até o novo teste).
+Uma migration, ou seja, um commit do PR. Vem com `generated_sql`, `warnings`, `latest_check_status` e `check_outdated` (o último check rodou sobre outra base: entrou versão nova na `main` do escopo; não dá para aprovar até o novo teste).
 
 ## `GET /review-queue` (DBA)
 
@@ -266,12 +266,12 @@ Cada item vem assim:
 - **`reason`:** obrigatório, e não pode ser só espaços.
 - **`acknowledge_irreversible`:** só importa ao aprovar. Precisa ser `true` quando o último check tem aviso `irreversible`.
 
-**201:** devolve a decisão. Reprovada, a requisição vai para `rejected`. Aprovada, vai para `merged`: na mesma transação, entra na versão da demanda (a aberta, uma nova, ou um patch se a da demanda já fechou; sem demanda, uma versão própria, fechada na hora), e as outras requisições da mesma versão são testadas de novo.
+**201:** devolve a decisão. Reprovada, a requisição vai para `rejected`. Aprovada, vai para `merged`: na mesma transação, vira a próxima versão da linha do escopo (`WL 43`, `flamengo 8`), e as outras requisições do escopo em andamento (todas, se é whitelabel) são testadas de novo.
 
 | Erro | Quando |
 | --- | --- |
 | 403 | O usuário não é DBA ou não tem `can_approve`, ou é quem pediu e está tentando **aprovar** (reprovar a própria pode) |
-| 409 | Não é o commit mais recente, o último check não passou, o commit já tem decisão de DBA, a requisição não está em `awaiting_dba`, o check está desatualizado, a versão da demanda está fechando ou falta `acknowledge_irreversible` |
+| 409 | Não é o commit mais recente, o último check não passou, o commit já tem decisão de DBA, a requisição não está em `awaiting_dba`, o check está desatualizado ou falta `acknowledge_irreversible` |
 | 502 | Falha no Git ao aprovar. Nada foi gravado (nem a decisão); dá para tentar de novo |
 
 ## `POST /migrations/{id}/check-runs` (DBA)
@@ -283,36 +283,15 @@ O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre
 
 ## `GET /releases`
 
-As versões: abertas e fechando primeiro, depois as fechadas, da maior para a menor. Filtros `status` (`open`, `closed`) e `scope`. Cada uma traz `label` (`null` enquanto aberta), `parent_label` (num patch, a versão de que ele é ajuste), `requests` (as aprovadas, na ordem em que entraram), `pending` (as da demanda ainda em andamento) e `close_error` (por que o último fechamento não saiu). `upcoming` traz as demandas com requisição em andamento e nenhuma versão aberta ainda.
+As versões, uma por requisição aprovada, da mais nova para a mais antiga. Filtro `scope` (só a linha dele) e `limit` (até 200). Cada uma traz `label` (`WL 43`, `flamengo 8`), `scope`, `number` (a posição na linha do escopo), `version_number` (a ordem interna de aplicação), `request_id`, `title`, `created_at` e `created_by` (quem aprovou). `GET /releases/{id}` devolve uma só.
 
-## `POST /releases/{id}/close` (`can_merge`)
+## `POST /releases/{id}/revert` (DBA)
 
-```json
-{ "leave_pending": false }
-```
-
-Fecha a versão: o número (`1.N`, ou `1.N.P` num patch), um `version_number` por requisição e o `changelog.yaml` da `main`. O corpo é opcional.
-
-- **200 com `status: closed`:** o último check já tinha testado a versão inteira sobre a `main` de agora.
-- **200 com `status: closing`:** a `main` do escopo mudou. O runner testa a versão inteira e o worker fecha; acompanhe por `GET /releases/{id}`. Se o teste falha, ela volta para `open` com `close_error`.
-
-| Erro | Quando |
-| --- | --- |
-| 403 | Sem `can_merge` |
-| 409 | A versão não está aberta, não tem requisição, ou a demanda tem requisição em andamento e falta `leave_pending: true` |
-| 502 | Falha no Git. Nada foi gravado no hub; dá para tentar de novo |
-
-## `POST /releases/{id}/requests/{request_id}/remove` (DBA com `can_approve`)
-
-```json
-{ "reason": "Conflita com a 1.4" }
-```
-
-Tira a requisição da versão aberta: ela vai para `rejected` com o motivo, e quem pediu pode corrigir. Se era a última, a versão aberta deixa de existir. Responde com o detalhe da requisição. 404 se ela não está na versão; 409 se a versão está fechando ou fechada.
+Reverte a versão **para a frente**: cria uma requisição no modo SQL, título `Reverte WL 43: <título>`, no mesmo escopo, com `sql` = o rollback da versão e `rollback_sql` = o SQL dela. Aprovada, vira a próxima versão da mesma linha. Responde **201** com o detalhe da requisição. 409 se a versão já tem reversão, ou é do modo guiado sem o rollback guardado.
 
 ## `POST /requests/{id}/merge` (`can_approve`, obsoleto)
 
-Só para requisição que ficou em `approved` antes de a aprovação já pôr na versão: termina essa aprovação. Pede o check em dia. Responde com o detalhe da requisição.
+Só para requisição que ficou em `approved` antes de a aprovação já criar a versão: termina essa aprovação. Pede o check em dia. Responde com o detalhe da requisição.
 
 ## `GET /versions`
 
@@ -399,6 +378,19 @@ Se uma versão falha, ela fica `failed`, com a saída do Liquibase no `log`, e a
 | 404 | O banco não existe ou está inativo |
 | 409 | `to_version` não é uma versão mergeada; nada pendente até ela; já há deploy `queued` ou `running` no banco; ou o banco não é de dev e alguma versão ainda não está aplicada no dev do mesmo cliente (o `detail` lista quais) |
 
+## `POST /target-databases/{id}/move` (`can_deploy_<env>`)
+
+```json
+{ "whitelabel": 43, "client": 8, "override_reason": "opcional, só DBA" }
+```
+
+Leva o banco para o par `WL.X`, subindo ou descendo cada linha. É o que a tela do banco usa. Primeiro um `rollback` para cada versão que passou do destino, na ordem inversa da que entrou neste banco; depois um `apply` para cada uma que falta, na ordem de aprovação. Responde **202** com os deploys, em `queued`; se um falha, os seguintes ficam `canceled`.
+
+| Erro | Quando |
+| --- | --- |
+| 403 | Sem a permissão de deploy do ambiente, ou quem não é DBA mandou `override_reason` |
+| 409 | O banco já está nesse par; a linha não vai até lá; uma versão do cliente precisa de uma WL maior (`min_whitelabel`, em `pending` e `applied-migrations`); fora da ordem de promoção (só para aplicar), sem motivo; ou há deploy em andamento |
+
 ## `POST /versions/{n}/revert` (DBA)
 
 Reverte a versão `n` **para a frente**: cria uma requisição no modo SQL, título `Reverte v<n>: <título>`, mesmo escopo e `reverts_version = n`, com `sql` = o rollback da versão e `rollback_sql` = o SQL dela. No modo SQL, os dois vêm da própria requisição; no modo guiado, do último check que guardou `result.rollback_sql`. Responde **201** com o detalhe da requisição, que segue o caminho normal (publicação, check, aprovação) e vira a próxima versão.
@@ -417,7 +409,7 @@ Reverte a versão `n` **para a frente**: cria uma requisição no modo SQL, tít
 
 Rollback direto, para emergência: o caminho normal para desfazer uma versão é `POST /versions/{n}/revert`, porque o deploy é linear e uma versão desfeita só num banco volta no próximo deploy. Volta o banco até a versão `to_version`: cria um deploy `rollback` em `queued` para cada versão aplicada nele acima dela (pela view `applied_migrations`), **da maior para a menor**, e responde **202**. `to_version: 0` desfaz tudo o que o hub aplicou. O `hub-deployer` desfaz uma de cada vez:
 1. se o changeset não está na `databasechangelog` do banco, a versão já foi desfeita fora do hub: `succeeded` sem rodar o Liquibase, e o `log` diz isso;
-2. senão, roda `liquibase rollback-count --count=1` com um changelog só com o arquivo da versão e o filtro `whitelabel-<ambiente> or <cliente>-<ambiente>`;
+2. senão, roda `liquibase rollback-count --count=N` com um changelog só com o arquivo da versão (N: quantos changesets o banco tem do mais novo até ela; os que vieram depois ficam, porque não estão nesse changelog) e o filtro `whitelabel-<ambiente> or <cliente>-<ambiente>`;
 3. confere que o changeset saiu da `databasechangelog`. O `liquibase_deployment_id` do rollback é o do deploy que ele desfez. O `log` avisa que a versão voltou a ficar pendente e que o próximo deploy a aplica de novo.
 
 Se a versão teve aviso de operação irreversível no check, o rollback roda normalmente e o `log` lembra que ele recria a estrutura, mas não os dados. A confirmação de operação irreversível é na aprovação. Não há regra de ambiente. Se um rollback falha, os seguintes ficam `canceled`. Depois do rollback, as versões desfeitas voltam a ser pendentes no banco; num banco de dev, isso também faz prod recusar essas versões até elas voltarem para dev.

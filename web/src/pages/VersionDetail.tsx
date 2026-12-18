@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { SkeletonRows } from "../components/Skeleton";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
-import { Pager, ShowMore, useShowMore } from "../components/Pager";
+import { Pager } from "../components/Pager";
 import { useSession } from "../session";
 import { usePageTitle } from "../title";
 import { banksOf, deployLink, envsOf, pickEnv, STATE, versionGroups, type Bank } from "../rollout";
@@ -11,14 +12,13 @@ import type { GitBranch, Release, VersionMatrix } from "../types";
 
 const PER_PAGE = 12;
 const DONE_SHOWN = 12;
-const REQS_STEP = 10;
 const POLL_MS = 5000;
 const when = (s: string) => new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** Uma versão fechada: quanto já chegou em cada ambiente, em que bancos falta (cada um leva ao deploy) e o que tem nela. */
+/** Uma versão: quanto já chegou em cada ambiente, em que bancos falta (cada um leva ao deploy) e o que tem nela. */
 export function VersionDetail() {
   const label = useParams().label ?? "";
-  return <Version key={label} label={label} />;
+  return <Version label={label} />;
 }
 
 function Version({ label }: { label: string }) {
@@ -36,12 +36,14 @@ function Version({ label }: { label: string }) {
   const [page, setPage] = useState(1);
   const [allDone, setAllDone] = useState(false);
   usePageTitle(`Versão ${label}`);
+  // Trocar de versão não recria a tela (a matriz é a mesma): só zera o que era da versão anterior.
+  useEffect(() => { setRelease(null); setMessage(null); setConfirm(false); setSearch(""); setPage(1); setAllDone(false); }, [label]);
 
   const load = useCallback(() => api.versionMatrix().then((m) => { setMatrix(m); setError(null); }).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
-  // O título, quem fechou e as reversões são complemento: sem eles, a página ainda mostra os bancos.
+  // Quem aprovou e as reversões são complemento: sem eles, a página ainda mostra os bancos.
   useEffect(() => {
-    api.listReleases("closed").then((r) => setRelease(r.items.find((x) => x.label === label) ?? null)).catch(() => {});
+    api.listReleases().then((r) => setRelease(r.items.find((x) => x.label === label) ?? null)).catch(() => {});
     api.gitTree().then((t) => setBranches(t.branches)).catch(() => {});
   }, [label]);
 
@@ -53,10 +55,9 @@ function Version({ label }: { label: string }) {
     const t = setInterval(load, POLL_MS);
     return () => clearInterval(t);
   }, [running, load]);
-  const reqs = useShowMore(group?.items ?? [], REQS_STEP);
 
-  if (!matrix) return error ? <div className="alert bad" role="alert">{error}</div> : <p className="muted">Carregando…</p>;
-  const back = <Link className="crumb" to={`/versions${from}`}>Voltar para Versões</Link>;
+  if (!matrix) return error ? <div className="alert bad" role="alert">{error}</div> : <section className="panel list"><SkeletonRows rows={5} /></section>;
+  const back = <span className="crumb"><Link to={`/versions${from}`}>Versões</Link> / {label}</span>;
   if (!group) return <>{back}<p>Versão {label} não encontrada.</p></>;
 
   const envs = envsOf(banks.map((b) => b.target));
@@ -88,7 +89,7 @@ function Version({ label }: { label: string }) {
     <>
       <div className="page-head">
         {back}
-        <h1>{label} <span className="v-subject">{release?.jira_summary || group.items[0].title}</span></h1>
+        <h1>{label} <span className="v-subject">{group.items[0].title}</span></h1>
       </div>
       {error && <div className="alert warn" role="status">Não deu para atualizar: {error}</div>}
       <div className="timeline-layout v-detail">
@@ -122,19 +123,18 @@ function Version({ label }: { label: string }) {
         <aside className="actions">
           <section className="panel" aria-label="O que tem nela">
             <p className="eyebrow">O que tem nela</p>
-            <span>{group.jira && <>Demanda <strong className="mono">{group.jira}</strong>. </>}Vale para {describeScope(group.items[0].scope)}.</span>
-            {release?.closed_at && <span className="muted small">Fechada por {release.closed_by ?? "hub"} em {when(release.closed_at)}</span>}
+            <span>Vale para {describeScope(group.items[0].scope)}.</span>
+            {release && <span className="muted small">Aprovada por {release.created_by ?? "hub"} em {when(release.created_at)}</span>}
             <ul className="v-reqs">
-              {reqs.shown.map((r) => <li key={r.migration_id}><Link className="clamp" title={r.title} to={`/requests/${r.request_id}`}>#{r.request_id} {r.title}</Link></li>)}
+              {group.items.map((r) => <li key={r.migration_id}><Link className="clamp" title={r.title} to={`/requests/${r.request_id}`}>#{r.request_id} {r.title}</Link></li>)}
             </ul>
-            <ShowMore hidden={reqs.hidden} step={REQS_STEP} what="requisições" onClick={reqs.more} />
-            {reverts && <span>Desfaz a versão <Link className="mono" to={`/versions/${reverts}`}>{reverts}</Link>.</span>}
+            {reverts && <span>Desfaz a versão <Link className="mono" to={`/versions/${encodeURIComponent(reverts)}`}>{reverts}</Link>.</span>}
             {message && <div className="alert bad" role="alert">{message}</div>}
-            {revertedBy ? <span>Desfeita pela <Link className="mono" to={`/versions/${revertedBy}`}>{revertedBy}</Link>.</span>
+            {revertedBy ? <span>Desfeita pela <Link className="mono" to={`/versions/${encodeURIComponent(revertedBy)}`}>{revertedBy}</Link>.</span>
               : revertRequest ? <Link to={`/requests/${revertRequest.request_id}`}>Reversão em andamento: #{revertRequest.request_id}</Link>
               : me?.role === "dba" && (confirm ? (
                 <div className="stack" style={{ gap: 8 }}>
-                  <span className="small">Criar a requisição que desfaz a {label} inteira? Ela passa pelo check e pela aprovação.</span>
+                  <span className="small">Criar a requisição que desfaz a {label}? Ela passa pelo check e pela aprovação.</span>
                   <div className="row"><button type="button" className="outline" onClick={revert}>Criar</button>
                     <button type="button" onClick={() => setConfirm(false)}>Cancelar</button></div>
                 </div>

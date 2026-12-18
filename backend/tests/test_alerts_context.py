@@ -23,11 +23,11 @@ def description(n):
 def deploy(linked):  # noqa: F811
     """Um deploy que falhou em prod: versão mergeada de uma requisição da Ana, rodado pela Bia."""
     req, mig = ready(linked)
-    [rel] = sql(linked, """INSERT INTO releases (scope, status, major, minor, closed_at)
-                           SELECT 'whitelabel', 'closed', 1, coalesce(max(minor), 0) + 1, now() FROM releases
-                           RETURNING id, minor""")
+    [rel] = sql(linked, """INSERT INTO releases (scope, number)
+                           SELECT 'whitelabel', coalesce(max(number), 0) + 1 FROM releases WHERE scope = 'whitelabel'
+                           RETURNING id, number""")
     sql(linked, "UPDATE migrations SET version_number = nextval('migration_version_seq'), merged_at = now(), merge_commit_sha = repeat('c', 40), release_id = %s WHERE id = %s", (rel["id"], mig))
-    version = f"1.{rel['minor']}"
+    version = f"WL {rel['number']}"
     name = f"ctx{uuid.uuid4().hex[:8]}"
     [t] = sql(linked, "INSERT INTO target_databases (client, environment, connection_ref) VALUES (%s, 'prod', %s) RETURNING id",
               (name, f"secret/{name}-prod"))
@@ -73,10 +73,10 @@ def test_filtros_do_deploy(linked, deploy, conditions, delivers):  # noqa: F811
 def test_deploy_pedido_traz_quantidade_versoes_e_motivo(linked, deploy):  # noqa: F811
     rule = mk_rule(linked, "deploy.queued", channel_id=CANAL, template=template("quantidade", "versoes", "motivo", "quem_fez"))
     do_emit(linked, "deploy.queued", deployment_id=deploy["id"], target_database_id=deploy["target"],
-            actor_id=user_id(linked, 1002), count=2, versions=[36, 37], releases=["1.1", "1.2"], reason="furando a fila")
+            actor_id=user_id(linked, 1002), count=2, versions=[36, 37], releases=["WL 1", "WL 2"], reason="furando a fila")
     fan()
     [n] = delivered(linked, rule)
-    assert description(n) == "2|1.1, 1.2|furando a fila|<@222>"
+    assert description(n) == "2|WL 1, WL 2|furando a fila|<@222>"
 
 
 def test_deploy_cancelado_traz_o_motivo_do_lote(linked, deploy):  # noqa: F811

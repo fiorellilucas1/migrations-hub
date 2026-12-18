@@ -1,12 +1,9 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { ANA, applied, BIA, deployment, detail, DEV_USERS, fakeApi, pending, progress, TARGETS } from "./fakeApi";
+import { ANA, applied, BIA, deployment, DEV_USERS, fakeApi, pending, progress, TARGETS } from "./fakeApi";
 import { hold } from "./hold";
 import { renderAt } from "./render";
-
-/** Bloco de código pelo texto inteiro (o SQL colorido vem quebrado em vários spans). */
-const code = (text: string) => (_: string, el: Element | null) => el?.tagName === "PRE" && el.textContent === text;
 
 const base = (me: unknown) => [
   { path: "/me", body: me },
@@ -37,117 +34,152 @@ describe("bancos de destino", () => {
     renderAt("/databases/1");
     await screen.findByRole("heading", { name: "clientea/dev" });
     expect(screen.getByText("Histórico de deploys")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Deploy" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Reverter / })).not.toBeInTheDocument();
-    expect(screen.queryByText("Emergência: desfazer agora neste banco")).not.toBeInTheDocument();
+    expect(screen.getByText("WL 2")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "O que vai rodar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /WL 2/ })).not.toBeInTheDocument();
   });
 });
 
-describe("deploy, reverter e emergência (linha do tempo)", () => {
-  it("clicar numa pendente escolhe o alvo; o cartão diz de onde para onde e o deploy manda o banco e a versão", async () => {
-    const calls = fakeApi([...base(BIA), ...target1(),
-      { method: "POST", path: "/deployments", status: 202,
-        body: { items: [deployment({ id: 60, version_number: 3, release_label: "1.3", status: "queued", log: null })] } }]);
-    renderAt("/databases/1");
-    const card = await screen.findByRole("region", { name: "Deploy" });
-    expect(card.querySelector(".from-to")).toHaveTextContent("1.2→1.4");
-    expect(within(card).getByRole("button", { name: "Segure para aplicar" })).toBeInTheDocument();
-    expect(within(card).getByText(code("CREATE TABLE iam.v4 (\n  id int\n);"))).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Aplicar até a 1.3" }));
-    expect(screen.getByRole("button", { name: "Aplicar até a 1.3" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(card).queryByText(code("CREATE TABLE iam.v4 (\n  id int\n);"))).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Aplicar até a 1.4" })).toHaveTextContent("fica pendente");
-    await hold(within(card).getByRole("button", { name: "Segure para aplicar" }));
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ target_database_id: 1, to_version: 3 });
-  });
+/** Uma versão da linha do cliente: "clientea n", depois das whitelabel na ordem, e a WL de que precisa. */
+const own = (n: number, order: number, wl: number) => ({ scope: "clientea", version_number: order, migration_id: 200 + n, request_id: 20 + n,
+  title: `Do cliente ${n}`, release_id: 200 + n, release_label: `clientea ${n}`, number: n, min_whitelabel: wl });
+const card = () => screen.findByRole("region", { name: "O que vai rodar" });
+const plan = (c: HTMLElement) => within(c).getAllByRole("listitem").map((li) => li.textContent);
+const moved = { method: "POST", path: "/target-databases/1/move", status: 202, body: { items: [deployment({ id: 60, status: "queued", log: null })] } };
+const post = (calls: { method: string; body?: unknown }[]) => calls.find((c) => c.method === "POST")?.body;
 
-  it("o link de uma versão abre com ela como alvo, e dá para trocar de banco sem voltar à lista", async () => {
+/** Em 2.1: WL 1, WL 2 e clientea 1 aplicadas; WL 3 e clientea 2 (que precisa dela) pendentes. */
+const twoLines = { applied: [applied(2), applied(1, own(1, 3, 2)), applied(1)], pending: [pending(4, undefined, null, { number: 3, release_label: "WL 3" }),
+  pending(5, undefined, null, own(2, 5, 3))] };
+
+describe("levar o banco a uma versão", () => {
+  it("Deploy, no menu, abre o banco com versão faltando e depois volta no último aberto", async () => {
+    localStorage.clear();
     fakeApi([...base(BIA), ...target1(), { path: "/target-databases/2/applied-migrations", body: { items: [] } },
-      { path: "/target-databases/2/pending", body: { items: [pending(3)] } }, { path: "/target-databases/2/deploy-progress", body: { progress: null } },
+      { path: "/target-databases/2/pending", body: { items: [] } }, { path: "/target-databases/2/deploy-progress", body: { progress: null } },
       { path: /^\/deployments\?target_database_id=2/, body: { items: [], next_cursor: null } }]);
-    renderAt("/databases/1?to=1.3");
-    expect(await screen.findByRole("button", { name: "Aplicar até a 1.3" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveValue("clientea");
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Ambiente" }), "prod");
+    const { unmount } = renderAt("/deploy");
+    expect(await screen.findByRole("heading", { name: "clientea/dev" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Principal" })).getByRole("link", { name: "Deploy" })).toHaveClass("active");
+    await userEvent.click(within(screen.getByRole("group", { name: "Ambiente" })).getByRole("button", { name: "prod" }));
+    await screen.findByRole("heading", { name: "clientea/prod" });
+    unmount();
+    renderAt("/deploy");
     expect(await screen.findByRole("heading", { name: "clientea/prod" })).toBeInTheDocument();
   });
 
-  it("versão fora da ordem: mostra o motivo; o DBA fura a ordem com motivo, quem não é DBA não", async () => {
-    const travada = [pending(3), pending(4, undefined, "espera dev: falta em clientea/dev")];
-    const calls = fakeApi([...base(BIA), ...target1({ pending: travada }),
-      { method: "POST", path: "/deployments", status: 202,
-        body: { items: [deployment({ id: 61, version_number: 3, status: "queued", log: null })] } }]);
+  it("o cliente se escolhe num menu que fecha com Esc e por fora", async () => {
+    fakeApi([...base(BIA), { path: "/target-databases", body: { items: [...TARGETS, { ...TARGETS[0], id: 3, client: "outro" }] } }, ...target1()]);
     renderAt("/databases/1");
-    const card = await screen.findByRole("region", { name: "Deploy" });
-    expect(screen.getByRole("button", { name: "Aplicar até a 1.4" })).toHaveTextContent("⏸ espera dev: falta em clientea/dev");
-    expect(within(card).getByLabelText("Fora da ordem")).toHaveTextContent("1.4 (#14): espera dev: falta em clientea/dev");
-    expect(within(card).queryByRole("button", { name: /^Segure para aplicar/ })).not.toBeInTheDocument();
-    const furar = within(card).getByRole("button", { name: "Segure para furar a ordem e aplicar" });
-    expect(furar).toBeDisabled();
-    await userEvent.type(within(card).getByLabelText("Motivo para furar a ordem"), "hotfix do pagamento");
-    await hold(furar);
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual(
-      { target_database_id: 1, to_version: 4, override_reason: "hotfix do pagamento" });
-    // sem a v4 no alvo, nada travado: o deploy normal volta
-    await userEvent.click(screen.getByRole("button", { name: "Aplicar até a 1.3" }));
-    expect(within(card).getByRole("button", { name: "Segure para aplicar" })).toBeInTheDocument();
+    const pick = await screen.findByRole("combobox", { name: "Cliente" });
+    await userEvent.click(pick);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["clientea", "outro"]);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.click(pick);
+    await userEvent.click(screen.getByRole("heading", { name: "clientea/dev" }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("uma versão com duas requisições é uma linha só e vai inteira", async () => {
-    const duas = [pending(3), pending(4, undefined, null, { release_id: 3, release_label: "1.3", jira_key: "DB-103" })];
-    const calls = fakeApi([...base(BIA), ...target1({ pending: duas }),
-      { method: "POST", path: "/deployments", status: 202, body: { items: [
-        deployment({ id: 62, version_number: 3, release_label: "1.3", status: "queued", log: null }),
-        deployment({ id: 63, version_number: 4, release_label: "1.3", status: "queued", log: null })] } }]);
+
+  it("abre propondo tudo que falta; escolher menos muda o destino e o que roda", async () => {
+    const calls = fakeApi([...base(BIA), ...target1(), moved]);
     renderAt("/databases/1");
-    const card = await screen.findByRole("region", { name: "Deploy" });
-    const row = screen.getByRole("button", { name: "Aplicar até a 1.3" });
-    expect(row).toHaveTextContent("2 requisições");
-    expect(screen.getByRole("link", { name: "#14 Versão 4" })).toHaveAttribute("href", "/requests/14");
-    expect(card).toHaveTextContent("2 requisições, uma por vez, na ordem.");
-    await hold(within(card).getByRole("button", { name: "Segure para aplicar" }));
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ target_database_id: 1, to_version: 4 });
+    const c = await card();
+    expect(c.querySelector(".from-to")).toHaveTextContent("2.0→4.0");
+    expect(within(c).getByRole("link", { name: "#14 Versão 4" })).toHaveAttribute("href", "/requests/14");   // o SQL fica na requisição
+    await userEvent.click(screen.getByRole("button", { name: /^WL 3/ }));
+    expect(screen.getByRole("button", { name: /^WL 3/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^WL 4/ })).toHaveTextContent("pendente");
+    expect(plan(c)).toEqual(["AplicarWL 3#13 Versão 3"]);
+    await hold(within(c).getByRole("button", { name: "Segure para aplicar até 3.0" }));
+    expect(post(calls)).toEqual({ whitelabel: 3, client: 0 });
+  });
+
+  it("escolher abaixo da atual desfaz, da mais nova para a mais antiga, e avisa dos dados", async () => {
+    const calls = fakeApi([...base(BIA), ...target1({ pending: [] }), moved]);
+    renderAt("/databases/1");
+    const c = await card();
+    expect(c).toHaveTextContent("O banco já está nesta versão");
+    await userEvent.click(screen.getByRole("button", { name: "Nenhuma versão desta linha" }));
+    expect(plan(c)).toEqual(["DesfazerWL 2#12 Versão 2", "DesfazerWL 1#11 Versão 1"]);
+    expect(c).toHaveTextContent("Desfazer pode apagar dados");
+    const go = within(c).getByRole("button", { name: "Segure para desfazer até 0.0" });
+    expect(go).toHaveClass("danger");
+    await hold(go);
+    expect(post(calls)).toEqual({ whitelabel: 0, client: 0 });
+  });
+
+  it("as linhas andam separadas, mas a do cliente leva a WL de que precisa, e descer a WL leva a do cliente", async () => {
+    const calls = fakeApi([...base(BIA), ...target1(twoLines), moved]);
+    renderAt("/databases/1");
+    const c = await card();
+    expect(c.querySelector(".from-to strong")).toHaveTextContent("3.2");
+    await userEvent.click(screen.getByRole("button", { name: /^WL 2/ }));
+    expect(c).toHaveTextContent("O banco já está nesta versão");           // a clientea 2 saiu junto com a WL 3
+    await userEvent.click(screen.getByRole("button", { name: /^clientea 2/ }));
+    expect(c).toHaveTextContent("A clientea 2 precisa da WL 3, então a WL foi junto.");
+    expect(c.querySelector(".from-to strong")).toHaveTextContent("3.2");
+    await userEvent.click(screen.getByRole("button", { name: /^WL 1/ }));
+    expect(c).toHaveTextContent("então a linha do cliente foi para a 0.");
+    expect(plan(c)).toEqual(["Desfazerclientea 1#21 Do cliente 1", "DesfazerWL 2#12 Versão 2"]);
+    await hold(within(c).getByRole("button", { name: "Segure para desfazer até 1.0" }));
+    expect(post(calls)).toEqual({ whitelabel: 1, client: 0 });
+  });
+
+  it("deixar de fora uma versão aprovada antes de outra que fica avisa do risco", async () => {
+    fakeApi([...base(BIA), ...target1({ applied: [applied(1)], pending: [pending(2, undefined, null, own(1, 2, 1)), pending(3)].map((v, i) => (i ? { ...v, number: 2, release_label: "WL 2" } : v)) })]);
+    renderAt("/databases/1");
+    const c = await card();
+    expect(c).not.toHaveTextContent("Fora da ordem de aprovação");
+    await userEvent.click(screen.getAllByRole("button", { name: "Nenhuma versão desta linha" }).at(-1)!);
+    expect(c.querySelector(".from-to strong")).toHaveTextContent("2.0");
+    expect(c).toHaveTextContent("clientea 1 fica fora, mas WL 2, aprovada depois, fica no banco.");
+  });
+
+  it("o link de uma versão abre com ela como destino, e dá para trocar de banco sem voltar", async () => {
+    fakeApi([...base(BIA), ...target1(), { path: "/target-databases/2/applied-migrations", body: { items: [] } },
+      { path: "/target-databases/2/pending", body: { items: [pending(3)] } }, { path: "/target-databases/2/deploy-progress", body: { progress: null } },
+      { path: /^\/deployments\?target_database_id=2/, body: { items: [], next_cursor: null } }]);
+    renderAt("/databases/1?to=WL%203");
+    expect(await screen.findByRole("button", { name: /^WL 3/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(screen.getByRole("group", { name: "Ambiente" })).getByRole("button", { name: "prod" }));
+    expect(screen.queryByText("Carregando…")).not.toBeInTheDocument();   // o banco anterior fica até o novo chegar: não pisca
+    expect(await screen.findByRole("heading", { name: "clientea/prod" })).toBeInTheDocument();
+  });
+
+  it("versão fora da ordem: o DBA fura com motivo, quem não é DBA não", async () => {
+    const travada = [pending(3), pending(4, undefined, "espera dev: falta em clientea/dev")];
+    const calls = fakeApi([...base(BIA), ...target1({ pending: travada }), moved]);
+    const { unmount } = renderAt("/databases/1");
+    const c = await card();
+    expect(within(c).getByLabelText("Fora da ordem")).toHaveTextContent("WL 4: espera dev: falta em clientea/dev");
+    const go = within(c).getByRole("button", { name: "Segure para aplicar até 4.0" });
+    expect(go).toBeDisabled();
+    await userEvent.type(within(c).getByLabelText("Motivo para furar a ordem"), "hotfix do pagamento");
+    await hold(go);
+    expect(post(calls)).toEqual({ whitelabel: 4, client: 0, override_reason: "hotfix do pagamento" });
+    unmount();
+    fakeApi([...base({ ...ANA, can_deploy_dev: true }), ...target1({ pending: travada })]);
+    renderAt("/databases/1");
+    expect(await screen.findByText("Só um DBA pode furar a ordem.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^WL 3/ }));   // sem a travada, o normal volta
+    expect(screen.getByRole("button", { name: "Segure para aplicar até 3.0" })).toBeEnabled();
   });
 
   it("um 409 da API aparece como mensagem", async () => {
-    fakeApi([...base(BIA), ...target1(),
-      { method: "POST", path: "/deployments", status: 409,
-        body: { type: "about:blank", title: "Conflito", status: 409, detail: "Versões ainda não aplicadas no dev de clientea: 4. Aplique em dev primeiro." } }]);
+    fakeApi([...base(BIA), ...target1(), { ...moved, status: 409,
+      body: { type: "about:blank", title: "Conflito", status: 409, detail: "Já existe um deploy na fila ou rodando neste banco." } }]);
     renderAt("/databases/1");
-    await hold(await screen.findByRole("button", { name: "Segure para aplicar" }));
-    expect(await screen.findByText(/Aplique em dev primeiro/)).toBeInTheDocument();
+    await hold(await screen.findByRole("button", { name: "Segure para aplicar até 4.0" }));
+    expect(await screen.findByText(/Já existe um deploy/)).toBeInTheDocument();
   });
 
-  it("reverter pede confirmação, cria a requisição de reversão e abre ela", async () => {
-    const calls = fakeApi([...base(BIA), ...target1(),
-      { method: "POST", path: "/releases/2/revert", status: 201, body: detail({ id: 31, title: "Reverte 1.2 (DB-102): #12" }) },
-      { path: "/requests/31", body: detail({ id: 31, title: "Reverte 1.2 (DB-102): #12" }) }]);
+  it("diz quando a versão foi revertida ou tem reversão em andamento", async () => {
+    fakeApi([...base(BIA), ...target1({ applied: [applied(2, { reverted_by_release: "WL 5" }), applied(1, { release_revert_request_id: 40 })] })]);
     renderAt("/databases/1");
-    await userEvent.click(await screen.findByRole("button", { name: "Reverter 1.2" }));
-    expect(calls.some((c) => c.path === "/releases/2/revert")).toBe(false);
-    expect(screen.getByText("Criar a reversão da 1.2 inteira?")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Criar" }));
-    expect(await screen.findByRole("heading", { name: /#31 Reverte 1\.2/ })).toBeInTheDocument();
-  });
-
-  it("versão já revertida ou com reversão aberta não oferece reverter de novo", async () => {
-    fakeApi([...base(BIA), ...target1({ applied: [applied(2, { reverted_by_release: "1.5" }), applied(1, { release_revert_request_id: 40 })] })]);
-    renderAt("/databases/1");
-    expect(await screen.findByText("revertida pela 1.5")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "reversão #40" })).toHaveAttribute("href", "/requests/40");
-    expect(screen.queryByRole("button", { name: /^Reverter / })).not.toBeInTheDocument();
-  });
-
-  it("emergência desfaz só a versão mais recente, segurando o botão vermelho", async () => {
-    const calls = fakeApi([...base(BIA), ...target1({ applied: [applied(3), applied(2), applied(1)] }),
-      { method: "POST", path: "/target-databases/1/rollback", status: 202,
-        body: { items: [deployment({ id: 61, kind: "rollback", version_number: 3, release_label: "1.3", status: "queued", log: null })] } }]);
-    renderAt("/databases/1");
-    await userEvent.click(await screen.findByText("Emergência: desfazer agora neste banco"));
-    const btn = screen.getByRole("button", { name: "Desfazer a 1.3 agora" });
-    expect(btn).toHaveClass("danger");
-    await hold(btn);
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ to_version: 2 });
+    expect(await screen.findByRole("button", { name: /^WL 2/ })).toHaveTextContent("revertida pela WL 5");
+    expect(screen.getByRole("button", { name: /^WL 1/ })).toHaveTextContent("reversão #40 em andamento");
   });
 
   it("o histórico fica fechado e mostra tipo, status e o log ao clicar", async () => {
@@ -172,21 +204,22 @@ describe("andamento do deploy", () => {
     // O histórico (50 mais novos) não traz a que está rodando: num deploy grande é o normal.
     fakeApi([...base(BIA), ...target1({ progress: progress(), history: [deployment({ id: 90, status: "queued", log: null })] })]);
     renderAt("/databases/1");
-    expect(await screen.findByText("Aplicando a 1.4")).toBeInTheDocument();
+    expect(await screen.findByText("Aplicando a WL 4")).toBeInTheDocument();
     const bar = screen.getByRole("progressbar", { name: "Andamento do deploy" });
     expect(bar).toHaveAttribute("aria-valuenow", "34");
     expect(bar).toHaveAttribute("aria-valuemax", "83");
-    expect(within(bar).getByText("1.3").parentElement).toHaveClass("done");
-    expect(within(bar).getByText("1.4").parentElement).toHaveClass("now");
+    expect(within(bar).getByText("WL 3").parentElement).toHaveClass("done");
+    expect(within(bar).getByText("WL 4").parentElement).toHaveClass("now");
     expect(screen.getByText("#446 Cria cupons")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Segure para aplicar" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Segure/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^WL 4/ })).not.toBeInTheDocument();   // as linhas só mostram, sem escolher
   });
 
   it("falhou: diz onde parou e abre o log da que falhou", async () => {
     fakeApi([...base(BIA), ...target1({ progress: progress({ status: "failed" }) }),
       { path: "/deployments/84", body: deployment({ id: 84, status: "failed", log: "ERROR: deu ruim" }) }]);
     renderAt("/databases/1");
-    expect(await screen.findByText("Parou na 1.4")).toBeInTheDocument();
+    expect(await screen.findByText("Parou na WL 4")).toBeInTheDocument();
     expect(screen.getByText("A #446 falhou. As 48 seguintes não rodaram.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ver o log" }));
     expect(await screen.findByText("ERROR: deu ruim")).toBeInTheDocument();
@@ -195,7 +228,7 @@ describe("andamento do deploy", () => {
   it("terminado antes de abrir a tela: não mostra a barra", async () => {
     fakeApi([...base(BIA), ...target1({ progress: progress({ status: "succeeded", done: 83, current: null }) })]);
     renderAt("/databases/1");
-    await screen.findByRole("region", { name: "Deploy" });
+    await card();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 });

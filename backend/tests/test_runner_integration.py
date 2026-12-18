@@ -15,10 +15,10 @@ from psycopg.types.json import Jsonb
 
 from app.git.local import LocalGitProvider
 from app.generation import fact_keys
-from app.runner.run import RunnerConfig, check_release_one, refresh_scope_schema, run_check_one
+from app.runner.run import RunnerConfig, refresh_scope_schema, run_check_one
 from app import releases
 from app.schema_state import facts_for
-from app.worker import finish_release_one, publish_one
+from app.worker import publish_one
 
 pytestmark = pytest.mark.skipif(shutil.which("liquibase") is None or not os.environ.get("HUB_CHECK_DB_PASSWORD"),
                                 reason="só no container do runner")
@@ -462,73 +462,29 @@ def test_modelo_da_main_e_reaproveitado_e_refeito_quando_entra_versao(hub, provi
                     "WHERE id = %s", (mig["id"],))
 
 
-def test_check_na_versao_aberta_aplica_antes_as_requisicoes_dela(hub, provider, cfg):
-    # A (DB-501) cria a coluna e entra mergeada na versão aberta, sem número; B (DB-501) indexa a coluna e só passa se
-    # o check aplicar A antes. C, sem a demanda, não enxerga a coluna.
-    req_a, run_a, _ = checked(hub, provider, cfg, mode="sql", jira="DB-501",
-                              inp={"sql": "ALTER TABLE iam.member ADD COLUMN rel_tel text;",
-                                   "rollback_sql": "ALTER TABLE iam.member DROP COLUMN rel_tel;"})
-    assert run_a["status"] == "succeeded", run_a["result"]
-    rel = hub.execute("INSERT INTO releases (scope, jira_key, jira_summary) VALUES (%s, 'DB-501', 'demanda') "
-                      "RETURNING id", (req_a["scope"],)).fetchone()["id"]
-    mig = hub.execute("SELECT id FROM migrations WHERE request_id = %s", (req_a["id"],)).fetchone()["id"]
-    hub.execute("UPDATE migrations SET release_id = %s, merged_at = now(), merge_commit_sha = commit_sha WHERE id = %s",
-                (rel, mig))
+def test_aprovar_vira_versao_e_o_proximo_check_parte_dela(hub, provider, cfg):
+    # A cria a coluna; B indexa a coluna e só passa depois que A vira versão. A base do check é a main do escopo.
+    dba = hub.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
     index = {"sql": "CREATE INDEX ix_member_rel_tel ON iam.member (rel_tel);",
              "rollback_sql": "DROP INDEX iam.ix_member_rel_tel;"}
     try:
-        _, run_b, _ = checked(hub, provider, cfg, mode="sql", jira="DB-501", inp=index)
-        assert run_b["status"] == "succeeded", run_b["result"]
-        assert f"### versão aberta DB-501: aplica antes as requisições #{req_a['id']}" in run_b["log"]
-        _, run_c, _ = checked(hub, provider, cfg, mode="sql", inp=index)
-        assert run_c["status"] == "failed" and steps(run_c)["aplicar"] == "failed"
-    finally:
-        hub.execute("UPDATE migrations SET release_id = NULL, merged_at = NULL, merge_commit_sha = NULL WHERE id = %s",
-                    (mig,))
-        hub.execute("DELETE FROM releases WHERE id = %s", (rel,))
-
-
-def test_fechar_testa_a_versao_inteira_sobre_a_main_de_agora(hub, provider, cfg):
-    # DB-601 e DB-602 criam a mesma coluna, cada uma testada sozinha. DB-602 entra na main; o teste de DB-601 pega o
-    # conflito. Depois, uma versão de duas requisições dependentes passa e o worker fecha.
-    dba = hub.execute("SELECT id FROM users WHERE github_id = 1002").fetchone()["id"]
-    column = lambda c: {"sql": f"ALTER TABLE iam.member ADD COLUMN {c} text;",
-                        "rollback_sql": f"ALTER TABLE iam.member DROP COLUMN {c};"}
-
-    def enter(jira, inp):
-        req, run, _ = checked(hub, provider, cfg, mode="sql", jira=jira, inp=inp)
+        req, run, _ = checked(hub, provider, cfg, mode="sql", inp={"sql": "ALTER TABLE iam.member ADD COLUMN rel_tel text;",
+                                                                  "rollback_sql": "ALTER TABLE iam.member DROP COLUMN rel_tel;"})
         assert run["status"] == "succeeded", run["result"]
-        assert run["result"]["base"] == releases.check_base(hub, req["id"])
+        assert run["result"]["base"] == releases.check_base(hub, req["scope"])
+        _, before, _ = checked(hub, provider, cfg, mode="sql", inp=index)
+        assert before["status"] == "failed" and steps(before)["aplicar"] == "failed"
         mig = hub.execute("SELECT id, file_path FROM migrations WHERE request_id = %s", (req["id"],)).fetchone()
         with hub.transaction():
             releases.lock(hub)
-            return releases.enter(hub, provider, req, mig, dba)["id"]
-
-    def closing(rel):
-        hub.execute("UPDATE releases SET status = 'closing', close_requested_by = %s WHERE id = %s", (dba, rel))
-        assert check_release_one(hub, provider, cfg, only_release_id=rel)
-        return hub.execute("SELECT * FROM releases WHERE id = %s", (rel,)).fetchone()
-
-    try:
-        conflict, first, pair = enter("DB-601", column("cls_a")), enter("DB-602", column("cls_a")), None
-        assert closing(first)["checked_main"] is not None
-        assert finish_release_one(hub, provider, first)
-        row = closing(conflict)
-        assert row["status"] == "open" and "cls_a" in row["close_error"] and row["close_error"].startswith("aplicar:")
-
-        pair = enter("DB-603", column("cls_b"))
-        assert enter("DB-603", {"sql": "CREATE INDEX ix_member_cls_b ON iam.member (cls_b);",
-                                "rollback_sql": "DROP INDEX iam.ix_member_cls_b;"}) == pair
-        row = closing(pair)
-        assert (row["status"], row["close_error"]) == ("closing", None)
-        assert finish_release_one(hub, provider, pair)
-        assert hub.execute("SELECT status FROM releases WHERE id = %s", (pair,)).fetchone()["status"] == "closed"
-        with cfg.admin_conn() as admin:
-            assert not admin.execute("SELECT 1 FROM pg_database WHERE datname LIKE 'run\\_release%'").fetchall()
+            rel = releases.enter(hub, provider, req, mig, dba)
+        assert releases.label(rel) == f"{req['scope']} {rel['number']}"
+        _, after, _ = checked(hub, provider, cfg, mode="sql", inp=index)
+        assert after["status"] == "succeeded", after["result"]
     finally:
         hub.execute("UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL, release_id = NULL "
                     "WHERE release_id IS NOT NULL")
-        hub.execute("DELETE FROM releases WHERE jira_key IN ('DB-601', 'DB-602', 'DB-603')")
+        hub.execute("DELETE FROM releases")
 
 
 def test_novo_teste_que_reprova_tira_da_fila_do_dba(hub, provider, cfg):

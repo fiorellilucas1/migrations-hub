@@ -1,9 +1,8 @@
 """Promoção entre ambientes: a ordem em que uma versão vai para os bancos (dev → stg → prod).
 
-- versão de um cliente: o banco do cliente num ambiente só recebe depois do banco dele no ambiente anterior (o mais
-  próximo abaixo em que o cliente tem banco ativo);
-- versão do whitelabel: um banco só recebe depois de todos os bancos ativos do ambiente anterior (o mais próximo
-  abaixo com algum banco ativo).
+o banco de um cliente num ambiente só recebe a versão depois do banco do mesmo cliente no ambiente anterior (o mais
+próximo abaixo em que o cliente tem banco ativo). Vale também para a do whitelabel: cada cliente anda sozinho, então o
+flamengo/prod não espera o stg de outro cliente.
 
 O rollback não tem trava. Um DBA fura a ordem com motivo (`deployments.override_reason`).
 """
@@ -13,7 +12,7 @@ from typing import Any, Iterable
 
 from psycopg import Connection
 
-from .generation import ENVIRONMENTS, SHARED
+from .generation import ENVIRONMENTS
 
 MAX_NAMES = 3
 
@@ -29,7 +28,7 @@ def blocked_reason(target: dict[str, Any], scope: str, migration_id: int, target
 
     `targets`: os bancos ativos (id, client, environment). `applied`: {(target_database_id, migration_id)}.
     """
-    mine = [t for t in targets if scope == SHARED or t["client"] == target["client"]]
+    mine = [t for t in targets if t["client"] == target["client"]]
     lower = ENVIRONMENTS[:ENVIRONMENTS.index(target["environment"])]
     prev = next((e for e in reversed(lower) if any(t["environment"] == e for t in mine)), None)
     if prev is None:

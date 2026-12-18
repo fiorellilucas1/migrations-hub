@@ -47,7 +47,7 @@ describe("Gestão", () => {
       { path: /^\/users\?q=dev-03/, body: { items: [users[3]], total: 1, page: 1, per_page: 8 } },
     ]);
     renderAt("/gestao");
-    expect(await screen.findByRole("heading", { name: "Gestão" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Usuários" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Gestão" })).toHaveAttribute("aria-current", "page");
     expect(await screen.findByText("dev-00")).toBeInTheDocument();
     expect(screen.getAllByRole("combobox", { name: /Cargo de/ })).toHaveLength(8);

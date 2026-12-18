@@ -320,7 +320,7 @@ def test_rollback_volta_ate_n_e_reaplica(hub, provider, cfg, tdb, tmp_path):
     r3, r2 = run_all(hub, provider, cfg, queue_rollback(hub, tdb, v3, v2))
     assert (r3["status"], r2["status"]) == ("succeeded", "succeeded"), (r3["log"], r2["log"])
     assert "liquibase rollback-count --count=1" in r3["log"]
-    assert "Rollback de emergência" in r3["log"] and "próximo deploy a aplica de novo" in r3["log"]
+    assert "Desfeita só neste banco" in r3["log"] and "próximo deploy a aplica de novo" in r3["log"]
     assert r3["liquibase_deployment_id"] == applies[2]["liquibase_deployment_id"]   # o do deploy desfeito
     assert applied_versions(hub, tdb) == [v1["version_number"]]
     assert changelog_ids(tdb) == [v1["changeset_id"]]
@@ -345,6 +345,22 @@ def test_rollback_volta_ate_n_e_reaplica(hub, provider, cfg, tdb, tmp_path):
     [again] = run_all(hub, provider, cfg, queue(hub, tdb, v2))           # reaplicar depois do rollback
     assert again["status"] == "succeeded", again["log"]
     assert applied_versions(hub, tdb) == [v1["version_number"], v2["version_number"]]
+
+
+def test_desfaz_uma_do_meio_sem_tocar_nas_de_depois(hub, provider, cfg, tdb):
+    # A linha do cliente volta e a WL, que entrou depois, fica: o rollback-count só pode desfazer a pedida.
+    own = version(hub, provider, tdb, "CREATE TABLE iam.meio_cliente (id int);", "DROP TABLE iam.meio_cliente;", scope=tdb["client"])
+    wl = version(hub, provider, tdb, "CREATE TABLE iam.meio_wl (id int);", "DROP TABLE iam.meio_wl;")
+    assert [a["status"] for a in run_all(hub, provider, cfg, queue(hub, tdb, own, wl))] == ["succeeded"] * 2
+    [r] = run_all(hub, provider, cfg, queue_rollback(hub, tdb, own))
+    assert r["status"] == "succeeded", r["log"]
+    assert "liquibase rollback-count --count=2" in r["log"]
+    assert applied_versions(hub, tdb) == [wl["version_number"]] and changelog_ids(tdb) == [wl["changeset_id"]]
+    with target_conn(tdb["target"]) as c:
+        row = c.execute("SELECT to_regclass('iam.meio_cliente') AS own, to_regclass('iam.meio_wl')::text AS wl").fetchone()
+    assert row == {"own": None, "wl": "iam.meio_wl"}
+    [again] = run_all(hub, provider, cfg, queue(hub, tdb, own))          # e volta depois da WL
+    assert again["status"] == "succeeded", again["log"]
 
 
 def test_rollback_de_versao_ja_desfeita_fora_do_hub(hub, provider, cfg, tdb, tmp_path):

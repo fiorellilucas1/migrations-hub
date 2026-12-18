@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../session";
+import { ChoicePills } from "../components/ChoicePills";
 import { STATUS_OPTIONS, StatusBadge, statusLabel } from "../components/StatusBadge";
 import { fmtTime } from "../components/CheckRunView";
 import { Icon } from "../components/Icon";
@@ -95,13 +96,8 @@ export function RequestList() {
               </button>
             ))}
           </div>
-          <label className="inline">
-            <span className="sr-only">Status</span>
-            <select aria-label="Filtrar por status" value={status} onChange={(e) => setFilter("status", e.target.value)}>
-              <option value="">todos os status</option>
-              {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-            </select>
-          </label>
+          <ChoicePills list hideLabel label="Filtrar por status" options={["", ...STATUS_OPTIONS]} value={status}
+            nameOf={(s) => (s ? statusLabel(s) : "todos os status")} onPick={(s) => setFilter("status", s)} />
           <label className="inline"><input type="checkbox" checked={mine} onChange={(e) => setFilter("mine", e.target.checked ? "1" : "")} /> Só as minhas</label>
           <input type="search" className="list-search" aria-label="Buscar requisição" placeholder="Buscar: título, #17, DB-290, autor…"
             value={query} onChange={(e) => setQuery(e.target.value)} />

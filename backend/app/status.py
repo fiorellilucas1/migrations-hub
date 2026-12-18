@@ -1,7 +1,6 @@
 """A tela Status (`GET /status`, só gestor): o que cada processo está fazendo, a fila dele e como foram os últimos.
 
-O sinal de vida vem de `hub.process_heartbeats` (ver app/heartbeat.py); o resto, das próprias filas: `check_runs` e
-`releases` (runner), `requests` em `awaiting_publish` (worker), `deployments`, `drift_checks` e `drift_fixes`
+O sinal de vida vem de `hub.process_heartbeats` (ver app/heartbeat.py); o resto, das próprias filas: `check_runs` (runner), `requests` em `awaiting_publish` (worker), `deployments`, `drift_checks` e `drift_fixes`
 (deployer) e `notifications` (notifier). Os títulos já saem prontos, como no `waiting` da home.
 """
 from __future__ import annotations
@@ -19,7 +18,6 @@ QUEUE_LIMIT = 8
 RECENT_LIMIT = 5
 HISTORY_LIMIT = 30
 CHECK_STEPS = ("preparar", "dry-run", "lint", "aplicar", "desfazer", "reaplicar")
-RELEASE_STEPS = ("aplicar", "desfazer", "reaplicar")
 PUBLISH_STEPS = (("arquivo", "arquivo"), ("git", "commit e push"), ("check", "check na fila"))
 
 
@@ -29,10 +27,6 @@ def _who(scope: str | None, login: str | None, *more: str | None) -> str:
 
 def _target(row: dict) -> str:
     return f"{row['client']} · {row['environment']}"
-
-
-def _release_title(rel: dict) -> str:
-    return f"Versão da {rel['jira_key']}" if rel.get("jira_key") else f"Versão de {rel['scope']}"
 
 
 def _steps(names, done: dict[str, dict], current: str | None) -> list[dict[str, Any]]:
@@ -81,7 +75,6 @@ def _history(rows: list[dict]) -> list[dict[str, Any]]:
 def _runner(conn: Connection, beat: dict | None) -> dict[str, Any]:
     out = _base("runner", beat)
     activity, ref = (beat["activity"], beat["ref"]) if beat else ("idle", {})
-    testing_release = ref.get("release_id") if activity == "release" else None
 
     if activity == "check" and ref.get("check_run_id"):
         c = conn.execute(
@@ -101,40 +94,20 @@ def _runner(conn: Connection, beat: dict | None) -> dict[str, Any]:
                 "steps": _steps([(n, n) for n in CHECK_STEPS], done,
                                 None if c["status"] == "running" else "-"),
             }
-    elif activity == "release" and testing_release:
-        rel = conn.execute("""SELECT r.id, r.scope, r.jira_key,
-                                     (SELECT count(*) FROM migrations m WHERE m.release_id = r.id) AS n
-                              FROM releases r WHERE r.id = %s""", (testing_release,)).fetchone()
-        if rel:
-            step = ref.get("step")
-            done = {n: {"status": "passed"} for n in RELEASE_STEPS[:RELEASE_STEPS.index(step)]} if step in RELEASE_STEPS else {}
-            out["now"] = {
-                "kind": "release", "since": beat["activity_since"], "title": _release_title(rel),
-                "detail": f"{rel['n']} requisições · {rel['scope']} · aplica, desfaz e reaplica a versão inteira",
-                "request_id": None, "branch": None, "deploy": None,
-                "steps": _steps([(n, n) for n in RELEASE_STEPS], done, step if step in RELEASE_STEPS else "-"),
-            }
     elif activity == "schema" and ref.get("scope"):
         out["now"] = {"kind": "schema", "since": beat["activity_since"],
                       "title": f"Estado do schema de {ref['scope']}",
                       "detail": "a fila de checks está vazia: monta o modelo do escopo e lê o schema",
                       "request_id": None, "branch": None, "deploy": None, "steps": []}
 
-    releases = conn.execute(
-        """SELECT r.id, r.scope, r.jira_key, (SELECT count(*) FROM migrations m WHERE m.release_id = r.id) AS n
-           FROM releases r WHERE r.status = 'closing' AND r.checked_main IS NULL ORDER BY r.id""").fetchall()
-    releases = [r for r in releases if r["id"] != testing_release]
     checks = conn.execute(
         """SELECT cr.created_at, cr.scope, r.id AS request_id, r.title, r.scope AS request_scope, r.status,
                   u.github_login, count(*) OVER () AS total
            FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
            JOIN requests r ON r.id = m.request_id JOIN users u ON u.id = r.requester_id
            WHERE cr.status = 'queued' ORDER BY cr.created_at, cr.id LIMIT %s""", (QUEUE_LIMIT,)).fetchall()
-    out["queue_count"] = len(releases) + (checks[0]["total"] if checks else 0)
-    out["queue"] = [{"kind": "release", "title": f"Fechar a {_release_title(r).lower()}",
-                     "detail": f"{r['n']} requisições · passa na frente dos checks", "since": None,
-                     "request_id": None, "error": None} for r in releases]
-    out["queue"] += [{"kind": "check", "title": f"#{c['request_id']} {c['title']}",
+    out["queue_count"] = checks[0]["total"] if checks else 0
+    out["queue"] = [{"kind": "check", "title": f"#{c['request_id']} {c['title']}",
                       "detail": _who(c["scope"] or c["request_scope"], c["github_login"],
                                      "de novo: a main mudou" if c["status"] == "awaiting_dba" else None),
                       "since": c["created_at"], "request_id": c["request_id"], "error": None} for c in checks]
@@ -175,32 +148,15 @@ def _worker(conn: Connection, beat: dict | None) -> dict[str, Any]:
                 "branch": r["branch"] or f"migration/{r['id']}-{slugify(r['title'])}",
                 "steps": _steps(PUBLISH_STEPS, done, step if step in keys else "-"),
             }
-    elif activity == "finish_release" and ref.get("release_id"):
-        rel = conn.execute("SELECT id, scope, jira_key FROM releases WHERE id = %s", (ref["release_id"],)).fetchone()
-        if rel:
-            out["now"] = {"kind": "finish_release", "since": beat["activity_since"],
-                          "title": f"Gravando a {_release_title(rel).lower()} na main",
-                          "detail": "numera a versão e as requisições dela e faz o commit do changelog.yaml",
-                          "request_id": None, "branch": None, "deploy": None, "steps": []}
-
     rows = conn.execute(
         """SELECT r.id, r.title, r.scope, r.updated_at, r.publish_error, u.github_login, count(*) OVER () AS total
            FROM requests r JOIN users u ON u.id = r.requester_id
            WHERE r.status = 'awaiting_publish' AND r.id IS DISTINCT FROM %s
            ORDER BY r.updated_at, r.id LIMIT %s""", (publishing, QUEUE_LIMIT)).fetchall()
-    finishing = conn.execute(
-        """SELECT id, scope, jira_key FROM releases WHERE status = 'closing' AND checked_main IS NOT NULL
-           AND id IS DISTINCT FROM %s ORDER BY id""",
-        (ref.get("release_id") if activity == "finish_release" else None,)).fetchall()
-    out["queue_count"] = len(finishing) + (rows[0]["total"] if rows else 0)
-    out["queue"] = ([{"kind": "finish_release", "title": f"Gravar a {_release_title(f).lower()} na main",
-                      "detail": "o runner já testou a versão inteira", "since": None, "request_id": None,
-                      "error": None} for f in finishing]
-                    + [{"kind": "publish", "title": f"#{r['id']} {r['title']}",
-                        "detail": _who(r["scope"], r["github_login"],
-                                       "de novo, depois do erro de Git" if r["publish_error"] else None),
-                        "since": r["updated_at"], "request_id": r["id"], "error": r["publish_error"]} for r in rows]
-                    )[:QUEUE_LIMIT]
+    out["queue_count"] = rows[0]["total"] if rows else 0
+    out["queue"] = [{"kind": "publish", "title": f"#{r['id']} {r['title']}",
+                     "detail": _who(r["scope"], r["github_login"], "de novo, depois do erro de Git" if r["publish_error"] else None),
+                     "since": r["updated_at"], "request_id": r["id"], "error": r["publish_error"]} for r in rows]
     out["attention"] = [{"request_id": r["id"], "title": f"#{r['id']} {r['title']}", "error": r["publish_error"],
                          "since": r["updated_at"]}
                         for r in conn.execute(
@@ -220,8 +176,8 @@ def _worker(conn: Connection, beat: dict | None) -> dict[str, Any]:
     out["last_24h"] = conn.execute(
         "SELECT count(*) AS n FROM migrations WHERE created_at > now() - interval '24 hours'").fetchone()["n"]
     out["last_release"] = conn.execute(
-        """SELECT release_label(id) AS label FROM releases WHERE status = 'closed'
-           ORDER BY closed_at DESC NULLS LAST, id DESC LIMIT 1""").fetchone() or {"label": None}
+        """SELECT release_label(release_id) AS label FROM migrations WHERE release_id IS NOT NULL
+           ORDER BY version_number DESC LIMIT 1""").fetchone() or {"label": None}
     out["last_release"] = out["last_release"]["label"]
     return out
 

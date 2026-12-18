@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SkeletonRows } from "./Skeleton";
 import { api } from "../api";
 import { useUnsaved } from "../unsaved";
 import { Switch } from "./Switch";
@@ -173,7 +174,7 @@ export function GestaoCargos() {
               })}
             </tbody>
           </table>
-          {loading && !items.length && <p className="muted empty">Carregando…</p>}
+          {loading && !items.length && <SkeletonRows rows={4} />}
         </div>
       </div>
 

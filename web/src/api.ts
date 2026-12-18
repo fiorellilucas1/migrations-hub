@@ -1,7 +1,7 @@
 import type {
   GuidedOp, Overview, StatusOverview,
   HouseRule, HouseRuleIn, HouseRuleTestResult, HouseRuleExample, HouseRuleKind, HouseRuleTarget, LintLevel, LintRules, StandardsReview,
-  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DeployProgress, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, Release, ReleaseList, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
+  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DeployProgress, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, ReleaseList, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
   AlertCatalog, AlertDiscord, AlertPerson, AlertRule, AlertRuleIn, AlertTestResult, AlertTestTarget,
@@ -137,11 +137,7 @@ export const api = {
 
   versionMatrix: () => call<VersionMatrix>("/version-matrix"),
   gitTree: () => call<GitTree>("/git-tree"),
-  listReleases: (status?: "open" | "closed") => call<ReleaseList>(`/releases${status ? `?status=${status}` : ""}`),
-  removeFromRelease: (id: number, requestId: number, reason: string) =>
-    call<RequestDetail>(`/releases/${id}/requests/${requestId}/remove`, { method: "POST", body: JSON.stringify({ reason }) }),
-  closeRelease: (id: number, leavePending = false) =>
-    call<Release>(`/releases/${id}/close`, { method: "POST", body: JSON.stringify({ leave_pending: leavePending }) }),
+  listReleases: () => call<ReleaseList>("/releases"),
   myTokens: () => call<{ items: ApiToken[] }>("/me/tokens"),
   createToken: (name: string, expiresInDays: number | null) =>
     call<ApiTokenCreated>("/me/tokens", { method: "POST", body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),
@@ -155,15 +151,13 @@ export const api = {
   appliedMigrations: (id: number) => call<{ items: AppliedMigration[] }>(`/target-databases/${id}/applied-migrations`),
   pendingVersions: (id: number, toVersion?: number | null) =>
     call<{ items: PendingVersion[] }>(`/target-databases/${id}/pending${qs({ to_version: toVersion })}`),
-  deploy: (targetId: number, toVersion: number, overrideReason?: string) =>
-    call<{ items: Deployment[] }>("/deployments", { method: "POST", body: JSON.stringify({
-      target_database_id: targetId, to_version: toVersion, ...(overrideReason ? { override_reason: overrideReason } : {}) }) }),
+  moveTarget: (targetId: number, to: { whitelabel: number; client: number }, overrideReason?: string) =>
+    call<{ items: Deployment[] }>(`/target-databases/${targetId}/move`, { method: "POST", body: JSON.stringify({
+      ...to, ...(overrideReason ? { override_reason: overrideReason } : {}) }) }),
   revertRelease: (releaseId: number) =>
     call<RequestDetail>(`/releases/${releaseId}/revert`, { method: "POST" }),
   revertVersion: (versionNumber: number) =>
     call<RequestDetail>(`/versions/${versionNumber}/revert`, { method: "POST" }),
-  rollback: (targetId: number, toVersion: number) =>
-    call<{ items: Deployment[] }>(`/target-databases/${targetId}/rollback`, { method: "POST", body: JSON.stringify({ to_version: toVersion }) }),
   getDrift: (targetId: number) =>
     call<{ latest: DriftCheck | null; history: DriftCheckSummary[]; fix: DriftFix | null;
       keep_request: { id: number; title: string; status: Request["status"] } | null }>(`/target-databases/${targetId}/drift`),

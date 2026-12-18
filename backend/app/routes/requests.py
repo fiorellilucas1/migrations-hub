@@ -241,7 +241,7 @@ def update_request(request_id: int, body: RequestUpdate, request: Request, user=
 def update(conn: Connection, user: dict[str, Any], request_id: int, body: RequestUpdate,
            jira_issue: dict[str, Any] | None = None) -> dict[str, Any]:
     """Corrige a requisição. `jira_issue`: a demanda já conferida no Jira quando `body.jira_issue` traz uma chave.
-    Só trocar ou tirar a demanda não gera de novo (o arquivo não muda), mas testa de novo: a versão aberta é outra."""
+    Só trocar ou tirar a demanda não gera nem testa de novo: o arquivo e a base do check não mudam."""
     if body.jira_issue and not jira_issue:
         raise ValueError("jira_issue sem a demanda conferida no Jira")
     # A migration antes da requisição, na mesma ordem do runner quando termina um check.
@@ -264,14 +264,6 @@ def update(conn: Connection, user: dict[str, Any], request_id: int, body: Reques
                      "WHERE id = %s", (jira_issue["key"] if jira_issue else None,
                                       jira_issue["summary"] if jira_issue else None, request_id))
     if not body.changes_file():
-        new_key = jira_issue["key"] if jira_issue else None
-        if "jira_issue" in body.model_fields_set and new_key != row["jira_issue_key"] \
-                and row["status"] in ("awaiting_dba", "approved"):
-            m = conn.execute("SELECT id, scope FROM migrations WHERE request_id = %s ORDER BY id DESC LIMIT 1",
-                             (request_id,)).fetchone()
-            if m and not conn.execute("SELECT 1 FROM check_runs WHERE migration_id = %s AND status = 'queued'",
-                                      (m["id"],)).fetchone():
-                checks.enqueue(conn, m["id"], m["scope"])
         return _detail(conn, _load(conn, request_id))
     conn.execute(
         """UPDATE requests SET title = coalesce(%s, title), scope = coalesce(%s, scope),
@@ -286,7 +278,7 @@ def update(conn: Connection, user: dict[str, Any], request_id: int, body: Reques
 @router.post("/{request_id}/merge")
 def merge_request(request_id: int, request: Request, user=Depends(current_user),
                   conn: Connection = Depends(get_conn, scope="function")):
-    """Só para quem foi aprovada antes de a aprovação já pôr na versão (status `approved`): termina essa aprovação.
+    """Só para quem foi aprovada antes de a aprovação já criar a versão (status `approved`): termina essa aprovação.
     Pede `can_approve` e o check em dia. Tudo numa transação: se o Git falha, nada é gravado no hub."""
     if not user["can_approve"]:
         raise HTTPException(403, "Você não tem permissão para aprovar (can_approve).")
@@ -295,7 +287,7 @@ def merge_request(request_id: int, request: Request, user=Depends(current_user),
     if row is None:
         raise HTTPException(404, f"Requisição {request_id} não encontrada.")
     if row["status"] != "approved":
-        raise HTTPException(409, f"A requisição está em '{row['status']}'; só uma aprovada pode entrar na versão.")
+        raise HTTPException(409, f"A requisição está em '{row['status']}'; só uma aprovada pode virar versão.")
     m = conn.execute(f"SELECT {views.MIGRATION_COLUMNS} FROM migrations m WHERE m.request_id = %s "
                      "ORDER BY m.id DESC LIMIT 1", (request_id,)).fetchone()
     approved = conn.execute("""SELECT 1 FROM decisions WHERE migration_id = %s AND origin = 'dba'
@@ -308,16 +300,14 @@ def merge_request(request_id: int, request: Request, user=Depends(current_user),
 
 def enter_release(conn: Connection, app: Any, row: dict[str, Any], m: dict[str, Any],
                   user: dict[str, Any]) -> dict[str, Any]:
-    """Põe a requisição na versão da demanda, se o último check passou e foi sobre a base de agora. Devolve a versão."""
+    """A requisição vira a próxima versão do escopo, se o último check passou e foi sobre a base de agora. Devolve a versão."""
     runs = views.check_runs(conn, m["id"])
     if views.batch_status(runs) != "succeeded":
         raise HTTPException(409, "A última rodada de checks deste commit não passou em todos os bancos.")
     if views.check_outdated(conn, m, views.latest_finished(runs)):
-        raise HTTPException(409, "O check está desatualizado: a main ou a versão da demanda mudou depois dele. "
+        raise HTTPException(409, "O check está desatualizado: entrou versão nova depois dele. "
                                  "Rode os checks de novo antes de aprovar.")
     try:
         return releases.enter(conn, app.state.git, row, m, user["id"])
-    except releases.ReleaseBusy as e:
-        raise HTTPException(409, str(e))
     except GitError as e:
         raise HTTPException(502, f"Falha no Git; nada foi gravado. Tente de novo. ({e})")

@@ -57,7 +57,7 @@ O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `
 | 1007 | `dba-jean-lima` | dba com `can_approve` e gestor (vê a tela Gestão) |
 | 1008 | `dev-igor-matos` | dev |
 
-Os DBAs do seed têm todas as permissões de escrita (criar, fechar versão e deploy em dev, stg e prod). O dev só cria.
+Os DBAs do seed têm todas as permissões de escrita (criar e deploy em dev, stg e prod). O dev só cria.
 
 Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Alves).
 
@@ -71,7 +71,7 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 
 1. Abra `http://127.0.0.1:8080` (serviço `hub-web`). Sem sessão, aparece a tela de login: a logo, **Entrar com GitHub** e, só no modo dev, **Entrar como (dev)**. O botão de tema (Sistema, Claro, Escuro) fica no canto da tela de login e no pé do menu, ao lado do **Sair**; a escolha fica salva no navegador.
 2. No modo dev (o padrão do `.env.example`), escolha o usuário em **Entrar como (dev)** ou, depois de entrar, no pé do menu: por exemplo `dev-igor-matos` (dev) ou `dba-matheus-alves` (DBA que aprova). A troca é na hora, sem mexer no `.env`. Para entrar pelo GitHub de verdade, veja [Login pelo GitHub](#login-pelo-github).
-3. **Início** é a primeira tela. No topo, a faixa com quanto há em cada etapa, da requisição ao banco (em checks, esperando o DBA, na versão aberta, esperando deploy); cada número leva à tela dele. Embaixo, **Esperando você**: o que só anda se você agir, conforme as suas permissões (corrigir uma reprovada, revisar, decidir uma correção de drift, fechar versão, deploy que já pode ir), com o botão da ação. Ao lado, as suas últimas requisições e o que aconteceu há pouco; no fim, a versão de cada banco. Uma reprovada há mais de 30 dias sai da lista.
+3. **Início** é a primeira tela. No topo, a faixa com quanto há em cada etapa, da requisição ao banco (em checks, esperando o DBA, esperando deploy); cada número leva à tela dele. Embaixo, **Esperando você**: o que só anda se você agir, conforme as suas permissões (corrigir uma reprovada, revisar, decidir uma correção de drift, deploy que já pode ir), com o botão da ação. Ao lado, as suas últimas requisições e o que aconteceu há pouco; no fim, a versão de cada banco. Uma reprovada há mais de 30 dias sai da lista.
 
    O menu fica na lateral (no celular, no topo, rolando de lado), e o número ao lado de **Fila do DBA** é quantas requisições esperam decisão.
 
@@ -94,17 +94,18 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 4. O detalhe da requisição se atualiza sozinho enquanto ela está em geração ou nos checks; com um check rodando, o **check ao vivo** mostra cada passo terminando (o lint com achado já aparece como aviso) e, no fim, desce para a barra **Passos e log**:
    - **esquerda, a linha do tempo:** a história da requisição, da mais recente para a mais antiga: criada, cada commit, cada check, cada decisão (do DBA ou automática) e a entrada na versão. Cada check é um cartão com o banco, uma barrinha por passo (verde passou, âmbar lint com aviso, vermelho falhou, cinza pulado) e um resumo (quem disparou, a hora, os achados do lint). Clicar num check o escolhe; o padrão é o da rodada mais recente que reprovou (ou o que está rodando). **Rodar checks** fica no topo (DBA; roda os checks de novo no commit mais recente, o "testar agora" da API) e some depois de aprovada;
    - **centro:** os avisos (check desatualizado, erros, a versão em que entrou); as abas **SQL do dry-run**, **Diff do schema** e **Arquivo gerado**; numa caixa de altura fixa que rola por dentro (um diff grande não empurra a página); e, embaixo, **Passos e log** do check escolhido, recolhido numa barra com o resumo (quantos passos passaram ou qual falhou, o tempo e a barrinha dos passos). Clicando, abre um passo por linha (status, comando, tempo), que abre a saída do Liquibase daquele passo e o detalhe (o lint mostra o comando do Squawk e os achados). Os passos que falharam e o lint com achado já abrem;
-   - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando. Aprovar já põe a requisição na versão da demanda; com o check desatualizado, o botão de aprovar fica travado até o novo teste. **Segure para pôr na versão** só aparece em requisição aprovada antes de isso ser um passo só.
-5. **Confirmar segurando.** Aprovar, fechar versão, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
+   - **direita:** as ações e as decisões. Quem pediu vê **Corrigir**, que abre o mesmo construtor em `/requests/<id>/edit` (sem trocar o modo) e volta para o detalhe ao salvar. O DBA vê o formulário de decisão quando a requisição está aguardando. Aprovar já a transforma na próxima versão do escopo; com o check desatualizado, o botão de aprovar fica travado até o novo teste. **Segure para virar versão** só aparece em requisição aprovada antes de isso ser um passo só.
+5. **Confirmar segurando.** Aprovar, aplicar e voltar só disparam depois de segurar o botão (mouse, toque, ou Espaço/Enter) até encher: 2 segundos, ou 3 no aprovar com operação irreversível. Soltar antes zera. Com operação irreversível, o botão de aprovar fica vermelho e só libera depois de marcar a confirmação. Reprovar é um clique, com o motivo obrigatório.
 6. **Fila do DBA** (só para DBA) lista à esquerda o que está pronto para revisar, 7 por página (Anterior, Próxima e os números das páginas), com um badge por aviso. À direita fica o resumo da escolhida, com os avisos em cards do mesmo tamanho, lado a lado: **Feita por IA** (azul, quando a requisição veio do MCP), **Operação irreversível**, **N aviso(s) de lint** e **check desatualizado** (amarelos). A decisão é tomada no detalhe.
-7. **Versões** tem duas abas, e a aba, o cliente, o ambiente e a busca ficam no endereço (dá para mandar o link):
-   - **Fechadas:** escolha o **ambiente** (o padrão é o último da promoção, em geral prod) e, se quiser, o **cliente**. Em cima ficam as versões que ainda estão chegando ali, com em quantos bancos já entraram ("10 de 40 bancos") e quantos falharam; embaixo da linha verde, as que já estão em todos, 10 por página. Com um cliente escolhido, a lista vira "Falta aplicar em cliente/prod" e "Já aplicadas", só com as versões que valem para ele. A busca acha por `1.2`, `DB-290`, `#17` ou título;
-   - **Em preparo:** uma linha por demanda do Jira, que abre ao clicar. Em cima, as que já dá para fechar (têm requisição aprovada), com **Segure para fechar** para quem tem `can_merge` e **Tirar uma requisição da versão** para o DBA; enquanto o hub testa a versão, aparece **testando para fechar…**, e, se o teste falha, o motivo. Embaixo, as demandas que só têm requisição em andamento.
+7. **Versões** mostra cada ambiente como uma coluna, que sobe até onde ele chegou. Cada linha é uma versão, da mais nova para a mais antiga. Escolha o **cliente** na lista (abre no último escolhido): o topo de cada coluna diz a versão, o par `WL.X` (`42.5`: a última whitelabel e a última do cliente aplicadas), quantas faltam, e leva ao banco. A busca acha por `WL 43`, `#17` ou título. O cliente e a busca ficam no endereço (dá para mandar o link). **Subir ou desfazer** abre o primeiro banco do cliente com versão faltando.
 
-   Clicar numa versão fechada abre a página dela (`/versions/1.2`): quanto já chegou em dev, stg e prod, os bancos em que falta (pendente, rodando, falhou ou "espera dev", com o motivo inteiro no hover), 12 por página e com busca por cliente, e os bancos em que já foi aplicada. Clicar num banco que falta abre o deploy dele com essa versão como alvo. Ao lado, a demanda, quem fechou, as requisições, as reversões e, para DBA, **Reverter…** (pede confirmação e cria a requisição que desfaz a versão inteira; ver 4.11). Os commits, a branch e os checks ficam no detalhe de cada requisição. O endereço antigo da Matriz (`/matrix`) leva para cá.
-8. **Bancos** mostra cada banco de destino com a versão atual (1.2) e quantas versões faltam. No detalhe de um banco, **Cliente** e **Ambiente** no topo trocam de banco sem voltar à lista:
-   - **esquerda, a linha do tempo:** as versões pendentes em cima, a linha "VERSÃO ATUAL DO BANCO" e as aplicadas embaixo, cada versão com a demanda e as requisições dela. Clicar numa pendente a escolhe como alvo (padrão: a última); as que vão rodar ficam destacadas e as de cima dela "ficam pendentes". Cada aplicada mostra quando foi aplicada e, para DBA, **Reverter…** (pede confirmação e cria a requisição que desfaz a versão inteira; ver 4.11), ou "revertida pela 1.2.1" / "reversão #N" quando já existe. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
-   - **direita** (DBA): o cartão do deploy, com de onde para onde ("1.2 → 1.4"), quantas requisições rodam ("3 requisições, uma por vez, na ordem"), o SQL de cada uma em "Ver o SQL" e **Segure para aplicar**. Uma versão vai sempre inteira. Os 409 da API (por exemplo, prod sem a versão em dev) aparecem como mensagem. Embaixo, fechada, a **Emergência: desfazer agora neste banco** (ver 4.11);
+   **Deploy**, no menu, vai direto para a tela do banco: abre o último banco que você abriu ou, na primeira vez, o primeiro com versão faltando.
+
+   Clicar numa versão abre a página dela (`/versions/WL%2043`): quanto já chegou em dev, stg e prod, os bancos em que falta (pendente, rodando, falhou ou "espera dev", com o motivo inteiro no hover), 12 por página e com busca por cliente, e os bancos em que já foi aplicada. Clicar num banco que falta abre o deploy dele com essa versão como alvo. Ao lado, quem aprovou, a requisição, as reversões e, para DBA, **Reverter…** (pede confirmação e cria a requisição que desfaz a versão; ver 4.11). Os commits, a branch e os checks ficam no detalhe da requisição. O endereço antigo da Matriz (`/matrix`) leva para cá.
+8. **Um banco** tem as duas linhas dele lado a lado, whitelabel e cliente. A lista e os botões no topo trocam de cliente e de ambiente:
+   - **esquerda, as linhas:** clicar numa versão diz até onde aquela linha deve ir. Acima da atual, aplica; abaixo, desfaz. "Nenhuma versão desta linha" tira todas. Uma versão de cliente só fica com a WL de que precisa: escolher uma que precisa de WL maior leva a WL junto, e baixar a WL baixa a linha do cliente. O **Histórico de deploys** fica embaixo, fechado, com o log de cada um ao clicar;
+   - **direita** (quem pode fazer deploy no ambiente): o que vai rodar, na ordem, com de onde para onde ("42.5 → 43.8"), cada versão com o link para a requisição dela (onde está o SQL), os avisos (fora da ordem de aprovação, fora da ordem de promoção, desfazer pode apagar dados) e o botão de segurar para confirmar;
+   A lista de todos os bancos, com a versão e o drift de cada um, está no fim do **Início** e em `/databases`.
    - enquanto há algo na fila ou rodando, a tela se atualiza sozinha e mostra, em cima das versões, uma barra dividida por versão, com quantas requisições já foram e qual está rodando. Se uma falha, a barra fica vermelha, diz onde parou e abre o log em **Ver o log**; ela fica ali até o próximo deploy do banco.
 
 O Swagger continua em `http://localhost:8000/docs`.
@@ -214,7 +215,7 @@ A aba Usuários lista todos os usuários, 8 por página, com busca por login ou 
 | Criar | Criar e corrigir requisições (`can_create`) |
 | Aprovar | Aprovar ou reprovar na Fila do DBA (`can_approve`). Só para dba |
 | Auto-aprovar | Aprovar a própria requisição (`can_self_approve`). Só com Aprovar; nenhum cargo fixo tem |
-| Fechar versão | Fechar a versão aberta de uma demanda (`can_merge`). Quem aprova não precisa dela |
+| Fechar versão | Sem efeito: era a permissão de fechar versão (`can_merge`), passo que não existe mais |
 | Deploy dev / stg / prod | Deploy e rollback de emergência nos bancos daquele ambiente (`can_deploy_dev`, `_stg`, `_prod`) |
 | Gestor | Ver esta tela e mudar as permissões dos outros (`can_manage_users`) |
 | Ativo | Desativado não entra no hub |
@@ -313,7 +314,7 @@ O tema (Sistema, Claro ou Escuro) fica no navegador de cada pessoa; não há nad
 O hub tem um servidor MCP em `/api/v1/mcp`. Com ele, um dev ou DBA pede uma migration em linguagem natural no
 Claude Code (ou em outro cliente MCP). A IA consulta o schema do escopo, monta a requisição (de preferência no
 modo guiado), mostra a prévia e, com a confirmação da pessoa, cria a requisição no nome dela. A IA não aprova, não
-fecha versão, não faz deploy e não roda nada em banco: a requisição segue o fluxo normal, com o selo **via IA** na
+faz deploy e não roda nada em banco: a requisição segue o fluxo normal, com o selo **via IA** na
 lista e no detalhe.
 
 **Conectar (uma vez por pessoa)**: no menu, **Integrações**, aba **Integrar a IA** (a aba só aparece para quem tem a
@@ -692,61 +693,54 @@ curl -s -b dev.txt "$API/requests/$ID" | campo generated_file.file_path
 curl -s -b dev.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.log | grep -m1 label-filter
 ```
 
-### 4.9 Versão: aprovar põe, fechar é o merge
+### 4.9 Versão: aprovar cria
 
-O modelo é o do Git:
+Cada requisição aprovada vira uma versão, na linha do escopo dela:
 
-| Git | Hub |
-|---|---|
-| `main` | o que já foi fechado |
-| branch | a **versão aberta**: uma por demanda do Jira e escopo |
-| commit na branch | cada requisição aprovada |
-| merge na `main` | **fechar** a versão, que ganha o número |
-| deploy | aplicar em cada banco (4.10): fechar não aplica nada |
+| Escopo | Versões | O que conta |
+|---|---|---|
+| whitelabel | `WL 1`, `WL 2`, … | vale para todos os clientes |
+| um cliente | `flamengo 1`, `flamengo 2`, … | só os bancos dele |
 
-Pelo front: aprove a requisição; ela já aparece em **Versões → Abertas**. Quando a demanda estiver completa, **Segure para fechar**. Pelo `curl`, com uma requisição que tem demanda (`jira_issue`):
+- O número só se compara dentro do mesmo escopo: a `flamengo 8` e a `WL 8` não têm relação.
+- A versão de um banco é o par `WL.X`: a última whitelabel e a última do cliente aplicadas nele. `42.5` é a WL 42 com a flamengo 5. O X não zera quando a WL sobe.
+- A versão não depende do Jira: duas requisições da mesma demanda são duas versões. A demanda fica só na requisição.
+- Para mudar algo depois de aprovado, reverta a versão (4.11) ou crie outra requisição: as duas saídas viram a próxima versão.
+
+Pelo `curl`:
 
 ```bash
 status $ID                                                                               # merged (aprovada)
-curl -s -b dev.txt "$API/releases?status=open" | json                                    # a versão aberta, sem número
-REL=$(curl -s -b dev.txt "$API/releases?status=open" | campo items.0.id)
-curl -s -b dba.txt -X POST "$API/releases/$REL/close" | campo status                     # closed, ou closing (em teste)
-curl -s -b dev.txt "$API/releases/$REL" | campo label                                    # 1.1
+curl -s -b dev.txt "$API/releases" | json                                                # da mais nova para a mais antiga
+REL=$(curl -s -b dev.txt "$API/releases" | campo items.0.id)
+curl -s -b dev.txt "$API/releases/$REL" | campo label                                    # WL 1
+curl -s -b dev.txt "$API/releases?scope=teste" | json                                    # só a linha de um cliente
 ```
 
-- **Requisição em andamento:** aparece na versão da demanda desde que é criada, com o status. Só conta para a versão depois de aprovada.
-- **Aprovar:** a requisição entra na versão aberta da demanda e do escopo (ou abre uma). Ainda sem número, não vai para o `changelog.yaml` nem para os bancos. O check da próxima requisição da mesma versão aplica antes as que já estão nela (o log diz `### versão aberta DB-xxx: aplica antes as requisições #N`). Uma requisição que depende de outra só passa no check depois que a outra for aprovada.
-- **Fechar** (`can_merge`): a versão ganha o número `1.N` (o próximo da sequência, em todos os escopos) e cada requisição dela entra no `changelog.yaml`, na ordem em que entrou. A ordem entre versões é a de fechamento.
-  - Se a `main` do escopo mudou desde o último check da versão, o hub antes testa a versão inteira sobre a `main` de agora (aplicar, desfazer e reaplicar tudo junto): ela fica **testando para fechar…** e fecha sozinha. Se o teste falha, ela reabre com o motivo: tire da versão a requisição que conflita, e quem pediu corrige.
-  - Se a demanda ainda tem requisição em andamento, o hub pede para confirmar (`{"leave_pending": true}` na API). Ela entra num patch quando for aprovada.
-- **Tirar da versão** (DBA com `can_approve`, só com a versão aberta): a requisição fica reprovada com o motivo, e quem pediu pode corrigir e mandar de novo. As outras da demanda em andamento são testadas de novo.
-- **Aprovar depois de fechada:** abre um patch (`1.N.1`, `1.N.2`), que junta requisições e também espera alguém fechar.
-- **Sem demanda do Jira:** a requisição vira uma versão própria, fechada na aprovação.
+O `version_number` das migrations é a ordem interna de aplicação, única no hub: é ela que diz se a `flamengo 7` roda antes ou depois da `WL 43`. Ela não aparece nas telas.
 
-Nas telas só aparece a versão (`1.2`, `1.2.1`, ou `aberta · DB-290`). O `version_number` das migrations continua na API como a ordem interna de aplicação.
-
-Veja a `main` do repositório de changelogs: o commit de cada aprovação, o de fechamento (`versão 1.1: DB-301 (whitelabel)`) e o `changelog.yaml`, com uma entrada por requisição, na ordem.
+Veja a `main` do repositório de changelogs: o commit de cada aprovação (`WL 1: requisição 12`) e o `changelog.yaml`, com uma entrada por versão, na ordem.
 
 ```bash
 docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git log --graph --format='%h %an | %s' main
 docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git show main:changelogs/changelog.yaml
 ```
 
-**Check desatualizado.** Todo check guarda a base em que rodou: a `main` do escopo e as requisições que já estavam na versão aberta. Quando a base muda, não dá para aprovar com aquele check. O hub testa de novo sozinho as requisições afetadas: as da mesma demanda quando uma entra na versão, e as que partem da `main` quando uma versão fecha. Enquanto o teste roda, a requisição sai da Fila do DBA e aparece como **testando de novo** (conta em checks no menu, na home e na lista); se reprovar, vai para `rejected`. Trocar a demanda da requisição também testa de novo.
+**Check desatualizado.** Todo check guarda a base em que rodou, a `main` do escopo. Quando entra uma versão nova, não dá para aprovar com aquele check, e o hub testa de novo sozinho as requisições afetadas: as do mesmo escopo, ou todas, se a versão é do whitelabel. Enquanto o teste roda, a requisição sai da Fila do DBA e aparece como **testando de novo** (conta em checks no menu, na home e na lista); se reprovar, vai para `rejected`. Uma requisição que depende de outra só passa no check depois que a outra for aprovada.
 
 ### 4.10 Deploy
 
-Depois de fechada (4.9), a versão pode ir para os bancos de destino. O deploy aplica versões inteiras: o `to_version` é a ordem interna (`version_number`) da última requisição a aplicar, e um corte no meio de uma versão dá 409. Pelo front, como DBA: **Bancos** → o banco → clique na versão até onde aplicar → **Segure para aplicar…**. Pelo `curl`:
+Depois de aprovada (4.9), a versão pode ir para os bancos de destino. O `to_version` é a ordem interna (`version_number`) da última versão a aplicar: o deploy roda todas as pendentes do banco até ela. Pelo front, como DBA: **Versões** → o cliente → o topo da coluna do ambiente → clique até onde cada linha deve ir → segure o botão. Pelo `curl`:
 
 ```bash
 curl -s -b dba.txt "$API/target-databases" | json                       # versão atual e pendentes de cada banco
 DEV=$(curl -s -b dba.txt "$API/target-databases?environment=dev" | campo items.0.id)
 PROD=$(curl -s -b dba.txt "$API/target-databases?environment=prod" | campo items.0.id)
-N=$(curl -s -b dba.txt "$API/versions" | campo items.0.version_number)   # a última requisição de uma versão fechada
+N=$(curl -s -b dba.txt "$API/versions" | campo items.0.version_number)   # a última versão
 curl -s -b dba.txt "$API/target-databases/$DEV/pending?to_version=$N" | json   # prévia: release_label e o SQL de cada requisição
 ```
 
-A versão vai de um ambiente para o outro na ordem dev → stg → prod: a de um cliente só vai para o stg depois do banco dele no dev, e para o prod depois do stg (ou do dev, se o cliente não tiver stg); a do whitelabel só vai para um ambiente depois de todos os bancos do ambiente anterior. Na tela do banco, a versão travada mostra o motivo ("⏸ espera dev: falta em teste/dev"), e a **Matriz** marca a célula como "espera a ordem". Um DBA pode furar a ordem com um motivo (hotfix): o motivo fica no deploy e aparece no histórico como "fora da ordem". O rollback de emergência não tem trava.
+A versão vai de um ambiente para o outro na ordem dev → stg → prod: cada cliente anda sozinho: o banco dele só recebe a versão depois do banco do mesmo cliente no ambiente anterior (o stg depois do dev, o prod depois do stg, ou do dev, se o cliente não tiver stg), também numa versão do whitelabel. Na tela do banco, a versão travada mostra o motivo ("⏸ espera dev: falta em teste/dev"), e a **Matriz** marca a célula como "espera a ordem". Um DBA pode furar a ordem com um motivo (hotfix): o motivo fica no deploy e aparece no histórico como "fora da ordem". O rollback de emergência não tem trava.
 
 Antes do deploy em dev, o de prod dá 409:
 
@@ -776,19 +770,19 @@ Se uma requisição falha, ela fica `failed` com a saída do Liquibase no `log`,
 
 O deploy é linear: aplicar até a versão M roda todas as pendentes até M, em ordem. Por isso, desfazer uma versão é criar uma requisição nova que a desfaz, e não voltar o banco: se a 1.2 só fosse desfeita num banco, o próximo deploy a aplicaria de novo.
 
-Pelo front, como DBA: **Bancos** → o banco → **Reverter…** na versão → **Criar**. Pelo `curl`:
+Pelo front, como DBA: **Versões** → a versão → **Reverter…** → **Criar**. Pelo `curl`:
 
 ```bash
-curl -s -b dba.txt -X POST "$API/releases/$REL/revert" | campo id      # a requisição "Reverte 1.2 (DB-290): #12, #13"
+curl -s -b dba.txt -X POST "$API/releases/$REL/revert" | campo id      # a requisição "Reverte WL 2: Telefone no membro"
 ```
 
-A reversão é uma requisição no modo SQL que desfaz a **versão inteira**: `sql` = o rollback de cada requisição, da última para a primeira, e `rollback_sql` = o SQL delas, na ordem. Ela vai com a demanda da versão, então, aprovada, entra num **patch** dela (1.2 → 1.2.1), que também precisa ser fechado. Passa pelo check, pela aprovação (por outro DBA, se quem reverteu foi você) e pelo fechamento do patch. Daí em diante é deploy normal: um banco que tinha a 1.2 recebe a 1.2.1 e a desfaz; um que não tinha recebe as duas em seguida.
+A reversão é uma requisição no modo SQL que desfaz a versão: `sql` = o rollback dela e `rollback_sql` = o SQL dela. Passa pelo check e pela aprovação (por outro DBA, se quem reverteu foi você) e vira a próxima versão da mesma linha. Daí em diante é deploy normal: um banco que tinha a WL 2 recebe a WL 5, que a desfaz; um que não tinha recebe as duas, na ordem.
 
 - No modo SQL, o rollback vem da própria requisição. No modo guiado, vem do check (`result.rollback_sql`, que o runner guarda com `liquibase rollback-count-sql` antes do passo desfazer). Requisições guiadas checadas antes disso não têm o rollback guardado: o endpoint responde 409, e a reversão é feita à mão, no modo SQL.
-- Uma versão só tem uma reversão: com uma aberta ou mergeada, o endpoint responde 409 com o número dela. Versão aberta não se reverte (409).
-- `POST /versions/{n}/revert`, que desfaz uma requisição só, continua na API, mas a tela não usa mais.
+- Uma versão só tem uma reversão: com uma aberta ou mergeada, o endpoint responde 409 com o número dela.
+- `POST /versions/{n}/revert`, o caminho antigo pela ordem interna, continua na API, mas a tela não usa mais.
 
-**Emergência.** Quando prod está quebrado e não dá para esperar o check e a aprovação, o rollback direto ainda existe: **Emergência: desfazer agora neste banco** → **Desfazer a 1.N agora** (segurando) desfaz a versão mais recente do banco, inteira; repita para voltar mais. Pelo `curl`:
+**Desfazer só num banco.** Quando prod está quebrado e não dá para esperar o check e a aprovação, escolha na tela do banco uma versão abaixo da atual e segure o botão. Só aquela linha volta, mesmo que a outra tenha andado depois. A versão volta a ficar pendente só naquele banco, e pode ser aplicada de novo; para tirar a mudança de vez, reverta a versão. Desfazer pode apagar os dados das tabelas e colunas que ela criou, e não segue a ordem de promoção.
 
 ```bash
 curl -s -b dba.txt -X POST "$API/target-databases/$DEV/rollback" -H 'Content-Type: application/json' \
@@ -814,7 +808,7 @@ Para ver: num banco local cadastrado na Gestão (só banco local, com dados fict
 psql -h localhost -p "$PORTA" -U postgres -d "$BANCO" -c "ALTER TABLE iam.member ADD COLUMN phone varchar(20);"
 ```
 
-Pelo front: **Bancos** → o banco → aba **Drift** → **Verificar agora** (pede permissão de deploy no ambiente do banco ou `can_approve`). A lista de bancos mostra a cor da última comparação. Na aba, à esquerda fica **O que está diferente**: uma mudança por linha (**a mais no banco**, sai ao desfazer; **falta no banco**, volta ao desfazer), tirada das linhas do DDL que não existem do outro lado. O DDL inteiro, com essas linhas marcadas, fica em **DDL completo**. Pelo `curl`:
+Pelo front: **Versões** → o cliente → o banco → aba **Drift** → **Verificar agora** (pede permissão de deploy no ambiente do banco ou `can_approve`). A lista de bancos mostra a cor da última comparação. Na aba, à esquerda fica **O que está diferente**: uma mudança por linha (**a mais no banco**, sai ao desfazer; **falta no banco**, volta ao desfazer), tirada das linhas do DDL que não existem do outro lado. O DDL inteiro, com essas linhas marcadas, fica em **DDL completo**. Pelo `curl`:
 
 ```bash
 curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift" | json        # 202: na fila
@@ -829,7 +823,7 @@ curl -s -b dba.txt "$API/target-databases/$DEV/drift" | json                # la
 
 No vermelho, o mesmo painel mostra por que um DBA precisa analisar, e também oferece **Manter no banco…**.
 
-**Manter no banco.** O que mudou fora do hub vira uma requisição no modo SQL, no escopo do cliente do banco: `sql` = o que leva o esperado até o banco (o `accept_sql` de cada item) e `rollback_sql` = o que volta ao esperado. A demanda do Jira é opcional (sem ela, vira versão própria na aprovação). A correção que esperava o DBA fica recusada com "Mantido no banco: requisição #N" (e o hub não abre outra nem deixa desfazer enquanto a requisição vale), e a aba mostra **Drift mantido** com a requisição até ela chegar ao banco. A requisição segue o caminho normal (check, aprovação, versão) e o deploy leva a mudança aos outros bancos do escopo; no banco de onde o drift veio, o deploy só registra o changeset (`liquibase changelog-sync`, sem rodar o SQL), e o drift some na comparação seguinte. Se o hub não gera o SQL de algum item, a API responde 409 e a requisição é feita à mão.
+**Manter no banco.** O que mudou fora do hub vira uma requisição no modo SQL, no escopo do cliente do banco: `sql` = o que leva o esperado até o banco (o `accept_sql` de cada item) e `rollback_sql` = o que volta ao esperado. A demanda do Jira é opcional (a versão não depende dela). A correção que esperava o DBA fica recusada com "Mantido no banco: requisição #N" (e o hub não abre outra nem deixa desfazer enquanto a requisição vale), e a aba mostra **Drift mantido** com a requisição até ela chegar ao banco. A requisição segue o caminho normal (check, aprovação, versão) e o deploy leva a mudança aos outros bancos do escopo; no banco de onde o drift veio, o deploy só registra o changeset (`liquibase changelog-sync`, sem rodar o SQL), e o drift some na comparação seguinte. Se o hub não gera o SQL de algum item, a API responde 409 e a requisição é feita à mão.
 
 ```bash
 curl -s -b dba.txt -X POST "$API/target-databases/$DEV/drift/keep" -H 'Content-Type: application/json' \

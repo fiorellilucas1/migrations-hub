@@ -9,24 +9,23 @@ import { renderAt } from "./render";
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const wait = (o: Partial<Overview["waiting"][number]>): Overview["waiting"][number] => ({ kind: "review", title: "T", since: ago(40), request_id: null,
-  target_database_id: null, jira_key: null, who: null, irreversible: false, count: null, versions: [], ...o });
+  target_database_id: null, who: null, irreversible: false, versions: [], ...o });
 const DATA: Overview = {
-  stages: { in_checks: 1, awaiting_dba: 4, oldest_awaiting_dba: ago(125), approved: 0, open_requests: 3, open_releases: 1, pending_deploys: 4, pending_targets: 2 },
+  stages: { in_checks: 1, awaiting_dba: 4, oldest_awaiting_dba: ago(125), approved: 0, pending_deploys: 4, pending_targets: 2 },
   waiting: [
     wait({ title: "Remover coluna", request_id: 12, who: "dev-ana", irreversible: true }),
     wait({ kind: "drift_fix", title: "clientea/dev", target_database_id: 1 }),
-    wait({ kind: "close_release", title: "Demanda", jira_key: "DB-104", count: 3 }),
-    wait({ kind: "deploy", title: "clientea/prod", since: null, target_database_id: 2, versions: ["1.3", "1.4"] }),
+    wait({ kind: "deploy", title: "clientea/prod", since: null, target_database_id: 2, versions: ["WL 3", "WL 4"] }),
   ],
   waiting_total: 6,
   mine: [
-    { id: 1, title: "E-mail", status: "merged", retesting: false, updated_at: ago(60), release_label: "1.2", missing_targets: 0 },
-    { id: 2, title: "Índice", status: "merged", retesting: false, updated_at: ago(60), release_label: "1.4", missing_targets: 3 },
+    { id: 1, title: "E-mail", status: "merged", retesting: false, updated_at: ago(60), release_label: "WL 2", missing_targets: 0 },
+    { id: 2, title: "Índice", status: "merged", retesting: false, updated_at: ago(60), release_label: "WL 4", missing_targets: 3 },
     { id: 3, title: "Endereço", status: "awaiting_dba", retesting: false, updated_at: ago(60), release_label: null, missing_targets: null },
     { id: 5, title: "Telefone", status: "awaiting_dba", retesting: true, updated_at: ago(60), release_label: null, missing_targets: null },
   ],
   targets: TARGETS,
-  events: [{ kind: "deployed", title: "1.4 em clientea/dev", who: "dba-bia", at: ago(18), request_id: null, target_database_id: 1 },
+  events: [{ kind: "deployed", title: "WL 4 em clientea/dev", who: "dba-bia", at: ago(18), request_id: null, target_database_id: 1 },
     { kind: "rejected", title: "Telefone", who: null, at: ago(300), request_id: 4, target_database_id: null }],
 };
 const base = (me: unknown) => [{ path: "/me", body: me }, { path: "/auth/config", body: { mode: "github", org: "x" } },
@@ -46,9 +45,8 @@ describe("home", () => {
     const waits = screen.getByRole("region", { name: "Esperando você" });
     expect(within(waits).getByText("#12, dev-ana, há 40 min. Operação irreversível")).toBeInTheDocument();
     expect(within(waits).getByRole("link", { name: "Revisar: Correção de drift em clientea/dev" })).toHaveAttribute("href", "/databases/1#drift");
-    expect(within(waits).getByText("3 requisições aprovadas")).toBeInTheDocument();
-    expect(within(waits).getByText("versões 1.3 e 1.4 já podem ir")).toBeInTheDocument();
-    expect(within(waits).getByText("E mais 2.")).toBeInTheDocument();
+    expect(within(waits).getByText("versões WL 3 e WL 4 já podem ir")).toBeInTheDocument();
+    expect(within(waits).getByText("E mais 3.")).toBeInTheDocument();
 
     const mine = screen.getByRole("region", { name: "Suas requisições" });
     expect(within(mine).getByText("em todos os bancos")).toBeInTheDocument();
@@ -57,7 +55,7 @@ describe("home", () => {
     // em awaiting_dba, mas sendo testada de novo: fora da fila, aparece como em checks
     expect(within(mine).getByText("testando de novo")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "O que aconteceu" })).getByText("reprovada pelo check")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "clientea/dev: 1.2, com drift" })).toHaveAttribute("href", "/databases/1");
+    expect(screen.getByRole("link", { name: "clientea/dev: 2.0, com drift" })).toHaveAttribute("href", "/databases/1");
   });
 
   it("sem nada esperando, diz que está em dia; dev vai para a lista e não para a fila", async () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { SkeletonRows } from "./Skeleton";
 import { api } from "../api";
 import type { ScopeAdmin, TargetAdmin, TargetCreate } from "../types";
 import { fmtTime } from "./CheckRunView";
@@ -94,15 +95,15 @@ export function GestaoEscopos() {
     setForm({ ...form, [k]: k === "port" ? Number(e.target.value) : e.target.value });
 
   return (
-    <section className="stack" style={{ gap: 16 }} aria-label="Escopos">
-      <div className="stack" style={{ gap: 4 }}>
+    <section className="stack gestao" style={{ gap: 16 }} aria-label="Escopos">
+      <div className="row spread gestao-head"><div className="stack" style={{ gap: 4 }}>
         <h1>Escopos</h1>
-        <span className="muted small">
+        <span className="muted small" style={{ maxWidth: "78ch" }}>
           O escopo de uma requisição é <code>whitelabel</code> (vale para todos os clientes) ou um cliente. Cadastre o
           escopo com a v0 dele (o schema de partida do editor e dos checks, fixo) e depois os bancos do escopo, que
           recebem as versões no deploy (de dev para stg e prod).
         </span>
-      </div>
+      </div></div>
       {error && <div className="alert bad" role="alert">{error}</div>}
       {notice && <div className="alert ok" role="status">{notice}</div>}
 
@@ -121,7 +122,7 @@ export function GestaoEscopos() {
         <div className="row"><button type="submit" className="primary" disabled={saving || !file}>Cadastrar escopo</button></div>
       </form>
 
-      {!scopes ? <p className="muted">Carregando…</p> : !scopes.length ? <p className="muted">Nenhum escopo cadastrado.</p>
+      {!scopes ? <SkeletonRows rows={4} /> : !scopes.length ? <p className="muted">Nenhum escopo cadastrado.</p>
         : scopes.map((s) => {
           const mine = banks.filter((t) => t.client === s.name);
           return (

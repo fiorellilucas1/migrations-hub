@@ -60,7 +60,7 @@ export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
   migrations: [{
     id: 5, request_id: 7, changeset_id: "r7-adicionar-email-em-member", file_path: "changelogs/whitelabel-dev/r7.yaml",
     scope: "whitelabel", commit_sha: "a".repeat(40), is_latest_commit: true, version_number: null,
-    release_id: null, release_label: null, release_closed_at: null,
+    release_id: null, release_label: null,
     generated_sql: "ALTER TABLE iam.member ADD email VARCHAR(255);", warnings: [], latest_check_status: "succeeded", check_outdated: false,
     created_at: NOW, check_runs: [checkRun()], decisions: [],
   }],
@@ -70,7 +70,7 @@ export const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({
 // --- versões, bancos e deploys (Front 2) ---
 
 export const TARGETS: TargetDatabase[] = [
-  { id: 1, client: "clientea", environment: "dev", wave: 1, is_active: true, current_version: 2, current_release: "1.2", pending_count: 1, drift_status: "done", drift_color: "yellow" },
+  { id: 1, client: "clientea", environment: "dev", wave: 1, is_active: true, current_version: 2, current_release: "2.0", pending_count: 1, drift_status: "done", drift_color: "yellow" },
   { id: 2, client: "clientea", environment: "prod", wave: 2, is_active: true, current_version: null, current_release: null, pending_count: 3, drift_status: null, drift_color: null },
 ];
 
@@ -79,8 +79,8 @@ export const applied = (n: number, over: Partial<AppliedMigration> = {}): Applie
   reverted_by: null, revert_request_id: null, ...rel(n), reverted_by_release: null, release_revert_request_id: null, ...over,
 });
 
-/** Por padrão, cada requisição n é a versão 1.n da demanda DB-10n. */
-const rel = (n: number) => ({ release_id: n, release_label: `1.${n}`, jira_key: `DB-10${n}` });
+/** Por padrão, cada requisição n é a versão WL n. */
+const rel = (n: number) => ({ release_id: n, release_label: `WL ${n}`, number: n, min_whitelabel: null });
 
 export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`, blocked_reason: string | null = null,
   over: Partial<PendingVersion> = {}): PendingVersion => ({
@@ -90,16 +90,16 @@ export const pending = (n: number, sql = `CREATE TABLE iam.v${n} (id int);`, blo
 });
 
 export const deployment = (over: Partial<Deployment> = {}): Deployment => ({
-  id: 50, migration_id: 101, version_number: 1, release_label: "1.1", target_database_id: 1, kind: "apply", status: "succeeded",
+  id: 50, migration_id: 101, version_number: 1, release_label: "WL 1", target_database_id: 1, kind: "apply", status: "succeeded",
   executed_by: { id: 2, github_login: "dba-bia", name: "Bia" }, liquibase_deployment_id: "1234567890",
   log: "### liquibase update ...\nUPDATE SUMMARY", created_at: NOW, started_at: NOW, finished_at: NOW, ...over,
 });
 
-/** Um deploy grande no meio: 1.3 inteira e parte da 1.4. */
+/** Um deploy grande no meio: WL 3 inteira e parte da WL 4. */
 export const progress = (over: Partial<DeployProgress> = {}): DeployProgress => ({
   kind: "apply", status: "running", total: 83, done: 34,
-  releases: [{ release_id: 3, release_label: "1.3", total: 31, done: 31 }, { release_id: 4, release_label: "1.4", total: 52, done: 3 }],
-  current: { deployment_id: 84, request_id: 446, title: "Cria cupons", release_id: 4, release_label: "1.4" }, ...over,
+  releases: [{ release_id: 3, release_label: "WL 3", total: 31, done: 31 }, { release_id: 4, release_label: "WL 4", total: 52, done: 3 }],
+  current: { deployment_id: 84, request_id: 446, title: "Cria cupons", release_id: 4, release_label: "WL 4" }, ...over,
 });
 
 // --- schema do escopo (modo guiado) ---
@@ -116,7 +116,7 @@ export const SCHEMA_MIN = {
 export const SCHEMA_ROUTE = { path: "/scopes/whitelabel/schema", body: SCHEMA_MIN };
 
 export const driftCheck = (over: Partial<DriftCheck> = {}): DriftCheck => ({
-  id: 9, target_database_id: 1, status: "done", color: "yellow", expected_versions: [1, 2], expected_releases: ["1.1", "1.2"],
+  id: 9, target_database_id: 1, status: "done", color: "yellow", expected_versions: [1, 2], expected_releases: ["WL 1", "WL 2"],
   items: [{
     object_key: "iam.member", object_type: "TABLE", kind: "changed",
     photo_ddl: "CREATE TABLE iam.member (id bigint, phone text);", expected_ddl: "CREATE TABLE iam.member (id bigint);",

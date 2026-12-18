@@ -227,8 +227,7 @@ def context(conn: Connection, ev: dict) -> Context | None:
         v = _request_vars(r, requester) | {
             "quem_fez": mention(actor),
             "reversao": "sim" if r["reverts_version"] or r["reverts_release_id"] else "não",
-            # Numa versão aberta: ainda sem número, vai a demanda.
-            "versao": payload.get("release") or r["version"] or (f"aberta {r['jira_issue_key']}" if r["jira_issue_key"] else ""),
+            "versao": payload.get("release") or r["version"] or "",
             "erro": payload.get("error") or "Erro desconhecido.",
             "motivo": payload.get("reason") or ("Checks reprovaram." if ev["event"] == "request.rejected_auto"
                                                 else "Sem motivo informado."),

@@ -94,7 +94,7 @@ export function GestaoAlertas() {
     <section className="stack gestao" style={{ gap: 16 }}>
       <div className="row spread gestao-head">
         <div className="stack" style={{ gap: 4 }}>
-          <h1>Gestão</h1>
+          <h1>Alertas</h1>
           <span className="muted small">
             {rules ? `${matched.length} ${matched.length === 1 ? "regra" : "regras"}` : "Carregando…"}{q && ` com “${query.trim()}”`}
           </span>

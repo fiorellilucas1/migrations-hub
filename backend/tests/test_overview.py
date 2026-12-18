@@ -92,7 +92,7 @@ def test_fila_so_para_quem_aprova_e_sem_a_propria(limpo, provider):  # noqa: F81
     assert waiting(client_as(limpo, 1002), "review") == []
 
 
-def test_aprovada_de_antes_e_versao_aberta_para_quem_pode(limpo, provider):  # noqa: F811
+def test_aprovada_de_antes_espera_quem_pode(limpo, provider):  # noqa: F811
     dba = client_as(limpo, 1002)
     a, _ = ready_to_approve(limpo, provider, "Pôr na versão", jira="DB-777")
     sql(limpo, "UPDATE requests SET status = 'approved' WHERE id = %s", (a,))
@@ -101,8 +101,6 @@ def test_aprovada_de_antes_e_versao_aberta_para_quem_pode(limpo, provider):  # n
     sql(limpo, "UPDATE requests SET status = 'awaiting_dba' WHERE id = %s", (a,))
     assert approve(dba, a).status_code == 200
     assert waiting(dba, "merge") == []
-    [rel] = [w for w in waiting(dba, "close_release") if w["jira_key"] == "DB-777"]
-    assert rel["count"] == 1
     assert "approved" in [e["kind"] for e in overview(dba)["events"]]
 
 

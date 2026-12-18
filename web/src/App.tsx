@@ -15,10 +15,13 @@ import { TargetDetail } from "./pages/TargetDetail";
 import { TargetList } from "./pages/TargetList";
 import { VersionDetail } from "./pages/VersionDetail";
 import { Versions } from "./pages/Versions";
+import { OpenDeploy } from "./pages/TargetDetail";
 import { useSession } from "./session";
 
 /** Telas que usam a largura toda do monitor; as outras param numa largura boa de ler. */
 const WIDE = /^\/(review|requests\/.+|databases\/.+)/;
+/** A tela, sem o id: /databases/3 e /databases/4 são a mesma, e trocar entre elas não anima. */
+const section = (path: string) => path.replace(/\/(\d+|[^/]*%20[^/]*|WL[^/]*)$/, "/:id");
 /** Antes a lista morava em "/": link salvo com filtro continua abrindo a lista. */
 const OLD_FILTERS = ["status", "mine", "q"];
 
@@ -41,6 +44,8 @@ export function App() {
           </div>
         )}
         <main className={WIDE.test(pathname) ? "wide" : undefined}>
+          {/* A página entra ao trocar de tela. Trocar de banco ou de versão não conta: a tela continua a mesma. */}
+          <div key={section(pathname)} className="page-in">
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/requests" element={<RequestList />} />
@@ -51,6 +56,7 @@ export function App() {
             <Route path="/versions" element={<Versions />} />
             <Route path="/versions/:label" element={<VersionDetail />} />
             <Route path="/databases" element={<TargetList />} />
+            <Route path="/deploy" element={<OpenDeploy />} />
             {/* A Matriz virou parte de Versões: links antigos (e os dos alertas do Discord) continuam valendo. */}
             <Route path="/matrix" element={<Navigate to="/versions" replace />} />
             <Route path="/databases/:id" element={<TargetDetail />} />
@@ -59,6 +65,7 @@ export function App() {
             <Route path="/status" element={me.can_manage_users ? <Status /> : <Navigate to="/" replace />} />
             <Route path="*" element={<p>Página não encontrada.</p>} />
           </Routes>
+          </div>
         </main>
       </div>
     </div>

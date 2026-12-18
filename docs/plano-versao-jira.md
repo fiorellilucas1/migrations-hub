@@ -2,6 +2,8 @@
 
 Rascunho de 10/12/2026, para começar em 11/12. Este arquivo ainda não foi commitado.
 
+> **Abandonado em 17/12/2026.** Versão por demanda, fechamento e patch saíram: cada requisição aprovada vira uma versão na linha do escopo dela (`WL 43`, `flamengo 8`), sem depender do Jira. O fluxo atual está em [uso.md, 4.9](uso.md). Este arquivo fica só como histórico.
+
 > **Atualização de 15/12/2026.** Aprovar e mergear viraram um passo só: a requisição aprovada entra na hora na versão aberta da demanda, e o "merge" do modelo do Git é o fechamento. Onde este plano diz "merge", leia "aprovação". Mudou também: o patch fica aberto até alguém fechar (antes fechava no merge), o check da versão no fechamento existe (seção 4.3; só roda se a `main` do escopo mudou), a requisição em andamento aparece na versão e dá para tirar uma requisição da versão aberta. O fluxo atual está em [uso.md, 4.9](uso.md).
 
 ## 1. O que muda

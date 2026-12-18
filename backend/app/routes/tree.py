@@ -21,7 +21,7 @@ BRANCHES = """
            release_label(r.reverts_release_id) AS reverts_release_label,
            u.github_login AS requester_login,
            mv.version_number, mv.merge_commit_sha, mv.merged_at, mv.id AS merged_migration_id,
-           mv.release_id, release_label(mv.release_id) AS release_label, rl.jira_key AS release_jira_key,
+           mv.release_id, release_label(mv.release_id) AS release_label,
            coalesce(mv.file_path, ml.file_path) AS file_path,
            (SELECT m2.version_number FROM requests r2 JOIN migrations m2 ON m2.request_id = r2.id
             WHERE r2.reverts_version = mv.version_number AND m2.version_number IS NOT NULL
@@ -37,7 +37,6 @@ BRANCHES = """
     JOIN users u ON u.id = r.requester_id
     JOIN LATERAL (SELECT * FROM migrations m WHERE m.request_id = r.id ORDER BY m.id DESC LIMIT 1) ml ON true
     LEFT JOIN migrations mv ON mv.request_id = r.id AND mv.merged_at IS NOT NULL
-    LEFT JOIN releases rl ON rl.id = mv.release_id
     ORDER BY mv.merged_at IS NOT NULL, mv.merged_at DESC, ml.created_at DESC
 """
 
@@ -71,7 +70,7 @@ def git_tree(user=Depends(current_user), conn: Connection = Depends(get_conn, sc
         branches.append(b)
     targets = conn.execute(TARGET_SELECT + " WHERE t.is_active ORDER BY t.client, array_position(ARRAY['dev', 'stg', 'prod'], t.environment), t.id").fetchall()
     main = conn.execute("SELECT max(version_number) AS v FROM migrations").fetchone()["v"]
-    # A última versão fechada (a da demanda); main_version fica como a ordem interna.
+    # A última versão aprovada, de qualquer linha; main_version é a ordem interna dela.
     main_release = conn.execute("""SELECT release_label(release_id) AS l FROM migrations
                                    WHERE version_number IS NOT NULL ORDER BY version_number DESC LIMIT 1""").fetchone()
     return {"main_version": main, "main_release": main_release["l"] if main_release else None,

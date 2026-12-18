@@ -228,15 +228,15 @@ SEEDED = [
     ("request.rejected_auto", {"reason": "vendas/dev: ERROR x"}, 15548997, "❌",
      "O teste automático reprovou sua requisição antes de ela chegar ao DBA.",
      "**Motivo**\n```\nvendas/dev: ERROR x\n```", "Corrigir requisição", "/requests/{id}/edit"),
-    ("request.approved", {"reason": "ok", "release": "1.2"}, 2336090, "✅", "Sua requisição foi **aprovada** e entrou na versão 1.2.",
+    ("request.approved", {"reason": "ok", "release": "WL 2"}, 2336090, "✅", "Sua requisição foi **aprovada** e entrou na versão WL 2.",
      "**Aprovada por** <@222> · **Escopo** `whitelabel`", "Abrir requisição", "/requests/{id}"),
     ("request.rejected_dba", {"reason": "Use NOT VALID"}, 15548997, "❌", "<@222> reprovou sua requisição.",
      "**Motivo**\n> Use NOT VALID", "Corrigir requisição", "/requests/{id}/edit"),
     ("request.generation_failed", {"error": "a coluna ```x``` já existe"}, 15548997, "❌",
      "Não deu pra gerar a migration a partir do seu pedido.",
      "**Erro**\n```\na coluna '''x''' já existe\n```", "Corrigir requisição", "/requests/{id}/edit"),
-    ("request.merged", {"version": 3, "release": "1.2"}, 5793266, "ℹ️",
-     "<@222> fez o merge da sua requisição. Ela já pode ir para o deploy.", "**Versão** 1.2", "Abrir requisição",
+    ("request.merged", {"version": 3, "release": "WL 2"}, 5793266, "ℹ️",
+     "<@222> fez o merge da sua requisição. Ela já pode ir para o deploy.", "**Versão** WL 2", "Abrir requisição",
      "/requests/{id}"),
 ]
 
@@ -266,7 +266,7 @@ def test_merge_so_avisa_quem_pediu_sem_can_merge(linked):
     ana, _ = ready(linked)
     bia, _ = ready(linked, requester=1002)
     for req in (ana, bia):
-        do_emit(linked, "request.merged", request_id=req, actor_id=user_id(linked, 1002), version=3, release="1.2")
+        do_emit(linked, "request.merged", request_id=req, actor_id=user_id(linked, 1002), version=3, release="WL 2")
     fan()
     assert delivered(linked, seed_id(linked, "request.merged"), bia) == []
     [n] = delivered(linked, seed_id(linked, "request.merged"), ana)
