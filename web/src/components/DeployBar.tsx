@@ -13,7 +13,7 @@ export function DeployBar({ progress: p }: { progress: DeployProgress }) {
   const rollback = p.kind === "rollback";
   const failed = p.status === "failed";
   const now = p.current;
-  const nameOf = (r: { release_id: number | null; release_label: string | null }) => releaseName(r.release_label, null, r.release_id);
+  const nameOf = (r: { release_id: number | null; release_label: string | null }) => releaseName(r.release_label);
   const title = p.status === "queued" ? (rollback ? "Rollback na fila" : "Deploy na fila")
     : p.status === "succeeded" ? (rollback ? "Rollback concluído" : "Deploy concluído")
     : now ? `${failed ? "Parou" : rollback ? "Desfazendo" : "Aplicando"} ${failed ? "na" : "a"} ${nameOf(now)}` : "Deploy parou";

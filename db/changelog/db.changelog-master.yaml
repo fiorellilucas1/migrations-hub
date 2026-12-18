@@ -125,3 +125,6 @@ databaseChangeLog:
   - include:
       file: changes/0041_fila_do_dba.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0043_versao_por_linha.sql
+      relativeToChangelogFile: true

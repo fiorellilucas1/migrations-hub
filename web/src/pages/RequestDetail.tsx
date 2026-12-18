@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { SkeletonRows } from "../components/Skeleton";
 import { api } from "../api";
 import { batchesOf, batchStatus, fmtTime, pickRun, resultOf } from "../components/CheckRunView";
 import { DiffBlock, SqlBlock } from "../components/Code";
@@ -57,7 +58,7 @@ export function RequestDetail() {
   }, [req, load, tries]);
 
   if (error && !req) return <div className="alert bad">{error}</div>;
-  if (!req) return <p className="muted">Carregando…</p>;
+  if (!req) return <section className="panel list"><SkeletonRows rows={5} /></section>;
 
   const isRequester = me?.id === req.requester.id;
   const isDba = me?.role === "dba";
@@ -146,12 +147,11 @@ export function RequestDetail() {
           {req.publish_error && <div className="alert warn"><strong>Erro ao publicar (o hub tenta de novo):</strong> {req.publish_error}</div>}
           {latest?.merged_at && (
             <div className="alert ok">
-              {latest.release_label ? <>Mergeada na <strong>versão {latest.release_label}</strong></>
-                : <>Mergeada na <strong>versão aberta{req.jira ? ` da ${req.jira.key}` : ""}</strong></>}
+              Virou a <strong>versão {latest.release_label}</strong>
               {" "}(commit <code>{latest.merge_commit_sha?.slice(0, 10)}</code>).</div>
           )}
           {latest?.check_outdated && !inProgress(req) && ["awaiting_dba", "approved"].includes(req.status) && (
-            <div className="alert warn">Check desatualizado: a main ou a versão da demanda mudou depois dele. Use "Rodar checks" para poder aprovar.</div>
+            <div className="alert warn">Check desatualizado: entrou versão nova depois dele. Use "Rodar checks" para poder aprovar.</div>
           )}
           <LiveCheck run={run} runs={allRuns} />
           {inProgress(req) && run?.status !== "running" && run?.status !== "queued" && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
@@ -162,9 +162,9 @@ export function RequestDetail() {
         </div>
 
         <aside className="actions" aria-label="Ações">
-          {/* Só quem foi aprovada antes de a aprovação já pôr na versão fica em `approved`. */}
+          {/* Só quem foi aprovada antes de a aprovação já criar a versão fica em `approved`. */}
           {me?.can_approve && req.status === "approved" && (
-            <HoldButton label="Segure para pôr na versão" disabled={latest?.check_outdated || latest?.latest_check_status !== "succeeded"}
+            <HoldButton label="Segure para virar versão" disabled={latest?.check_outdated || latest?.latest_check_status !== "succeeded"}
               onConfirm={enterRelease} />
           )}
           {canEdit && <Link className="button block" to={`/requests/${req.id}/edit`}>Corrigir</Link>}
@@ -199,14 +199,9 @@ export function RequestDetail() {
               <p className="eyebrow">Versão</p>
               <span className="muted">
                 {latest?.release_label
-                  ? <>Está na <Link to={`/versions/${latest.release_label}`}>versão {latest.release_label}</Link>. O deploy é feito na tela de <Link to="/databases">Bancos</Link>.</>
-                  : latest?.merged_at
-                    ? <>Na versão aberta{req.jira ? <> da <strong>{req.jira.key}</strong></> : ""}, junto com as outras requisições
-                      da demanda. Vai para os bancos depois que alguém fechar a versão em <Link to="/versions?tab=preparo">Versões</Link>.</>
-                    : req.jira
-                      ? <>Aprovada, entra na hora na versão da demanda <strong>{req.jira.key}</strong> no escopo <code>{req.scope}</code>:
-                        a aberta, junto com as outras requisições dela, ou um patch (1.2.1), se a versão já fechou.</>
-                      : <>Sem demanda do Jira: aprovada, vira uma versão própria, já fechada, pendente nos bancos do escopo <code>{req.scope}</code>.</>}
+                  ? <>É a <Link to={`/versions/${encodeURIComponent(latest.release_label)}`}>versão {latest.release_label}</Link>. O deploy é feito na tela de <Link to="/databases">Bancos</Link>.</>
+                  : <>Aprovada, vira na hora a próxima versão {req.scope === "whitelabel" ? <>da linha <strong>whitelabel</strong>, para todos os clientes</>
+                    : <>da linha <strong>{req.scope}</strong></>}, e fica pendente nos bancos.</>}
               </span>
             </section>
           )}

@@ -42,19 +42,10 @@ export function RequestTimeline({ req, selected, onSelect, action }: {
       ) });
     }
     if (m.merged_at) {
-      // Fechada na hora (sem demanda): um evento só. Fechada depois: o merge e o fechamento.
-      const closedLater = !!m.release_closed_at && Date.parse(m.release_closed_at) - Date.parse(m.merged_at) > 1000;
       events.push({ key: `merge-${m.id}`, at: m.merged_at, order: order++, dot: "merge", body: (
-        <><strong>{m.release_label && !closedLater ? <>Mergeada na versão {m.release_label}</>
-          : <>Mergeada na versão aberta{req.jira ? ` da ${req.jira.key}` : ""}</>}</strong>
-          <span className="tl-meta">commit <code className="tl-sha">{m.merge_commit_sha?.slice(0, 7)}</code> · {fmtTime(m.merged_at)}</span></>
+        <><strong>Virou a versão {m.release_label}</strong>
+          <span className="tl-meta">vai para os bancos pelo deploy · commit <code className="tl-sha">{m.merge_commit_sha?.slice(0, 7)}</code> · {fmtTime(m.merged_at)}</span></>
       ) });
-      if (closedLater && m.release_closed_at) {
-        events.push({ key: `release-${m.id}`, at: m.release_closed_at, order: order++, dot: "merge", body: (
-          <><strong>Versão {m.release_label} fechada</strong>
-            <span className="tl-meta">vai para os bancos pelo deploy · {fmtTime(m.release_closed_at)}</span></>
-        ) });
-      }
     }
   });
   events.sort((a, b) => (b.at === a.at ? b.order - a.order : b.at.localeCompare(a.at)));

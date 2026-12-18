@@ -29,9 +29,11 @@ function useQueueCount(enabled: boolean) {
   return count;
 }
 
-function Item({ to, icon, label, end, count }: { to: string; icon: IconName; label: string; end?: boolean; count?: number | null }) {
+/** `also`: outro caminho que faz parte desta tela (o banco, dentro de Versões). */
+function Item({ to, also, icon, label, end, count }: { to: string; also?: string; icon: IconName; label: string; end?: boolean; count?: number | null }) {
+  const { pathname } = useLocation();
   return (
-    <NavLink to={to} end={end}>
+    <NavLink to={to} end={end} className={({ isActive }) => (isActive || (also && pathname.startsWith(also)) ? "active" : undefined)}>
       <Icon name={icon} />{label}
       {!!count && <span key={count} className="side-count" title={`${count} esperando o DBA`} aria-hidden="true">{count}</span>}
     </NavLink>
@@ -53,7 +55,7 @@ export function Sidebar() {
         {me.role === "dba" && <Item to="/review" icon="queue" label="Fila do DBA" count={queue} />}
         <span className="side-group">Entregas</span>
         <Item to="/versions" icon="versions" label="Versões" />
-        <Item to="/databases" icon="databases" label="Bancos" />
+        <Item to="/deploy" also="/databases/" icon="deploy" label="Deploy" />
         <span className="side-group">Configuração</span>
         {me.can_manage_users && <Item to="/gestao" icon="people" label="Gestão" />}
         <Item to="/integrar" icon="plug" label="Integrações" />

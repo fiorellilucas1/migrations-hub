@@ -1,7 +1,7 @@
 """A home: em que etapa está cada coisa, o que espera por quem abriu, os bancos e o que aconteceu há pouco.
 
 Tudo aqui já existe nas outras telas; a home só junta numa consulta, sem gravar nada. As regras de quem pode o quê são
-as mesmas das rotas que fazem a ação (decidir, fechar versão, deploy).
+as mesmas das rotas que fazem a ação (decidir, deploy).
 """
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def _waiting(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any
 
     def add(kind: str, title: str, since: Any, **more: Any) -> None:
         out.append({"kind": kind, "title": title, "since": since, "request_id": None, "target_database_id": None,
-                    "jira_key": None, "who": None, "irreversible": False, "count": None, "versions": [], **more})
+                    "who": None, "irreversible": False, "versions": [], **more})
 
     for r in conn.execute(
             """SELECT id, title, status, updated_at FROM requests
@@ -83,17 +83,10 @@ def _waiting(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any
             if not keep_request(conn, f["id"]):
                 add("drift_fix", f["name"], f["created_at"], target_database_id=f["id"])
 
-        # Aprovada antes de a aprovação já pôr na versão: falta terminar.
+        # Aprovada antes de a aprovação já criar a versão: falta terminar.
         for r in conn.execute("SELECT id, title, updated_at FROM requests WHERE status = 'approved' ORDER BY updated_at, id"
                               ).fetchall():
             add("merge", r["title"], r["updated_at"], request_id=r["id"])
-
-    if user["can_merge"]:
-        for r in conn.execute(
-                """SELECT r.jira_key, r.jira_summary, count(*) AS n, min(m.merged_at) AS since FROM releases r
-                   JOIN migrations m ON m.release_id = r.id AND m.merged_at IS NOT NULL
-                   WHERE r.status = 'open' GROUP BY r.id ORDER BY since""").fetchall():
-            add("close_release", r["jira_summary"] or r["jira_key"] or "", r["since"], jira_key=r["jira_key"], count=r["n"])
 
     if any(user[f"can_deploy_{e}"] for e in ("dev", "stg", "prod")):
         ready = _deployable(conn)
@@ -116,7 +109,7 @@ def _mine(conn: Connection, user: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _events(conn: Connection) -> list[dict[str, Any]]:
-    """O que terminou há pouco: deploys (um por versão e banco), versões fechadas e decisões."""
+    """O que terminou há pouco: deploys (um por versão e banco) e decisões."""
     return conn.execute(
         """SELECT * FROM (
              (SELECT CASE WHEN d.status = 'failed' THEN 'deploy_failed' WHEN d.kind = 'rollback' THEN 'rolled_back'
@@ -128,11 +121,6 @@ def _events(conn: Connection) -> list[dict[str, Any]]:
               WHERE d.status IN ('succeeded', 'failed') AND d.finished_at IS NOT NULL
               GROUP BY 1, 2, 3, t.id ORDER BY at DESC LIMIT %(n)s)
              UNION ALL
-             (SELECT 'release_closed', 'Versão ' || release_label(r.id), u.github_login, r.closed_at, NULL::bigint, NULL::bigint
-              FROM releases r LEFT JOIN users u ON u.id = r.closed_by
-              WHERE r.status = 'closed' AND r.jira_key IS NOT NULL AND r.closed_at IS NOT NULL
-              ORDER BY r.closed_at DESC LIMIT %(n)s)
-             UNION ALL
              (SELECT d.decision, r.title, u.github_login, d.created_at, r.id, NULL FROM decisions d
               JOIN migrations m ON m.id = d.migration_id JOIN requests r ON r.id = m.request_id
               LEFT JOIN users u ON u.id = d.user_id ORDER BY d.id DESC LIMIT %(n)s)
@@ -142,9 +130,6 @@ def _events(conn: Connection) -> list[dict[str, Any]]:
 def build(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any]]) -> dict[str, Any]:
     """`targets`: os bancos como em GET /target-databases."""
     by_status = counts(conn)
-    open_ = conn.execute("""SELECT count(*) AS requests, count(DISTINCT m.release_id) AS releases FROM migrations m
-                            JOIN releases r ON r.id = m.release_id WHERE m.merged_at IS NOT NULL AND r.status <> 'closed'"""
-                         ).fetchone()
     oldest = conn.execute("SELECT min(since) AS at FROM dba_queue").fetchone()["at"]
     waiting = _waiting(conn, user, targets)
     return {
@@ -153,8 +138,6 @@ def build(conn: Connection, user: dict[str, Any], targets: list[dict[str, Any]])
             "awaiting_dba": by_status.get("awaiting_dba", 0),
             "oldest_awaiting_dba": oldest,
             "approved": by_status.get("approved", 0),
-            "open_requests": open_["requests"],
-            "open_releases": open_["releases"],
             "pending_deploys": sum(t["pending_count"] for t in targets),
             "pending_targets": sum(1 for t in targets if t["pending_count"]),
         },

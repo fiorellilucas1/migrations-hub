@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { describeScope, scopeKind } from "../scope";
 import { Link } from "react-router-dom";
+import { SkeletonRows } from "../components/Skeleton";
 import { api } from "../api";
 import { SqlBlock } from "../components/Code";
 import { batchesOf, resultOf } from "../components/CheckRunView";
@@ -86,7 +87,7 @@ export function ReviewQueue() {
 
   if (me && me.role !== "dba") return <div className="alert warn">A fila de revisão é só para DBA.</div>;
   if (error) return <div className="alert bad">{error}</div>;
-  if (!items) return <p className="muted">Carregando…</p>;
+  if (!items) return <section className="panel list"><SkeletonRows rows={5} /></section>;
 
   const term = query.trim().toLowerCase();
   const found = !term ? items : items.filter(({ request: r }) =>
@@ -174,7 +175,7 @@ function QueuePreview({ item }: { item: ReviewQueueItem }) {
                 <NoteCard tone="warn" title={`${f.warnings.length} aviso(s) de lint`} icon={ICON.list}>confira os achados no detalhe</NoteCard>
               )}
               {f.outdated && (
-                <NoteCard tone="warn" title="Check desatualizado" icon={ICON.refresh}>a main ou a versão da demanda mudou · rode de novo</NoteCard>
+                <NoteCard tone="warn" title="Check desatualizado" icon={ICON.refresh}>entrou versão nova · rode de novo</NoteCard>
               )}
             </span>
           )}

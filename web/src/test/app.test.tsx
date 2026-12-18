@@ -152,7 +152,8 @@ describe("lista de requisições", () => {
     renderAt("/requests");
     expect(await screen.findByRole("link", { name: "Adicionar email em member" })).toHaveAttribute("href", "/requests/7");
     expect(within(screen.getByRole("table")).getByText("aguardando DBA")).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filtrar por status" }), "approved");
+    await userEvent.click(screen.getByRole("combobox", { name: "Filtrar por status" }));
+    await userEvent.click(screen.getByRole("option", { name: "aprovada" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Só as minhas" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/requests?status=approved&mine=true&limit=20")).toBe(true));
   });
@@ -353,7 +354,7 @@ describe("fila do DBA", () => {
   });
 });
 
-describe("entrar na versão", () => {
+describe("virar versão", () => {
   it.each([
     ["https://github.com/Org/changelogs/pull/1", 1],
     ["local:migration/7-a", 0],
@@ -366,22 +367,22 @@ describe("entrar na versão", () => {
     if (links) expect(found[0]).toHaveAttribute("href", pr_url);
   });
 
-  it("DBA põe na versão uma aprovada de antes e vê a versão", async () => {
+  it("DBA termina uma aprovada de antes e vê a versão", async () => {
     const merged = detail({ status: "merged", migrations: [{ ...detail().migrations[0], version_number: 7, merge_commit_sha: "b".repeat(40),
-      merged_at: "2026-11-29T18:47:00Z", release_id: 3, release_label: "1.3", release_closed_at: "2026-11-29T18:47:00Z" }] });
+      merged_at: "2026-11-29T18:47:00Z", release_id: 3, release_label: "WL 3" }] });
     const calls = fakeApi([...base(BIA), { path: "/requests/7", body: detail({ status: "approved" }) },
       { method: "POST", path: "/requests/7/merge", body: merged }]);
     renderAt("/requests/7");
-    await hold(await screen.findByRole("button", { name: "Segure para pôr na versão" }));
-    expect(await screen.findByText(/Mergeada na/, { selector: ".alert" })).toHaveTextContent("Mergeada na versão 1.3");
+    await hold(await screen.findByRole("button", { name: "Segure para virar versão" }));
+    expect(await screen.findByText(/Virou a/, { selector: ".alert" })).toHaveTextContent("Virou a versão WL 3");
     expect(calls.some((c) => c.method === "POST" && c.path === "/requests/7/merge")).toBe(true);
   });
 
-  it("dev não vê o botão de pôr na versão", async () => {
+  it("dev não vê o botão de virar versão", async () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "approved" }) }]);
     renderAt("/requests/7");
     await screen.findByRole("heading", { name: /#7/ });
-    expect(screen.queryByRole("button", { name: "Segure para pôr na versão" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Segure para virar versão" })).not.toBeInTheDocument();
   });
 
   it("com o check desatualizado, avisa e trava o aprovar", async () => {
@@ -408,12 +409,11 @@ describe("quatro olhos na tela", () => {
 
 describe("rodar checks depois do merge", () => {
   it("não aparece numa requisição já mergeada", async () => {
-    // numa versão ainda aberta: sem número, mas já está na main
     const merged = detail({ status: "merged", jira: { key: "DB-290", summary: "x" }, migrations: [{ ...detail().migrations[0],
-      merge_commit_sha: "b".repeat(40), merged_at: "2026-11-29T18:47:00Z", release_id: 3 }] });
+      merge_commit_sha: "b".repeat(40), merged_at: "2026-11-29T18:47:00Z", version_number: 3, release_id: 3, release_label: "WL 3" }] });
     fakeApi([...base(BIA), { path: "/requests/7", body: merged }, { path: /^\/jira/, body: {} }]);
     renderAt("/requests/7");
-    expect(await screen.findByText(/Mergeada na/, { selector: ".alert" })).toHaveTextContent("Mergeada na versão aberta da DB-290");
+    expect(await screen.findByText(/Virou a/, { selector: ".alert" })).toHaveTextContent("Virou a versão WL 3");
     expect(screen.queryByRole("button", { name: "Rodar checks" })).not.toBeInTheDocument();
   });
 });

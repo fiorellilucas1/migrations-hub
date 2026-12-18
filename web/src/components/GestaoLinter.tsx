@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SkeletonRows } from "./Skeleton";
 import { api } from "../api";
 import { useUnsaved } from "../unsaved";
 import { HouseRuleEditor } from "./HouseRuleEditor";
@@ -135,10 +136,10 @@ export function GestaoLinter() {
 
       {error && <div className="alert bad" role="alert">{error}</div>}
       {notice && <div className="alert ok" role="status">{notice}</div>}
-      {!rules && !error && <p className="muted">Carregando…</p>}
+      {!rules && !error && <SkeletonRows rows={6} />}
 
       {rules && view === "house" && (
-        <div className="lint-house">
+        <div key="house" className="lint-house swap-in">
           <nav className="panel lint-objects" aria-label="Objetos">
             {OBJECTS.map((o) => {
               const all = houseOf(o.targets);
@@ -151,7 +152,7 @@ export function GestaoLinter() {
               );
             })}
           </nav>
-          <div className="stack" style={{ gap: 16, minWidth: 0 }}>
+          <div key={current.name} className="stack swap-in" style={{ gap: 16, minWidth: 0 }}>
             <h2>{current.name}</h2>
             <section className="panel lint-group" aria-label={`Regras de ${current.name}`}>
               {list.map((r) => (
@@ -174,7 +175,7 @@ export function GestaoLinter() {
       )}
 
       {rules && view === "builtin" && (
-        <div className="lint-house">
+        <div key="builtin" className="lint-house swap-in">
           <nav className="panel lint-objects" aria-label="Grupos">
             {groups.map((g) => {
               const all = rules.builtin.filter((r) => r.group === g);
@@ -185,7 +186,7 @@ export function GestaoLinter() {
               );
             })}
           </nav>
-          <div className="stack" style={{ gap: 16, minWidth: 0 }}>
+          <div key={q ? "busca" : shown} className="stack swap-in" style={{ gap: 16, minWidth: 0 }}>
             <h2>{q ? `${builtin.length} ${builtin.length === 1 ? "encontrada" : "encontradas"}` : shown}</h2>
             <section className="panel lint-group" aria-label="Proteções">
               {builtin.map((r) => {

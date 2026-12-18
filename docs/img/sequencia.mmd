@@ -19,7 +19,7 @@ sequenceDiagram
         API->>API: GitHub: troca o code, GET /user, membro ativo da org? (token descartado)
         API->>DB: users por github_id: novo vira leitor, ativo?, atualiza login e nome
         API->>P: 302 + cookie hub_session (HMAC, 8 h) | /login?erro=#lt;motivo#gt;
-        P->>API: GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)
+        P->>API: GET /me: papel e permissões (can_create, can_approve, can_deploy_*, gestor)
     end
     rect rgba(59, 91, 219, 0.12)
         Note over P,DC: 2. Criar requisição
@@ -67,22 +67,12 @@ sequenceDiagram
         Note over P,DC: 5. Revisão do DBA
         P->>API: POST /migrations/#123;id#125;/decisions (quatro olhos, irreversível pede confirmação)
         API->>DB: INSERT decisions (aprovar exige o check em dia)
-        API->>DB: aprovada: versão da demanda (releases): a aberta, um patch se já fechou, própria sem demanda
-        API->>GIT: push main: merge --no-ff (o changelog.yaml só muda sem demanda)
-        API->>DB: release_id, merge_commit_sha, status merged, testa de novo as outras da mesma versão
-    end
-    rect rgba(201, 42, 42, 0.12)
-        Note over P,DC: 6. Fechar a versão
-        P->>API: POST /releases/#123;id#125;/close (pede can_merge)
-        API->>DB: já testada inteira sobre a main de agora? Fecha na hora. Senão, status closing
-        R->>CDB: closing: aplica, desfaz e reaplica a versão inteira sobre a main
-        R->>DB: checked_main, ou open com close_error
-        W->>DB: versão 1.N e um version_number por requisição, na ordem em que entraram
-        W->>GIT: commit na main: changelogs/changelog.yaml
-        W->>DB: testa de novo as requisições que partiam da main antiga
+        API->>DB: aprovada: a próxima versão da linha do escopo (releases): WL 43 ou flamengo 8
+        API->>GIT: push main: merge --no-ff com o changelog.yaml da versão nova
+        API->>DB: release_id, version_number, merge_commit_sha, status merged, testa de novo quem partia da main antiga
     end
     rect rgba(12, 133, 153, 0.12)
-        Note over P,DC: 7. Deploy (linear: até a versão N)
+        Note over P,DC: 6. Deploy (linear: até a versão N)
         P->>API: GET /target-databases/#123;id#125;/pending (prévia: SQL do check e o motivo se fora da ordem)
         P->>API: POST /deployments #123;target_database_id, to_version, override_reason?#125;
         API->>DB: regras: can_deploy_#lt;env#gt;, ordem dev → stg → prod (409 com o motivo, DBA fura com motivo)
@@ -94,20 +84,20 @@ sequenceDiagram
         D->>DB: succeeded | failed (+ canceled nas seguintes), log
     end
     rect rgba(95, 61, 196, 0.12)
-        Note over P,DC: 8. Reverter uma versão (para a frente)
+        Note over P,DC: 7. Reverter uma versão (para a frente)
         P->>API: POST /versions/#123;n#125;/revert
         API->>DB: INSERT requests 'Reverte vN' (SQL = rollback da versão, reverts_version = N)
         API->>API: segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem
     end
     rect rgba(134, 142, 150, 0.12)
-        Note over P,DC: 9. Rollback de emergência (só o banco, sem requisição)
+        Note over P,DC: 8. Rollback de emergência (só o banco, sem requisição)
         P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125; (pede can_deploy_#lt;env#gt;)
         API->>DB: INSERT deployments rollback, da maior para a menor
-        D->>TDB: liquibase rollback-count --count=1
+        D->>TDB: liquibase rollback-count (só o arquivo da versão)
         D->>DB: succeeded | failed, log: a versão volta a ser pendente
     end
     rect rgba(230, 119, 0, 0.12)
-        Note over P,DC: 10. Gestão (só gestor: can_manage_users)
+        Note over P,DC: 9. Gestão (só gestor: can_manage_users)
         P->>API: GET /users?q&page (8 por página, busca por login ou nome)
         P->>API: PATCH /users #123;changes#125; (cargo e chaves acumuladas, em lote)
         API->>API: regras: cargo aplica as permissões dele, leitor sem escrita, aprovar só dba, gestor não mexe em si
@@ -116,7 +106,7 @@ sequenceDiagram
         API->>DB: UPDATE cargos + todos que têm o cargo (cada campo em user_permission_changes)
     end
     rect rgba(230, 119, 0, 0.12)
-        Note over P,DC: 11. Escopos e bancos (só gestor: Gestão → Escopos)
+        Note over P,DC: 10. Escopos e bancos (só gestor: Gestão → Escopos)
         P->>API: POST /admin/scopes #123;name, sql#125;: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)
         API->>GIT: commit na main: baselines/#lt;escopo#gt;.sql (a v0 é fixa: não há como trocar)
         API->>DB: INSERT scopes + baselines (uma v0 por escopo), scope_schema refeito pelo runner (4b)
@@ -124,7 +114,7 @@ sequenceDiagram
         API->>DB: INSERT target_databases (escopo precisa existir, senha cifrada com HUB_SECRETS_KEY)
     end
     rect rgba(88, 101, 242, 0.12)
-        Note over P,DC: 12. Alertas no Discord (hub-notifier)
+        Note over P,DC: 11. Alertas no Discord (hub-notifier)
         P->>API: Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)
         P->>API: GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)
         API->>DB: UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)

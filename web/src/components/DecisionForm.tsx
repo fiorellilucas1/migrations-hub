@@ -15,7 +15,7 @@ export function DecisionForm({ migrationId, warnings, onDone, ownRequest = false
   onDone: () => void;
   /** Quem decide é quem pediu: aprovar fica travado (quatro olhos); reprovar continua, para desistir. */
   ownRequest?: boolean;
-  /** O check rodou sobre outra base (a main ou a versão mudou): aprovar espera o novo teste. */
+  /** O check rodou sobre outra base (entrou versão nova): aprovar espera o novo teste. */
   outdated?: boolean;
 }) {
   const { me } = useSession();
@@ -65,7 +65,7 @@ export function DecisionForm({ migrationId, warnings, onDone, ownRequest = false
         onConfirm={() => decide("approved")} />
       {ownRequest
         ? <span className="muted small">Você não pode aprovar sua própria requisição. Peça a outro DBA. Reprovar continua liberado, para desistir e corrigir.</span>
-        : outdated ? <span className="muted small">Para aprovar, rode os checks de novo: a main ou a versão da demanda mudou depois deles.</span>
+        : outdated ? <span className="muted small">Para aprovar, rode os checks de novo: entrou versão nova depois deles.</span>
         : irreversible.length > 0 && !ack && <span className="muted small">Marque a confirmação acima para liberar.</span>}
       <button className="danger block" type="button" disabled={busy || noReason} onClick={() => decide("rejected")}>Reprovar</button>
     </div>

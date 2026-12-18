@@ -36,14 +36,14 @@ def undo_releases(c):
     sql(c, "UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL, release_id = NULL "
            "WHERE release_id IS NOT NULL")
     sql(c, "UPDATE requests SET reverts_release_id = NULL WHERE reverts_release_id IS NOT NULL")
-    sql(c, "UPDATE releases SET parent_id = NULL, patch = 0, status = 'open', major = NULL, minor = NULL, jira_key = NULL")
     sql(c, "DELETE FROM releases")
 
 
 def base(c, request_id):
     """A base de agora (a que o runner guardaria no check)."""
     with c.app.state.pool.connection() as conn:
-        return releases.check_base(conn, request_id)
+        scope = conn.execute("SELECT scope FROM requests WHERE id = %s", (request_id,)).fetchone()["scope"]
+        return releases.check_base(conn, scope)
 
 
 def sql(c, query, params=()):

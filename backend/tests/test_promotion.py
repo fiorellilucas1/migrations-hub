@@ -25,8 +25,8 @@ def test_cliente_segue_dev_stg_prod():
     assert why(5, "bota") == "espera dev: falta em bota/dev"      # bota não tem stg: espera o dev
 
 
-def test_whitelabel_espera_o_ambiente_anterior_inteiro():
-    assert why(2, "whitelabel", [1]) == "espera dev: falta em bota/dev, whitelabel/dev"
-    assert why(2, "whitelabel", [1, 4, 6]) is None
-    assert why(5, "whitelabel", [1, 4, 6]) == "espera stg: falta em fla/stg"
-    assert why(5, "whitelabel", [1, 4, 6, 2]) is None
+def test_whitelabel_espera_so_o_proprio_cliente():
+    assert why(2, "whitelabel") == "espera dev: falta em fla/dev"
+    assert why(2, "whitelabel", [1]) is None                       # o dev do bota não importa para o fla
+    assert why(5, "whitelabel", [1, 2]) == "espera dev: falta em bota/dev"
+    assert why(5, "whitelabel", [4]) is None                       # nem o stg do fla, para o bota

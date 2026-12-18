@@ -10,7 +10,6 @@ from . import releases
 MIGRATION_COLUMNS = """m.id, m.request_id, m.changeset_id, m.file_path, m.scope, m.pr_url, m.commit_sha,
     m.version_number, m.merged_at, m.merge_commit_sha, m.created_at, m.release_id,
     release_label(m.release_id) AS release_label,
-    (SELECT rl.closed_at FROM releases rl WHERE rl.id = m.release_id) AS release_closed_at,
     m.id = (SELECT max(id) FROM migrations l WHERE l.request_id = m.request_id) AS is_latest_commit"""
 
 
@@ -89,11 +88,11 @@ def batch_status(runs: list[dict[str, Any]]) -> str | None:
 
 
 def check_outdated(conn: Connection, m: dict[str, Any], last: dict[str, Any] | None) -> bool:
-    """O último check rodou sobre outra base: depois dele, a `main` do escopo ou a versão aberta da demanda mudou (ou a
-    requisição trocou de demanda). Check sem base guardada é de antes desta regra: conta como desatualizado."""
+    """O último check rodou sobre outra base: depois dele, entrou versão nova na `main` do escopo. Check sem base guardada
+    é de antes desta regra: conta como desatualizado."""
     if m["merged_at"] is not None or last is None or last["status"] == "error":
         return False
-    return last["result"].get("base") != releases.check_base(conn, m["request_id"])
+    return (last["result"].get("base") or {}).get("main") != releases.main_of(conn, m["scope"])
 
 
 def load_migration(conn: Connection, migration_id: int, *, lock: bool = False) -> dict[str, Any] | None:

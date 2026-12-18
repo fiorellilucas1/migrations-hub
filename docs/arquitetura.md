@@ -1,6 +1,6 @@
 # Arquitetura (resumo)
 
-O hub cuida do **processo** de uma migration: a requisição, a geração do arquivo, o PR, os checks, a aprovação do DBA (que já põe a requisição na versão da demanda), o fechamento da versão, o deploy nos bancos de destino e a reversão para a frente. Quem gera o SQL, aplica e registra no banco é o **motor**, o [Liquibase](https://www.liquibase.com/) 5 Community.
+O hub cuida do **processo** de uma migration: a requisição, a geração do arquivo, o PR, os checks, a aprovação do DBA (que já transforma a requisição na próxima versão do escopo), o deploy nos bancos de destino e a reversão para a frente. Quem gera o SQL, aplica e registra no banco é o **motor**, o [Liquibase](https://www.liquibase.com/) 5 Community.
 
 > **A documentação principal é a página do Notion "Hub de migrations: arquitetura"**
 > (https://app.notion.com/p/4265bcd82718813f8976cffb0c05f113). Ela descreve cada etapa do fluxo: quem age, o endpoint, o que é lido e gravado, os status, os erros, as decisões e as nomenclaturas. Este arquivo é só um resumo para quem está no código.
@@ -14,7 +14,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 | Serviço | O que faz | Imagem |
 | --- | --- | --- |
 | `hub-web` | Front (React). O nginx serve o build e repassa `/api` para a `hub-api`. Em `127.0.0.1:${HUB_WEB_PORT}`. | `web/Dockerfile` |
-| `hub-api` | API HTTP e o servidor MCP da integração com IA (`/api/v1/mcp`): login, requisições (e a prévia do arquivo), revisão, versões (entrar, fechar e a reversão), bancos de destino, deploy, rollback de emergência e a matriz de versões. Em `127.0.0.1:${HUB_API_PORT}`. | `backend/Dockerfile` |
+| `hub-api` | API HTTP e o servidor MCP da integração com IA (`/api/v1/mcp`): login, requisições (e a prévia do arquivo), revisão, versões (a numeração e a reversão), bancos de destino, deploy, rollback de emergência e a matriz de versões. Em `127.0.0.1:${HUB_API_PORT}`. | `backend/Dockerfile` |
 | `hub-worker` | Publica no Git as requisições em `awaiting_publish`: branch, commit e PR. | `backend/Dockerfile` |
 | `hub-runner` | Roda os checks de cada commit (dry-run, lint com o Squawk, aplicar, desfazer, reaplicar). | `backend/runner.Dockerfile` |
 | `hub-db` | Banco do hub (schema `hub`), que também guarda as filas. Em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
@@ -26,7 +26,7 @@ Tudo roda em Docker, pelo [`docker-compose.yaml`](../docker-compose.yaml).
 
 Não há banco de destino no compose: o gestor cadastra os bancos na tela de Gestão (aba Bancos), com a senha cifrada no banco do hub (`HUB_SECRETS_KEY`). Os testes sobem um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) pelo `docker-compose.test.yaml`.
 
-O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branches e o fechamento das versões testadas) e a API (aprovação e fechamento, na `main`) escrevem; o runner e o deployer só leem.
+O repositório de changelogs é um Git bare no volume `hub-git`: o worker (branches) e a API (aprovação, na `main`) escrevem; o runner e o deployer só leem.
 
 Com `HUB_GIT_PROVIDER=github` ([`backend/app/git/github.py`](../backend/app/git/github.py)), o repositório fica no GitHub, com um PR por requisição, e o volume é o espelho dele:
 
@@ -51,7 +51,7 @@ Só pelo GitHub, sem usuário e senha nem cadastro pelo login ([`backend/app/aut
 
 **Entrar como:** quem tem `hub.users.can_impersonate` (quem mantém o hub; dado por SQL) tem no topo o seletor "Entrar como" e usa o hub como outra pessoa, com as permissões dela, com uma faixa "Você está como X · Voltar". O cookie `hub_as` é assinado para a sessão de quem está por trás e só vale enquanto essa pessoa tiver a permissão. Cada troca vai para o log da API.
 
-**Permissões:** cada pessoa tem um cargo (`hub.cargos`, em `users.cargo`), um papel (`viewer` leitor, `dev` ou `dba`) e permissões próprias em `hub.users`: `can_create` (criar e corrigir requisição), `can_approve` (aprovar, só dba), `can_self_approve` (aprovar a própria requisição, só com `can_approve`), `can_merge` (fechar versão), `can_deploy_dev`, `can_deploy_stg`, `can_deploy_prod` (deploy e rollback por ambiente do banco), `can_manage_users` (gestor) e `is_active`. O papel decide a Fila do DBA e a reversão de versão. O cargo é o pacote: tem um acesso de base (que vira o papel) e as permissões; dar um cargo a alguém aplica as dele, e mudar um cargo muda todos que o têm. Leitor, dev e dba são cargos fixos (só as permissões mudam); o gestor cria outros ("dba sênior", "dev deploy"). Quem muda tudo isso é o gestor, na tela **Gestão** (`GET`/`PATCH /users` e `/cargos`, [`backend/app/routes/users.py`](../backend/app/routes/users.py)); cada mudança fica em `hub.user_permission_changes`, e o gestor não muda as próprias permissões. No banco, leitor não pode ter permissão de escrita (`ck_users_viewer_read_only`, `ck_cargos_viewer_read_only`), o papel de quem tem um cargo é o acesso dele (`fk_users_cargo`) e auto-aprovar exige aprovar.
+**Permissões:** cada pessoa tem um cargo (`hub.cargos`, em `users.cargo`), um papel (`viewer` leitor, `dev` ou `dba`) e permissões próprias em `hub.users`: `can_create` (criar e corrigir requisição), `can_approve` (aprovar, só dba), `can_self_approve` (aprovar a própria requisição, só com `can_approve`), `can_merge` (sem efeito: era fechar versão), `can_deploy_dev`, `can_deploy_stg`, `can_deploy_prod` (deploy e rollback por ambiente do banco), `can_manage_users` (gestor) e `is_active`. O papel decide a Fila do DBA e a reversão de versão. O cargo é o pacote: tem um acesso de base (que vira o papel) e as permissões; dar um cargo a alguém aplica as dele, e mudar um cargo muda todos que o têm. Leitor, dev e dba são cargos fixos (só as permissões mudam); o gestor cria outros ("dba sênior", "dev deploy"). Quem muda tudo isso é o gestor, na tela **Gestão** (`GET`/`PATCH /users` e `/cargos`, [`backend/app/routes/users.py`](../backend/app/routes/users.py)); cada mudança fica em `hub.user_permission_changes`, e o gestor não muda as próprias permissões. No banco, leitor não pode ter permissão de escrita (`ck_users_viewer_read_only`, `ck_cargos_viewer_read_only`), o papel de quem tem um cargo é o acesso dele (`fk_users_cargo`) e auto-aprovar exige aprovar.
 
 Precisa de um **GitHub App** instalado na org com a permissão *Members: read* (o passo 5 usa a credencial da instalação). Em `HUB_AUTH_MODE=dev` (local e testes) não há GitHub: o login entra direto e o front mostra o seletor de usuário, que não existe no modo github.
 
@@ -79,7 +79,7 @@ sequenceDiagram
         API->>API: GitHub: troca o code, GET /user, membro ativo da org? (token descartado)
         API->>DB: users por github_id: novo vira leitor, ativo?, atualiza login e nome
         API->>P: 302 + cookie hub_session (HMAC, 8 h) | /login?erro=#lt;motivo#gt;
-        P->>API: GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)
+        P->>API: GET /me: papel e permissões (can_create, can_approve, can_deploy_*, gestor)
     end
     rect rgba(59, 91, 219, 0.12)
         Note over P,DC: 2. Criar requisição
@@ -127,26 +127,16 @@ sequenceDiagram
         Note over P,DC: 5. Revisão do DBA
         P->>API: POST /migrations/#123;id#125;/decisions (quatro olhos, irreversível pede confirmação)
         API->>DB: INSERT decisions (aprovar exige o check em dia)
-        API->>DB: aprovada: versão da demanda (releases): a aberta, um patch se já fechou, própria sem demanda
-        API->>GIT: push main: merge --no-ff (o changelog.yaml só muda sem demanda)
-        API->>DB: release_id, merge_commit_sha, status merged; testa de novo as outras da mesma versão
-    end
-    rect rgba(201, 42, 42, 0.12)
-        Note over P,DC: 6. Fechar a versão
-        P->>API: POST /releases/#123;id#125;/close (pede can_merge)
-        API->>DB: já testada inteira sobre a main de agora? Fecha na hora. Senão, status closing
-        R->>CDB: closing: aplica, desfaz e reaplica a versão inteira sobre a main
-        R->>DB: checked_main, ou open com close_error
-        W->>DB: versão 1.N e um version_number por requisição, na ordem em que entraram
-        W->>GIT: commit na main: changelogs/changelog.yaml
-        W->>DB: testa de novo as requisições que partiam da main antiga
+        API->>DB: aprovada: a próxima versão da linha do escopo (releases): WL 43 ou flamengo 8
+        API->>GIT: push main: merge --no-ff com o changelog.yaml da versão nova
+        API->>DB: release_id, version_number, merge_commit_sha, status merged, testa de novo quem partia da main antiga
     end
     rect rgba(12, 133, 153, 0.12)
-        Note over P,DC: 7. Deploy (linear: até a versão 1.N, sempre inteira)
+        Note over P,DC: 6. Deploy (linear: até a versão N)
         P->>API: GET /target-databases/#123;id#125;/pending (prévia: SQL do check e o motivo se fora da ordem)
         P->>API: POST /deployments #123;target_database_id, to_version, override_reason?#125;
         API->>DB: regras: can_deploy_#lt;env#gt;, ordem dev → stg → prod (409 com o motivo, DBA fura com motivo)
-        API->>DB: INSERT deployments queued, um por requisição (409 se partir uma versão; override_reason quando furou a ordem)
+        API->>DB: INSERT deployments queued, um por versão (override_reason quando furou a ordem)
         D->>DB: pega deployments queued (SKIP LOCKED + lock do banco), running, decifra a senha
         D->>TDB: databasechangelog: já aplicada?
         D->>GIT: git show #lt;merge_commit_sha#gt;:#lt;arquivo#gt;
@@ -154,20 +144,20 @@ sequenceDiagram
         D->>DB: succeeded | failed (+ canceled nas seguintes), log
     end
     rect rgba(95, 61, 196, 0.12)
-        Note over P,DC: 8. Reverter uma versão (para a frente)
+        Note over P,DC: 7. Reverter uma versão (para a frente)
         P->>API: POST /versions/#123;n#125;/revert
         API->>DB: INSERT requests 'Reverte vN' (SQL = rollback da versão, reverts_version = N)
         API->>API: segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem
     end
     rect rgba(134, 142, 150, 0.12)
-        Note over P,DC: 9. Rollback de emergência (só o banco, sem requisição)
+        Note over P,DC: 8. Rollback de emergência (só o banco, sem requisição)
         P->>API: POST /target-databases/#123;id#125;/rollback #123;to_version#125; (pede can_deploy_#lt;env#gt;)
         API->>DB: INSERT deployments rollback, da maior para a menor
-        D->>TDB: liquibase rollback-count --count=1
+        D->>TDB: liquibase rollback-count (só o arquivo da versão)
         D->>DB: succeeded | failed, log: a versão volta a ser pendente
     end
     rect rgba(230, 119, 0, 0.12)
-        Note over P,DC: 10. Gestão (só gestor: can_manage_users)
+        Note over P,DC: 9. Gestão (só gestor: can_manage_users)
         P->>API: GET /users?q&page (8 por página, busca por login ou nome)
         P->>API: PATCH /users #123;changes#125; (cargo e chaves acumuladas, em lote)
         API->>API: regras: cargo aplica as permissões dele, leitor sem escrita, aprovar só dba, gestor não mexe em si
@@ -176,7 +166,7 @@ sequenceDiagram
         API->>DB: UPDATE cargos + todos que têm o cargo (cada campo em user_permission_changes)
     end
     rect rgba(230, 119, 0, 0.12)
-        Note over P,DC: 11. Escopos e bancos (só gestor: Gestão → Escopos)
+        Note over P,DC: 10. Escopos e bancos (só gestor: Gestão → Escopos)
         P->>API: POST /admin/scopes #123;name, sql#125;: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)
         API->>GIT: commit na main: baselines/#lt;escopo#gt;.sql (a v0 é fixa: não há como trocar)
         API->>DB: INSERT scopes + baselines (uma v0 por escopo), scope_schema refeito pelo runner (4b)
@@ -184,7 +174,7 @@ sequenceDiagram
         API->>DB: INSERT target_databases (escopo precisa existir, senha cifrada com HUB_SECRETS_KEY)
     end
     rect rgba(88, 101, 242, 0.12)
-        Note over P,DC: 12. Alertas no Discord (hub-notifier)
+        Note over P,DC: 11. Alertas no Discord (hub-notifier)
         P->>API: Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)
         P->>API: GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)
         API->>DB: UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)
@@ -206,7 +196,7 @@ Gerado por [`scripts/diagrams/sequencia.py`](../scripts/diagrams/sequencia.py), 
 
 ![Ciclo de vida de uma requisição: etapas, serviços e status](img/ciclo-requisicao.svg)
 
-`awaiting_publish` → `awaiting_checks` → `checking` → `awaiting_dba` → `merged`, com os desvios `generation_failed` e `rejected`. Aprovar já leva a `merged`: a requisição entra na versão da demanda (`hub.releases`, `open` → `closing` → `closed`) na mesma transação. `approved` só existe em requisição aprovada antes de isso ser um passo só. Um `PATCH` de quem pediu gera um commit novo e volta para `awaiting_publish`. O deploy tem status próprio por versão e banco (`deployments`): `queued` → `running` → `succeeded` ou `failed`, e as versões seguintes de um deploy que falhou ficam `canceled`. O deploy é linear (aplicar até a versão N roda todas as pendentes até N), então desfazer uma versão é revertê-la para a frente: `POST /versions/{n}/revert` cria uma requisição que desfaz a versão e vira uma versão nova. O rollback direto de um banco é só de emergência.
+`awaiting_publish` → `awaiting_checks` → `checking` → `awaiting_dba` → `merged`, com os desvios `generation_failed` e `rejected`. Aprovar já leva a `merged`: a requisição vira a próxima versão da linha do escopo (`hub.releases`: `WL 43`, `flamengo 8`) na mesma transação. A versão de um banco é o par `WL.X` (`hub.target_version`). `approved` só existe em requisição aprovada antes de isso ser um passo só. Um `PATCH` de quem pediu gera um commit novo e volta para `awaiting_publish`. O deploy tem status próprio por versão e banco (`deployments`): `queued` → `running` → `succeeded` ou `failed`, e as versões seguintes de um deploy que falhou ficam `canceled`. O deploy é linear (aplicar até a versão N roda todas as pendentes até N), então desfazer uma versão é revertê-la para a frente: `POST /versions/{n}/revert` cria uma requisição que desfaz a versão e vira uma versão nova. O rollback direto de um banco é só de emergência.
 
 ## Fluxo do runner
 
@@ -249,8 +239,8 @@ O escopo de uma requisição é `whitelabel` ou um cliente. O ambiente não é e
   whitelabel; quebra num cliente que diverge aparece no deploy.
 - **Deploy:** o banco do cliente `c` aplica com o filtro `whitelabel or c` (`generation.target_labels`).
 - **Promoção** ([`backend/app/promotion.py`](../backend/app/promotion.py)): a versão vai de um ambiente para o outro na
-  ordem dev → stg → prod. A de um cliente espera o banco do cliente no ambiente anterior (o mais próximo abaixo em que
-  ele tem banco); a do `whitelabel` espera todos os bancos ativos do ambiente anterior. O `POST /deployments` recusa
+  ordem dev → stg → prod, cliente por cliente: o banco espera o banco do mesmo cliente no ambiente anterior (o mais
+  próximo abaixo em que ele tem banco), também numa versão do `whitelabel`. O `POST /deployments` recusa
   (409) o que está fora da ordem; um DBA fura com `override_reason`, que fica em `deployments.override_reason`. A
   prévia (`/pending`) e a matriz (`blocked`) mostram o motivo. O rollback não tem trava.
 
@@ -296,7 +286,7 @@ Os alertas são regras que o gestor monta em **Gestão → Alertas**, sem códig
 
 - **Vínculo:** OAuth2 do Discord só com o escopo `identify` (o hub lê o ID e o nome de usuário e descarta o token). O cookie de sessão é `SameSite=Strict` e não volta na navegação que vem do Discord, então quem está vinculando vai no `state`, assinado com o segredo da sessão, num cookie `Lax` próprio. Uma conta do Discord vale para uma pessoa só. Quem está usando "entrar como" não vincula nem desvincula.
 - **Catálogo de eventos (`app/alerts/catalog.py`):** 22 eventos cobrindo o fluxo inteiro, em grupos: Requisição (criada, corrigida, falha na geração, falha ao publicar, reprovada nos checks, entrou na Fila do DBA, aprovada, reprovada pelo DBA, entrou na versão), Fila do DBA (parada há N horas úteis, periódico), Deploy (pedido, concluído, falhou, cancelado), Drift (detectado, erro na comparação, correção proposta, aprovada, recusada, aplicada, falhou) e Gestão (permissões alteradas). Cada evento diz as variáveis que a mensagem pode usar (com um exemplo para a prévia), os links possíveis dos botões e os filtros que aceita.
-- **Regra (`hub.alert_rules`):** evento; filtros (`conditions`: escopos, ambientes, tipo de deploy, cor do drift, "não avisar quem fez", "só quando quem pediu não pode fechar versão"); destinos: um canal do servidor, cargos e pessoas marcados no canal, DM para pessoas escolhidas, para quem pediu e para quem fez; o template da mensagem; `params` (as horas úteis do lembrete). A validação (`app/alerts/template.py`) recusa regra sem destino, cargo ou pessoa marcada sem canal, variável que o evento não tem, filtro ou link que o evento não aceita.
+- **Regra (`hub.alert_rules`):** evento; filtros (`conditions`: escopos, ambientes, tipo de deploy, cor do drift, "não avisar quem fez", "só quando quem pediu não tem `can_merge`"); destinos: um canal do servidor, cargos e pessoas marcados no canal, DM para pessoas escolhidas, para quem pediu e para quem fez; o template da mensagem; `params` (as horas úteis do lembrete). A validação (`app/alerts/template.py`) recusa regra sem destino, cargo ou pessoa marcada sem canal, variável que o evento não tem, filtro ou link que o evento não aceita.
 - **Mensagem (`app/alerts/render.py`):** layout novo (Components V2: bloco com barra de cor, título com emoji e link, descrição, campos, imagem, botões e rodapé com a data e a hora no fuso de quem lê) ou antigo (embed). Cor livre, emoji unicode ou do servidor, `{{variáveis}}` em todo texto, `{{cargos}}` e `{{pessoas}}` para as menções. No canal só são marcados os cargos e as pessoas da regra (`allowed_mentions`); a DM não marca ninguém.
 - **Eventos (`hub.alert_events`):** o código chama `alerts.emit` onde a coisa acontece, na mesma transação da mudança, então o alerta nunca se perde nem sai de uma mudança desfeita. Só grava se existe regra ativa para o evento. Para não repetir aviso: drift detectado só quando a cor muda em relação à comparação anterior, erro de drift e falha ao publicar só na primeira vez seguida, deploy pedido e cancelado uma vez por lote.
 - **Entregas (`hub-notifier`):** cruza cada evento com as regras ativas, confere os filtros, monta a mensagem e grava as entregas em `hub.notifications` (uma de canal e uma por DM, com a mensagem pronta e a regra de origem). Depois manda cada uma pela API REST do Discord (sem gateway). Limite de envio (429) e erro de rede tentam de novo com espera crescente; erro 4xx do Discord (canal apagado, sem permissão) fica `failed` na hora, e depois de 8 tentativas também.
@@ -350,7 +340,7 @@ o Jira, pela API REST v3 (`app/jira_api.py`).
 | Login e sessão | [`backend/app/auth.py`](../backend/app/auth.py) |
 | Integração com IA (Integrações → Integrar a IA): chaves pessoais e servidor MCP | [`backend/app/tokens.py`](../backend/app/tokens.py), [`backend/app/routes/tokens.py`](../backend/app/routes/tokens.py), [`backend/app/mcp_server.py`](../backend/app/mcp_server.py), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx), [`plugin/`](../plugin/) |
 | Criar e corrigir a requisição, prévia | [`backend/app/routes/requests.py`](../backend/app/routes/requests.py) |
-| Versão: entrar (aprovar), base do check, novo teste e fechar | [`backend/app/releases.py`](../backend/app/releases.py), [`routes/releases.py`](../backend/app/routes/releases.py) |
+| Versão: numeração por escopo (ao aprovar), base do check e novo teste | [`backend/app/releases.py`](../backend/app/releases.py), [`routes/releases.py`](../backend/app/routes/releases.py) |
 | Geração do arquivo (função pura) | [`backend/app/generation.py`](../backend/app/generation.py) |
 | Publicação no Git | [`backend/app/worker.py`](../backend/app/worker.py), [`backend/app/git/`](../backend/app/git/) |
 | Checks e estado do schema por escopo | [`backend/app/runner/`](../backend/app/runner/), [`backend/app/schema_state.py`](../backend/app/schema_state.py) |

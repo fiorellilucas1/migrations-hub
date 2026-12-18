@@ -25,8 +25,8 @@ from psycopg import Connection
 from ..auth import current_user, require_deploy
 from ..db import get_conn
 from .. import alerts, promotion
-from ..generation import covers
-from ..schemas import DeploymentCreate, RollbackCreate
+from ..generation import SHARED, covers
+from ..schemas import DeploymentCreate, RollbackCreate, TargetMove
 
 router = APIRouter(tags=["deployments"])
 
@@ -36,12 +36,18 @@ PENDING_WHERE = """m.version_number IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM applied_migrations a
                       WHERE a.target_database_id = %(tdb)s AND a.migration_id = m.id)"""
 
+# A posição na linha e a WL de que a versão do cliente precisa: a última whitelabel aprovada antes dela, com que o check
+# a testou. É uma mínima segura (uma WL mais antiga pode bastar, mas ninguém testou).
+MIN_WL = """(SELECT rn.number FROM releases rn WHERE rn.id = m.release_id) AS number,
+                  CASE WHEN m.scope <> 'whitelabel' THEN
+                    (SELECT coalesce(max(w.number), 0) FROM releases w JOIN migrations mw ON mw.release_id = w.id
+                      WHERE w.scope = 'whitelabel' AND mw.version_number < m.version_number) END AS min_whitelabel"""
+
 TARGET_SELECT = """
     SELECT t.id, t.client, t.environment, t.wave, t.is_active,
            (SELECT max(a.version_number) FROM applied_migrations a WHERE a.target_database_id = t.id) AS current_version,
-           (SELECT release_label(m.release_id) FROM applied_migrations a JOIN migrations m ON m.id = a.migration_id
-            WHERE a.target_database_id = t.id ORDER BY a.version_number DESC LIMIT 1) AS current_release,
-           (SELECT count(DISTINCT coalesce(m.release_id, -m.id)) FROM migrations m
+           target_version(t.id) AS current_release,
+           (SELECT count(*) FROM migrations m
             WHERE m.version_number IS NOT NULL
               AND m.scope IN ('whitelabel', t.client)
               AND NOT EXISTS (SELECT 1 FROM applied_migrations a
@@ -81,7 +87,7 @@ def _pending(conn: Connection, t: dict[str, Any], to_version: int | None) -> lis
     rows = conn.execute(
         """SELECT m.version_number, m.id AS migration_id, m.request_id, r.title, m.scope, m.file_path,
                   m.changeset_id, m.release_id, release_label(m.release_id) AS release_label,
-                  (SELECT rl.jira_key FROM releases rl WHERE rl.id = m.release_id) AS jira_key,
+                  """ + MIN_WL + """,
                   (SELECT c.result->>'generated_sql' FROM check_runs c
                    WHERE c.migration_id = m.id AND c.result->>'generated_sql' IS NOT NULL
                    ORDER BY c.id DESC LIMIT 1) AS generated_sql
@@ -114,7 +120,7 @@ def list_applied_migrations(target_database_id: int, user=Depends(current_user),
     rows = conn.execute(
         """SELECT a.migration_id, a.version_number, a.scope, a.applied_at, m.request_id, r.title,
                   m.release_id, release_label(m.release_id) AS release_label,
-                  (SELECT rl.jira_key FROM releases rl WHERE rl.id = m.release_id) AS jira_key,
+                  """ + MIN_WL + """,
                   (SELECT release_label(m2.release_id) FROM requests r2 JOIN migrations m2 ON m2.request_id = r2.id
                    WHERE r2.reverts_release_id = m.release_id AND m2.version_number IS NOT NULL
                    ORDER BY m2.version_number LIMIT 1) AS reverted_by_release,
@@ -179,7 +185,8 @@ def _progress(rows: list[dict[str, Any]]) -> dict[str, Any]:
                                                   "total": 0, "done": 0})
         g["total"] += 1
         g["done"] += r["status"] == "succeeded"
-    return {"kind": rows[0]["kind"], "status": status, "total": len(rows), "done": done,
+    # Um lote pode desfazer e depois aplicar: o tipo é o do que está rodando agora.
+    return {"kind": (current or rows[-1])["kind"], "status": status, "total": len(rows), "done": done,
             "releases": list(releases.values()),
             "current": current and {"deployment_id": current["id"], "request_id": current["request_id"],
                                     "title": current["title"], "release_id": current["release_id"],
@@ -199,8 +206,7 @@ def version_matrix(user=Depends(current_user), conn: Connection = Depends(get_co
     """
     versions = conn.execute(
         """SELECT m.version_number, m.id AS migration_id, m.request_id, r.title, m.scope,
-                  m.release_id, release_label(m.release_id) AS release_label,
-                  (SELECT rl.jira_key FROM releases rl WHERE rl.id = m.release_id) AS jira_key
+                  m.release_id, release_label(m.release_id) AS release_label
            FROM migrations m JOIN requests r ON r.id = m.request_id
            WHERE m.version_number IS NOT NULL ORDER BY m.version_number DESC""").fetchall()
     targets = conn.execute(TARGET_SELECT + " WHERE t.is_active ORDER BY t.client, array_position(ARRAY['dev', 'stg', 'prod'], t.environment), t.id").fetchall()
@@ -242,17 +248,7 @@ def create_deployments(body: DeploymentCreate, user=Depends(current_user),
     pending = _pending(conn, t, body.to_version)
     if not pending:
         raise HTTPException(409, f"Nada pendente neste banco até a versão {body.to_version}.")
-    split = _split_release(_pending(conn, t, None), body.to_version)
-    if split:
-        raise HTTPException(409, f"A versão {split} tem mais requisições depois desta; o deploy aplica a versão inteira.")
-    blocked = [p for p in pending if p["blocked_reason"]]
-    if blocked and body.override_reason is None:
-        raise HTTPException(409, "Fora da ordem de promoção: " + " | ".join(
-            f"v{p['version_number']}: {p['blocked_reason']}" for p in blocked)
-            + ". Aplique antes onde falta ou, se for DBA, fure a ordem com um motivo (override_reason).")
-    if blocked and user["role"] != "dba":
-        raise HTTPException(403, "Só DBA fura a ordem de promoção.")
-    reason = body.override_reason if blocked else None
+    reason = _check_order(pending, body.override_reason, user)
     ids = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by, override_reason)
                            VALUES (%s, %s, 'apply', %s, %s) RETURNING id""",
                         (p["migration_id"], t["id"], user["id"], reason if p["blocked_reason"] else None)
@@ -260,6 +256,20 @@ def create_deployments(body: DeploymentCreate, user=Depends(current_user),
     alerts.emit(conn, "deploy.queued", deployment_id=ids[0], target_database_id=t["id"], actor_id=user["id"],
                 count=len(ids), versions=[p["version_number"] for p in pending], releases=_labels(pending), reason=reason)
     return _deployments_out(conn, ids)
+
+
+def _check_order(pending: list[dict[str, Any]], override_reason: str | None, user: dict[str, Any]) -> str | None:
+    """A ordem dev → stg → prod: 409 com o que falta, a menos que um DBA mande o motivo. Devolve o motivo, se valeu."""
+    blocked = [p for p in pending if p["blocked_reason"]]
+    if not blocked:
+        return None
+    if override_reason is None:
+        raise HTTPException(409, "Fora da ordem de promoção: " + " | ".join(
+            f"{p['release_label'] or 'v' + str(p['version_number'])}: {p['blocked_reason']}" for p in blocked)
+            + ". Aplique antes onde falta ou, se for DBA, fure a ordem com um motivo (override_reason).")
+    if user["role"] != "dba":
+        raise HTTPException(403, "Só DBA fura a ordem de promoção.")
+    return override_reason
 
 
 def _labels(rows: list[dict[str, Any]]) -> list[str]:
@@ -270,17 +280,6 @@ def _labels(rows: list[dict[str, Any]]) -> list[str]:
         if lab not in out:
             out.append(lab)
     return out
-
-
-def _split_release(rows: list[dict[str, Any]], cut: int) -> str | None:
-    """A versão (rótulo) que o corte em `cut` (version_number) partiria ao meio, ou None. Deploy: `rows` são as
-    pendentes; rollback: as aplicadas. Nos dois, cada versão fica toda de um lado do corte."""
-    inside = {r["release_id"] for r in rows if r["release_id"] is not None and r["version_number"] <= cut}
-    outside = {r["release_id"] for r in rows if r["release_id"] is not None and r["version_number"] > cut}
-    for r in rows:
-        if r["release_id"] in inside & outside:
-            return r["release_label"] or f"#{r['release_id']}"
-    return None
 
 
 def _deployments_out(conn: Connection, ids: list[int]) -> dict[str, Any]:
@@ -305,9 +304,6 @@ def rollback_target_database(target_database_id: int, body: RollbackCreate, user
                               FROM applied_migrations a JOIN migrations m ON m.id = a.migration_id
                               WHERE a.target_database_id = %s ORDER BY a.version_number DESC""", (t["id"],)).fetchall()
     undo = [a for a in applied if a["version_number"] > body.to_version]
-    split = _split_release(applied, body.to_version)
-    if split:
-        raise HTTPException(409, f"A versão {split} ficaria pela metade; o rollback desfaz a versão inteira.")
     if not undo:
         current = applied[0]["version_number"] if applied else 0
         raise HTTPException(409, f"O banco está na versão {current}; não há nada acima da versão {body.to_version} para desfazer.")
@@ -316,6 +312,50 @@ def rollback_target_database(target_database_id: int, body: RollbackCreate, user
                         (a["migration_id"], t["id"], user["id"])).fetchone()["id"] for a in undo]
     alerts.emit(conn, "deploy.queued", deployment_id=ids[0], target_database_id=t["id"], actor_id=user["id"],
                 count=len(ids), versions=[a["version_number"] for a in undo], releases=_labels(undo))
+    return _deployments_out(conn, ids)
+
+
+@router.post("/target-databases/{target_database_id}/move", status_code=202)
+def move_target_database(target_database_id: int, body: TargetMove, user=Depends(current_user),
+                         conn: Connection = Depends(get_conn, scope="function")):
+    """Leva o banco para o par WL.X pedido, subindo ou descendo cada linha. Primeiro desfaz o que passou do destino, na
+    ordem inversa da que entrou neste banco; depois aplica o que falta, na ordem de aprovação."""
+    t = _target_or_404(conn, target_database_id, lock=True)
+    require_deploy(user, t["environment"])
+    _no_deploy_running(conn, t["id"])
+    goal = {SHARED: body.whitelabel, t["client"]: body.client}
+    versions = conn.execute(
+        """SELECT m.id AS migration_id, m.scope, m.version_number, m.request_id, release_label(m.release_id) AS release_label,
+                  """ + MIN_WL + """, a.applied_at
+             FROM migrations m LEFT JOIN applied_migrations a ON a.migration_id = m.id AND a.target_database_id = %s
+            WHERE m.release_id IS NOT NULL AND m.scope IN ('whitelabel', %s) ORDER BY m.version_number""",
+        (t["id"], t["client"])).fetchall()
+    for scope, n in goal.items():
+        last = max((v["number"] for v in versions if v["scope"] == scope), default=0)
+        if n > last:
+            raise HTTPException(409, f"A linha {scope} só vai até a {last}.")
+    keep = [v for v in versions if v["number"] <= goal[v["scope"]]]
+    for v in keep:
+        if v["scope"] != SHARED and v["min_whitelabel"] > body.whitelabel:
+            raise HTTPException(409, f"A {v['release_label']} precisa da WL {v['min_whitelabel']}.")
+    wanted = {v["migration_id"] for v in keep}
+    undo = sorted((v for v in versions if v["applied_at"] is not None and v["migration_id"] not in wanted),
+                  key=lambda v: (v["applied_at"], v["version_number"]), reverse=True)
+    add = [p for p in _pending(conn, t, None) if p["migration_id"] in wanted]
+    if not undo and not add:
+        raise HTTPException(409, "O banco já está nesta versão.")
+    reason = _check_order(add, body.override_reason, user)
+    ids: list[int] = []
+    for kind, rows in (("rollback", undo), ("apply", add)):
+        group = [conn.execute("""INSERT INTO deployments (migration_id, target_database_id, kind, executed_by, override_reason)
+                                 VALUES (%s, %s, %s, %s, %s) RETURNING id""",
+                              (v["migration_id"], t["id"], kind, user["id"], reason if v.get("blocked_reason") else None)
+                              ).fetchone()["id"] for v in rows]
+        if group:
+            alerts.emit(conn, "deploy.queued", deployment_id=group[0], target_database_id=t["id"], actor_id=user["id"],
+                        count=len(group), versions=[v["version_number"] for v in rows], releases=_labels(rows),
+                        reason=reason if kind == "apply" else None)
+        ids += group
     return _deployments_out(conn, ids)
 
 

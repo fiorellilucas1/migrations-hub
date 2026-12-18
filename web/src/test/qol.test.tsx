@@ -115,7 +115,7 @@ describe("lista de requisições", () => {
   it("os filtros vêm do endereço, a busca vai para a API e a lista vazia só aparece depois da resposta", async () => {
     const calls = fakeApi([...base, { path: /^\/requests\?/, body: { items: [request()], next_cursor: null } }]);
     renderAt("/requests?status=awaiting_dba&mine=1&q=email");
-    expect(await screen.findByRole("combobox", { name: "Filtrar por status" })).toHaveValue("awaiting_dba");
+    expect(await screen.findByRole("combobox", { name: "Filtrar por status" })).toHaveTextContent("aguardando DBA");
     expect(screen.getByRole("checkbox", { name: "Só as minhas" })).toBeChecked();
     expect(screen.queryByText(/Nenhuma requisição/)).not.toBeInTheDocument();
     await screen.findByRole("link", { name: "Adicionar email em member" });

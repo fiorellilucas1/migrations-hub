@@ -20,7 +20,7 @@ STEPS = [
         ("hub-api", "hub-api", "GitHub: troca o code, GET /user, membro ativo da org? (token descartado)"),
         ("hub-api", "hub-db", "users por github_id: novo vira leitor; ativo?; atualiza login e nome"),
         ("hub-api", "Pessoa / front", "302 + cookie hub_session (HMAC, 8 h) | /login?erro=<motivo>"),
-        ("Pessoa / front", "hub-api", "GET /me: papel e permissões (can_create, can_merge, can_deploy_*, gestor)"),
+        ("Pessoa / front", "hub-api", "GET /me: papel e permissões (can_create, can_approve, can_deploy_*, gestor)"),
     ]),
     ("2. Criar requisição", "#3b5bdb", [
         ("Pessoa / front", "hub-api", "GET /scopes, /scopes/{escopo}/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo runner, 4b)"),
@@ -62,20 +62,11 @@ STEPS = [
     ("5. Revisão do DBA", "#9c36b5", [
         ("Pessoa / front", "hub-api", "POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)"),
         ("hub-api", "hub-db", "INSERT decisions (aprovar exige o check em dia)"),
-        ("hub-api", "hub-db", "aprovada: versão da demanda (releases): a aberta, um patch se já fechou, própria sem demanda"),
-        ("hub-api", "hub-git", "push main: merge --no-ff (o changelog.yaml só muda sem demanda)"),
-        ("hub-api", "hub-db", "release_id, merge_commit_sha; status merged; testa de novo as outras da mesma versão"),
+        ("hub-api", "hub-db", "aprovada: a próxima versão da linha do escopo (releases): WL 43 ou flamengo 8"),
+        ("hub-api", "hub-git", "push main: merge --no-ff com o changelog.yaml da versão nova"),
+        ("hub-api", "hub-db", "release_id, version_number, merge_commit_sha; status merged; testa de novo quem partia da main antiga"),
     ]),
-    ("6. Fechar a versão", "#c92a2a", [
-        ("Pessoa / front", "hub-api", "POST /releases/{id}/close (pede can_merge)"),
-        ("hub-api", "hub-db", "já testada inteira sobre a main de agora? Fecha na hora. Senão, status closing"),
-        ("hub-runner", "check-db", "closing: aplica, desfaz e reaplica a versão inteira sobre a main"),
-        ("hub-runner", "hub-db", "checked_main, ou open com close_error"),
-        ("hub-worker", "hub-db", "versão 1.N e um version_number por requisição, na ordem em que entraram"),
-        ("hub-worker", "hub-git", "commit na main: changelogs/changelog.yaml"),
-        ("hub-worker", "hub-db", "testa de novo as requisições que partiam da main antiga"),
-    ]),
-    ("7. Deploy (linear: até a versão N)", "#0c8599", [
+    ("6. Deploy (linear: até a versão N)", "#0c8599", [
         ("Pessoa / front", "hub-api", "GET /target-databases/{id}/pending (prévia: SQL do check e o motivo se fora da ordem)"),
         ("Pessoa / front", "hub-api", "POST /deployments {target_database_id, to_version, override_reason?}"),
         ("hub-api", "hub-db", "regras: can_deploy_<env>; ordem dev → stg → prod (409 com o motivo; DBA fura com motivo)"),
@@ -86,18 +77,18 @@ STEPS = [
         ("hub-deployer", "banco de destino", "liquibase update (whitelabel or <cliente>)"),
         ("hub-deployer", "hub-db", "succeeded | failed (+ canceled nas seguintes), log"),
     ]),
-    ("8. Reverter uma versão (para a frente)", "#5f3dc4", [
+    ("7. Reverter uma versão (para a frente)", "#5f3dc4", [
         ("Pessoa / front", "hub-api", "POST /versions/{n}/revert"),
         ("hub-api", "hub-db", "INSERT requests 'Reverte vN' (SQL = rollback da versão, reverts_version = N)"),
         ("hub-api", "hub-api", "segue as etapas 3 a 7: vira a versão N+k e vai para os bancos na ordem"),
     ]),
-    ("9. Rollback de emergência (só o banco, sem requisição)", "#868e96", [
+    ("8. Rollback de emergência (só o banco, sem requisição)", "#868e96", [
         ("Pessoa / front", "hub-api", "POST /target-databases/{id}/rollback {to_version} (pede can_deploy_<env>)"),
         ("hub-api", "hub-db", "INSERT deployments rollback, da maior para a menor"),
-        ("hub-deployer", "banco de destino", "liquibase rollback-count --count=1"),
+        ("hub-deployer", "banco de destino", "liquibase rollback-count (só o arquivo da versão)"),
         ("hub-deployer", "hub-db", "succeeded | failed, log: a versão volta a ser pendente"),
     ]),
-    ("10. Gestão (só gestor: can_manage_users)", "#e67700", [
+    ("9. Gestão (só gestor: can_manage_users)", "#e67700", [
         ("Pessoa / front", "hub-api", "GET /users?q&page (8 por página, busca por login ou nome)"),
         ("Pessoa / front", "hub-api", "PATCH /users {changes} (cargo e chaves acumuladas, em lote)"),
         ("hub-api", "hub-api", "regras: cargo aplica as permissões dele, leitor sem escrita, aprovar só dba, gestor não mexe em si"),
@@ -105,14 +96,14 @@ STEPS = [
         ("Pessoa / front", "hub-api", "Gestão → Cargos: GET/POST /cargos, PATCH|DELETE /cargos/{key}"),
         ("hub-api", "hub-db", "UPDATE cargos + todos que têm o cargo (cada campo em user_permission_changes)"),
     ]),
-    ("11. Escopos e bancos (só gestor: Gestão → Escopos)", "#e67700", [
+    ("10. Escopos e bancos (só gestor: Gestão → Escopos)", "#e67700", [
         ("Pessoa / front", "hub-api", "POST /admin/scopes {name, sql}: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)"),
         ("hub-api", "hub-git", "commit na main: baselines/<escopo>.sql (a v0 é fixa: não há como trocar)"),
         ("hub-api", "hub-db", "INSERT scopes + baselines (uma v0 por escopo); scope_schema refeito pelo runner (4b)"),
         ("Pessoa / front", "hub-api", "POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}"),
         ("hub-api", "hub-db", "INSERT target_databases (escopo precisa existir; senha cifrada com HUB_SECRETS_KEY)"),
     ]),
-    ("12. Alertas no Discord (hub-notifier)", "#5865f2", [
+    ("11. Alertas no Discord (hub-notifier)", "#5865f2", [
         ("Pessoa / front", "hub-api", "Integrações → Discord: GET /me/discord/link → 302 para o Discord (OAuth2 identify, state assinado)"),
         ("Pessoa / front", "hub-api", "GET /me/discord/callback?code&state: troca o code, GET /users/@me (token descartado)"),
         ("hub-api", "hub-db", "UPDATE users: discord_user_id, discord_username (uma conta do Discord por pessoa)"),

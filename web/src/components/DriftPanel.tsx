@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { SkeletonRows } from "./Skeleton";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { highlightSql, SqlBlock } from "./Code";
@@ -136,7 +137,7 @@ export function DriftPanel({ targetId, canRequest, onLatest }:
         </div>
         {latest && <span className="muted small" style={{ marginTop: -6 }}>{meta(latest)}</span>}
         {error && <div className="alert bad">{error}</div>}
-        {!loaded && !error && <p className="muted">Carregando…</p>}
+        {!loaded && !error && <SkeletonRows rows={4} />}
         {loaded && !latest && <p className="muted">Este banco ainda não foi comparado.</p>}
         {latest && <DriftResult d={latest} withFix={!!fix} />}
         {history.length > 1 && (

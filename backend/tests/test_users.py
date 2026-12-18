@@ -120,13 +120,6 @@ def test_criar_pede_can_create(client):  # noqa: F811
     assert r.status_code == 403 and "can_create" in r.json()["detail"]
 
 
-def test_merge_pede_can_merge(client):  # noqa: F811
-    gid, _ = make_user(client, f"dev-merge-{uuid.uuid4().hex[:6]}", role="dev", can_create=True, can_merge=True)
-    assert client_as(client, gid).post(f"{API}/releases/999999999/close").status_code == 404   # passou da permissão
-    gid, _ = make_user(client, f"dba-sem-merge-{uuid.uuid4().hex[:6]}", role="dba", can_create=True)
-    assert client_as(client, gid).post(f"{API}/releases/999999999/close").status_code == 403
-
-
 def test_deploy_por_ambiente():
     user = {"can_deploy_dev": True, "can_deploy_stg": False, "can_deploy_prod": False}
     require_deploy(user, "dev")

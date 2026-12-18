@@ -1,156 +1,139 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
-import { OpenReleases } from "../components/OpenReleases";
-import { Pager, ShowMore, useShowMore } from "../components/Pager";
+import { ChoicePills } from "../components/ChoicePills";
+import { ShowMore, useShowMore } from "../components/Pager";
 import { SkeletonRows } from "../components/Skeleton";
+import { fitFont } from "../fit";
 import { groupName } from "../release";
-import { banksOf, envsOf, pickEnv, STATE, versionGroups, type Bank, type VersionGroup } from "../rollout";
-import { covers } from "../scope";
-import type { ReleaseList, VersionMatrix } from "../types";
+import { banksOf, envsOf, versionGroups, type Bank, type VersionGroup } from "../rollout";
+import { covers, SHARED } from "../scope";
+import type { VersionMatrix } from "../types";
 
-const PER_PAGE = 10;
+const STEP = 20;
+/** O último cliente escolhido: Versões abre nele. */
+const LAST = "hub.versions.client";
 
 /**
- * Versões em duas abas. "Fechadas": as que ainda estão chegando no ambiente escolhido em cima, e as que já estão em
- * todos os bancos dele embaixo; com um cliente escolhido, o que falta e o que já foi aplicado no banco dele. Cada uma
- * abre a página dela. "Em preparo": as demandas com requisição aprovada ou em andamento, para fechar a versão.
- * Aba, cliente, ambiente e busca ficam na URL.
+ * As versões em colunas: uma por ambiente, que sobe até onde ele chegou. Com um cliente, cada coluna é um banco e o
+ * topo dela diz a versão (o par WL.X) e leva ao banco. Cada linha abre a página da versão. Cliente e busca ficam na URL;
+ * sem cliente na URL, abre no último escolhido.
  */
 export function Versions() {
   const [params, setParams] = useSearchParams();
   const [matrix, setMatrix] = useState<VersionMatrix | null>(null);
-  const [releases, setReleases] = useState<ReleaseList | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const loadReleases = useCallback(() => api.listReleases().then(setReleases).catch((e) => setError(e.message)), []);
-  const loadMatrix = useCallback(() => api.versionMatrix().then(setMatrix).catch((e) => setError(e.message)), []);
-  useEffect(() => { loadReleases(); loadMatrix(); }, [loadReleases, loadMatrix]);
-
-  const preparing = params.get("tab") === "preparo";
-  const set = (changes: Record<string, string>) => {
+  useEffect(() => { api.versionMatrix().then(setMatrix).catch((e) => setError(e.message)); }, []);
+  const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k);
+    if (value) next.set(key, value); else next.delete(key);
     setParams(next, { replace: true });
   };
-  const openCount = releases ? releases.items.filter((r) => r.status !== "closed").length + releases.upcoming.length : 0;
+
+  const clients = [...new Set(matrix?.targets.map((t) => t.client))];
+  const asked = params.get("client") ?? localStorage.getItem(LAST) ?? "";
+  const client = clients.includes(asked) ? asked : clients[0] ?? "";
+  useEffect(() => { if (client) localStorage.setItem(LAST, client); }, [client]);
+  const mine = matrix?.targets.filter((t) => t.client === client) ?? [];
+  const behind = mine.find((t) => t.pending_count) ?? mine.at(-1);
 
   return (
     <>
-      <div className="page-head"><h1>Versões</h1></div>
-      <div className="page-tabs" role="tablist" aria-label="Versões">
-        <button type="button" role="tab" aria-selected={!preparing} onClick={() => set({ tab: "" })}>Fechadas</button>
-        <button type="button" role="tab" aria-selected={preparing} onClick={() => set({ tab: "preparo" })}>
-          Em preparo{openCount > 0 && <span className="muted">{openCount}</span>}
-        </button>
-      </div>
+      <div className="page-title"><h1>Versões</h1>
+        {behind && <Link className="button primary" to={`/databases/${behind.id}`}><Icon name="deploy" size={16} />Subir ou desfazer</Link>}</div>
       {error && <div className="alert bad" role="alert">{error}</div>}
-      {preparing
-        ? releases ? <OpenReleases data={releases} reload={loadReleases} onClosed={loadMatrix} /> : !error && <Loading />
-        : matrix ? <Closed matrix={matrix} releases={releases} params={params} set={set} /> : !error && <Loading />}
+      {!matrix ? !error && <section className="panel list"><SkeletonRows rows={6} /></section> : <>
+        <div className="v-filters">
+          {clients.length > 0 && <ChoicePills list label="Cliente" options={clients} value={client} onPick={(c) => set("client", c)} />}
+          <label className="v-search">Buscar
+            <input type="search" placeholder="WL 43, #442, título" value={params.get("q") ?? ""} onChange={(e) => set("q", e.target.value)} />
+          </label>
+        </div>
+        <Columns key={client} matrix={matrix} client={client} search={params.get("q") ?? ""} />
+      </>}
     </>
   );
 }
 
-const Loading = () => <section className="panel list"><SkeletonRows rows={6} /></section>;
+/** Tela estreita (celular): as colunas dos ambientes encolhem e o título da versão desce para baixo do nome. */
+const NARROW = "(max-width: 640px)";
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW).matches ?? false);
+  useEffect(() => {
+    const m = window.matchMedia?.(NARROW);
+    if (!m) return;
+    const on = () => setNarrow(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
 
-type Row = { g: VersionGroup; title: string; banks: Bank[] };
-
-function Closed({ matrix, releases, params, set }: {
-  matrix: VersionMatrix; releases: ReleaseList | null; params: URLSearchParams; set: (c: Record<string, string>) => void;
-}) {
-  const [page, setPage] = useState(1);
-  const clients = [...new Set(matrix.targets.map((t) => t.client))];
-  const client = clients.includes(params.get("client") ?? "") ? params.get("client")! : "";
+function Columns({ matrix, client, search }: { matrix: VersionMatrix; client: string; search: string }) {
+  const { search: from } = useLocation();
+  const narrow = useNarrow();
   const targets = client ? matrix.targets.filter((t) => t.client === client) : matrix.targets;
   const envs = envsOf(targets);
-  const env = pickEnv(params.get("env"), envs);
-  const search = params.get("q") ?? "";
-  const change = (c: Record<string, string>) => { setPage(1); set(c); };
-
   const groups = useMemo(() => versionGroups(matrix), [matrix]);
-  const titles = useMemo(() => new Map(releases?.items.map((r) => [r.id, r.jira_summary])), [releases]);
-  const here = targets.filter((t) => t.environment === env);
   const q = search.trim().toLowerCase();
-  const rows: Row[] = groups
+  const rows = groups
     .filter((g) => !client || covers(g.items[0].scope, client))
-    .map((g) => ({ g, title: (g.releaseId != null && titles.get(g.releaseId)) || g.items[0].title, banks: banksOf(g, here) }))
-    .filter(({ g, title }) => !q || [groupName(g), g.jira ?? "", title, ...g.items.flatMap((r) => [`#${r.request_id}`, r.title])]
-      .some((s) => s.toLowerCase().includes(q)));
-  const arrived = (r: Row) => r.banks.every((b) => b.state === "applied");
-  const coming = rows.filter((r) => !arrived(r));
-  const done = rows.filter(arrived);
-  const list = useShowMore(coming, PER_PAGE);
-  const at = Math.min(page, Math.max(1, Math.ceil(done.length / PER_PAGE)));
-  const where = client ? `${client}/${env}` : env;
+    .filter((g) => !q || [groupName(g), `#${g.items[0].request_id}`, g.items[0].title].some((s) => s.toLowerCase().includes(q)));
+  const list = useShowMore(rows, STEP);
+  const at = (e: string) => targets.filter((t) => t.environment === e);
+  const cells = list.shown.map((g) => envs.map((e) => column(banksOf(g, at(e)))));
 
-  if (!groups.length) return <section className="panel"><p className="muted" style={{ margin: 0 }}>Nenhuma versão fechada ainda.</p></section>;
+  if (!groups.length) return <section className="panel"><p className="muted" style={{ margin: 0 }}>Nenhuma versão ainda.</p></section>;
   return (
-    <>
-      <div className="v-filters">
-        {clients.length > 0 && <>
-          <label>Cliente
-            <select value={client} onChange={(e) => change({ client: e.target.value })}>
-              <option value="">Todos os clientes</option>
-              {clients.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </label>
-          <label>Ambiente
-            <select value={env} onChange={(e) => change({ env: e.target.value })}>
-              {envs.map((e) => <option key={e} value={e}>{e}</option>)}
-            </select>
-          </label>
-        </>}
-        <label className="v-search">Buscar
-          <input type="search" placeholder="1.6, DB-284, #442" value={search} onChange={(e) => change({ q: e.target.value })} />
-        </label>
+    <section className="panel vc" aria-label="Versões por ambiente">
+      <div className="vc-scroll" style={{ ["--envs" as string]: envs.length }}>
+        <div className="vc-grid vc-head">
+          <div><strong>{client || "Versões"}</strong><span className="muted">a coluna sobe até onde o ambiente chegou</span></div>
+          {envs.map((e) => {
+            const banks = at(e), one = client ? banks[0] : null, ok = banks.filter((t) => !t.pending_count).length;
+            const [wl, own] = one ? (one.current_release ?? "0.0").split(".") : [];
+            const note = one ? (one.pending_count ? `${one.pending_count === 1 ? "falta" : "faltam"} ${one.pending_count}` : "em dia") : "bancos em dia";
+            const body = <><span className="muted">{e}</span>
+              <span className="vc-pair mono" style={{ fontSize: fitFont(one ? one.current_release ?? "0.0" : `${ok}/${banks.length}`, narrow ? 60 : 100, 26) }}>{one ? <>{wl}<i>.{own}</i></> : <>{ok}<i>/{banks.length}</i></>}</span>
+              <span className="muted small">{note}</span></>;
+            return one ? <Link key={e} to={`/databases/${one.id}`} aria-label={`${one.client}/${e}: ${one.current_release ?? "nenhuma versão"}, ${note}`}>{body}</Link>
+              : <div key={e}>{body}</div>;
+          })}
+        </div>
+        {!rows.length && <p className="muted">Nada encontrado.</p>}
+        <ol className="vc-rows">
+          {list.shown.map((g, i) => (
+            <li key={g.key} className="vc-grid enter" style={{ ["--i" as string]: Math.min(i, 12) }}>
+              <Link className="vc-row" to={g.label ? `/versions/${encodeURIComponent(g.label)}` : `/requests/${g.items[0].request_id}`} state={{ from }}>
+                <VersionName g={g} /><span className="vc-title">{g.items[0].title}</span><span className="muted small">#{g.items[0].request_id}</span>
+              </Link>
+              {cells[i].map((c, k) => {
+                // A ponta da coluna é arredondada onde a barra começa e onde acaba.
+                const top = !cells[i - 1]?.[k].filled, end = !cells[i + 1]?.[k].filled && !(i === cells.length - 1 && list.hidden > 0);
+                return <div key={envs[k]} className="vc-cell" role="img" aria-label={`${envs[k]}: ${c.label}`}>
+                  <span className={`${c.kind} ${envs[k]}${c.filled && top ? " top" : ""}${c.filled && end ? " end" : ""}`}>{c.text && <b>{c.text}</b>}</span></div>;
+              })}
+            </li>
+          ))}
+        </ol>
+        <ShowMore hidden={list.hidden} step={STEP} what="versões" onClick={list.more} />
       </div>
-      <section className="panel v-panel" aria-label="Versões fechadas">
-        {!rows.length ? <p className="muted" style={{ margin: 0 }}>Nada encontrado.</p> : <>
-          {coming.length > 0 && <>
-            <h2>{client ? `Falta aplicar em ${where}` : `Ainda chegando em ${where}`}</h2>
-            <ul className="v-list" aria-label="Ainda chegando">
-              {list.shown.map((r) => <VersionRow key={r.g.key} row={r} env={env} client={client} coming />)}
-            </ul>
-            <ShowMore hidden={list.hidden} step={PER_PAGE} what="versões" onClick={list.more} />
-          </>}
-          {done.length > 0 && <>
-            {here.length > 0 && <div className="tl-current"><span>{client ? `Já aplicadas em ${where}` : `Já em todos os bancos de ${where}`}</span></div>}
-            <ul className="v-list" aria-label="Já aplicadas">
-              {done.slice((at - 1) * PER_PAGE, at * PER_PAGE).map((r) => <VersionRow key={r.g.key} row={r} env={env} client={client} />)}
-            </ul>
-          </>}
-        </>}
-        {done.length > PER_PAGE && <Pager page={at} perPage={PER_PAGE} total={done.length} onPage={setPage} />}
-      </section>
-    </>
+    </section>
   );
 }
 
-function VersionRow({ row: { g, title, banks }, env, client, coming = false }: { row: Row; env: string; client: string; coming?: boolean }) {
-  const { search } = useLocation();
-  const scope = g.items[0].scope;
-  const applied = banks.filter((b) => b.state === "applied").length;
-  const failed = banks.filter((b) => b.state === "failed").length;
-  const one = banks.length === 1 ? STATE[banks[0].state] : null;
-  const tone = one ? one.cls : failed ? "bad" : "warn";
-  // Merge de antes das versões por demanda: não tem página de versão, só a requisição.
-  const to = g.label ? `/versions/${g.label}?env=${env}` : `/requests/${g.items[0].request_id}`;
-  return (
-    <li>
-      <Link className={`v-row ${coming ? "coming" : ""}`} to={to} state={{ from: search }}>
-        <strong className="mono">{groupName(g)}</strong>
-        <span className="v-main">
-          <span className="v-title">{title} <span className="muted small">{g.jira}{!client && scope !== "whitelabel" && <> · só {scope}</>}</span></span>
-          {coming ? (
-            <span className={`v-progress ${tone}`}>
-              <span>{one ? one.label : `${applied} de ${banks.length} bancos`}{!one && failed > 0 && `, ${failed} com falha`}</span>
-              {!one && <span className="v-bar" aria-hidden="true"><span style={{ width: `${(100 * applied) / banks.length}%` }} /></span>}
-            </span>
-          ) : !banks.length && env && <span className="muted small">nenhum banco em {env}</span>}
-        </span>
-        <Icon name="right" size={16} />
-      </Link>
-    </li>
-  );
+export const VersionName = ({ g }: { g: VersionGroup }) =>
+  <strong className={`mono vc-name ${g.items[0].scope === SHARED ? "" : "own"}`}>{groupName(g)}</strong>;
+
+type Column = { kind: "all" | "some" | "none"; filled: boolean; text: string; label: string };
+
+/** Quanto da versão já chegou no ambiente: em todos os bancos, em parte deles ou em nenhum. */
+function column(banks: Bank[]): Column {
+  const n = banks.filter((b) => b.state === "applied").length, of = banks.length;
+  const failed = banks.some((b) => b.state === "failed"), running = banks.some((b) => b.state === "running");
+  const kind = of && n === of ? "all" : n ? "some" : "none";
+  const extra = failed ? "falhou" : running ? "rodando" : "";
+  return { kind, filled: kind !== "none", text: extra || (kind === "some" ? `${n}/${of}` : ""),
+    label: (of === 1 ? (n ? "aplicada" : "falta") : of ? `${n} de ${of} bancos` : "não se aplica") + (extra && `, ${extra}`) };
 }

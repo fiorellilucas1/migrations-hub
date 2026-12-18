@@ -49,9 +49,9 @@ HINT_LOCK = ("Se o Liquibase foi interrompido, o banco pode ter ficado com a dat
              "confira que nada está rodando nele e libere com `liquibase release-locks`.")
 
 
-HINT_EMERGENCY = ("Rollback de emergência: a requisição #{r}{v} voltou a ficar pendente neste banco, e o "
+HINT_UNDONE = ("Desfeita só neste banco: a requisição #{r}{v} voltou a ficar pendente neste banco, e o "
                   "próximo deploy a aplica de novo. Para desfazer de vez, reverta a versão (Reverter… na tela do "
-                  "banco): a reversão entra como patch da versão e é aplicada em todos os bancos na ordem.")
+                  "banco): a reversão vira a próxima versão da linha e é aplicada em todos os bancos na ordem.")
 LOCK_TIMEOUT = re.compile(r"^\d+(ms|s|min)?$")
 HINT_LOCK_TIMEOUT = ("O banco de destino tinha um lock na tabela por mais que o lock_timeout ({value}, "
                      "HUB_DEPLOY_LOCK_TIMEOUT): o comando foi cancelado e a transação do changeset desfeita, nada "
@@ -104,6 +104,18 @@ def changelog_row(target: targets.Target, changeset_id: str, file_path: str) -> 
             (changeset_id, file_path)).fetchone()
 
 
+def changesets_since(target: targets.Target, changeset_id: str, file_path: str) -> int:
+    """Quantos changesets o banco tem do mais novo até este, contando com ele. O rollback-count olha os N últimos da
+    databasechangelog e só desfaz os que estão no changelog: como o nosso só tem este arquivo, N chega até ele sem
+    tocar nos que vieram depois (da outra linha)."""
+    with psycopg.connect(host=target.host, port=target.port, dbname=target.database, user=target.user,
+                         password=target.password, connect_timeout=10, row_factory=dict_row) as conn:
+        return conn.execute(
+            """SELECT count(*) AS n FROM public.databasechangelog WHERE (dateexecuted, orderexecuted) >=
+                 (SELECT dateexecuted, orderexecuted FROM public.databasechangelog WHERE id = %s AND filename = %s
+                  ORDER BY dateexecuted DESC, orderexecuted DESC LIMIT 1)""", (changeset_id, file_path)).fetchone()["n"]
+
+
 def _liquibase(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], target: targets.Target,
                command: list[str], out: Result) -> bool:
     """Roda um comando do Liquibase com um changelog só com o arquivo da versão (lido do commit de merge)."""
@@ -126,7 +138,7 @@ def _liquibase(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], 
 
 
 def _rel(job: dict[str, Any]) -> str:
-    """" (versão 1.2)" ou "" para requisição sem versão (merge de antes das versões por demanda)."""
+    """" (versão WL 43)" ou "" para migration sem versão."""
     return f" (versão {job['release_label']})" if job.get("release_label") else ""
 
 
@@ -150,14 +162,14 @@ def rollback(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], ou
     if job.get("irreversible"):
         out.log.append("Atenção: o check desta versão avisou de operação irreversível. O rollback recria a "
                        "estrutura, mas não os dados que ela apagou.")
-    if not _liquibase(cfg, provider, job, target, ["rollback-count", "--count=1"], out):
+    if not _liquibase(cfg, provider, job, target, ["rollback-count", f"--count={changesets_since(target, job['changeset_id'], job['file_path'])}"], out):
         return
     if changelog_row(target, job["changeset_id"], job["file_path"]) is not None:
         out.log.append("O Liquibase terminou sem erro, mas o changeset continua na databasechangelog do banco.")
         return
     # O rollback não cria DEPLOYMENT_ID: guarda o do deploy que foi desfeito.
     out.ok, out.liquibase_deployment_id = True, row["deployment_id"]
-    out.log.append(HINT_EMERGENCY.format(r=job["request_id"], v=_rel(job)))
+    out.log.append(HINT_UNDONE.format(r=job["request_id"], v=_rel(job)))
 
 
 def apply(cfg: DeployerConfig, provider: GitProvider, job: dict[str, Any], out: Result) -> None:

@@ -16,7 +16,7 @@ def changelog_yaml(versions: Iterable[tuple[int, int, str]]) -> str:
     """
     lines = [
         "# Gerado pelo hub a cada merge. Não editar à mão.",
-        "# A ordem de aplicação é a deste arquivo (ordem interna do hub; a versão é a da demanda).",
+        "# A ordem de aplicação é a deste arquivo (ordem interna do hub; a versão é a da linha de cada escopo).",
         "databaseChangeLog:",
     ]
     for number, request_id, file_path in sorted(versions):
