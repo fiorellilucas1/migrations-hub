@@ -1,5 +1,5 @@
 import type {
-  GuidedOp, Overview,
+  GuidedOp, Overview, StatusOverview,
   HouseRule, HouseRuleIn, HouseRuleTestResult, HouseRuleExample, HouseRuleKind, HouseRuleTarget, LintLevel, LintRules, StandardsReview,
   ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DeployProgress, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, ReleaseList, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
@@ -74,6 +74,7 @@ export const api = {
   deleteCargo: (key: string) => call<void>(`/cargos/${encodeURIComponent(key)}`, { method: "DELETE" }),
 
   overview: () => call<Overview>("/overview"),
+  status: () => call<StatusOverview>("/status"),
   requestCounts: (mine = false) => call<{ counts: Record<string, number> }>(`/requests/counts${mine ? "?mine=true" : ""}`),
   /** Os padrões do time conferidos no que está sendo pedido: o SQL ou as operações guiadas. */
   reviewStandards: (body: { sql: string } | { operations: GuidedOp[] }) =>

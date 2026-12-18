@@ -266,6 +266,12 @@ A correção automática de drift usa os níveis do Squawk como aviso, sem as re
 docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT c.rule_key, c.old, c.new, u.github_login AS por, c.changed_at FROM hub.lint_rule_changes c JOIN hub.users u ON u.id = c.changed_by ORDER BY c.id DESC LIMIT 20"'
 ```
 
+### Status (o que cada processo está fazendo)
+
+Quem tem o acesso de **gestor** vê **Status** no menu, abaixo de Integrações. A página mostra um cartão para cada processo do hub (runner, worker, deployer e notifier): se ele está trabalhando, em dia ou sem sinal, quanto tem na fila dele e uma barra com os últimos 30 trabalhos (verde rodou, vermelho foi erro do hub). Clique num cartão para ver embaixo o que ele está fazendo agora (o check rodando com os passos, a requisição sendo publicada, o deploy com o andamento por versão), a fila dele e os últimos. A página se atualiza sozinha a cada 5 s.
+
+Um processo **sem sinal** há mais de 30 s caiu ou travou: veja os logs dele (`docker compose logs hub-runner`, por exemplo) e suba de novo. O notifier aparece **desligado** quando não há `HUB_DISCORD_BOT_TOKEN`.
+
 ### Checklist da virada para a FENG
 
 O que o front, o login e os avisos precisam para funcionar fora da máquina local. Os quatro primeiros itens quebram o hub se esquecidos; os demais são conferências.

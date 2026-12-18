@@ -36,6 +36,8 @@ tags:
     description: Usuário logado.
   - name: overview
     description: A home e as contagens.
+  - name: status
+    description: A tela Status (só gestor) - o que cada processo do hub está fazendo agora.
   - name: lint
     description: Configuração do linter (tela Gestão).
   - name: tokens
@@ -1345,6 +1347,25 @@ paths:
               schema: { $ref: "#/components/schemas/Overview" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /status:
+    get:
+      tags: [status]
+      operationId: getStatus
+      summary: O que cada processo do hub está fazendo agora (tela Status)
+      description: |
+        Só gestor (`can_manage_users`). Um item por processo (runner, worker, deployer, notifier), sempre nessa
+        ordem: o estado pelo sinal de vida (`hub.process_heartbeats`, gravado a cada 5 s por uma thread do próprio
+        processo), o que ele está fazendo, a fila dele (no máximo 8; o total em `queue_count`), os últimos (até 5) e
+        os últimos 30 trabalhos para a barra. A tela lê a cada 5 s com a aba à vista.
+      responses:
+        "200":
+          description: O estado de agora.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusOverview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /requests/counts:
     get:
       tags: [overview]
@@ -2522,6 +2543,124 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    StatusOverview:
+      type: object
+      required: [generated_at, processes]
+      properties:
+        generated_at: { type: string, format: date-time }
+        processes:
+          type: array
+          description: runner, worker, deployer e notifier, nessa ordem.
+          items: { $ref: "#/components/schemas/StatusProcess" }
+    StatusProcess:
+      type: object
+      required: [service, state, instance, started_at, seen_at, now, queue_count, queue, recent, history, avg_seconds,
+                 last_24h, last_hour, attention, last_release]
+      properties:
+        service: { type: string, enum: [runner, worker, deployer, notifier] }
+        state:
+          type: string
+          enum: [working, idle, disabled, down, unknown]
+          description: |
+            working: com trabalho na mão. idle: parado (o notifier em dia). disabled: o notifier sem o token do
+            Discord. down: sem sinal há mais de 30 s (caiu ou travou). unknown: nunca mandou sinal.
+        instance: { type: [string, "null"], description: O contêiner (hostname). }
+        started_at: { type: [string, "null"], format: date-time, description: Quando o processo ligou. }
+        seen_at: { type: [string, "null"], format: date-time, description: O último sinal. }
+        now:
+          description: O trabalho de agora. Nulo parado. Sem sinal, o último trabalho que ele contou.
+          oneOf:
+            - { $ref: "#/components/schemas/StatusNow" }
+            - { type: "null" }
+        queue_count: { type: integer }
+        queue: { type: array, items: { $ref: "#/components/schemas/StatusQueueItem" } }
+        recent: { type: array, items: { $ref: "#/components/schemas/StatusRecentItem" } }
+        history:
+          type: array
+          description: Os últimos 30 trabalhos, do mais antigo ao mais novo. ok falso é erro do hub (check reprovado conta como ok).
+          items:
+            type: object
+            required: [ok, at]
+            properties:
+              ok: { type: boolean }
+              at: { type: string, format: date-time }
+        avg_seconds: { type: [number, "null"], description: "Duração média dos últimos (runner: por check; deployer: por requisição)." }
+        last_24h: { type: [integer, "null"], description: "Worker: publicadas nas últimas 24 h." }
+        last_hour: { type: [integer, "null"], description: "Notifier: alertas mandados na última hora." }
+        attention:
+          type: array
+          description: "Worker: requisições que não publicaram (erro de Git ou de geração) e voltaram para o fim da fila."
+          items:
+            type: object
+            required: [request_id, title, error, since]
+            properties:
+              request_id: { type: integer, format: int64 }
+              title: { type: string }
+              error: { type: string }
+              since: { type: string, format: date-time }
+        last_release: { type: [string, "null"], description: "Worker: a última versão gravada na main." }
+    StatusNow:
+      type: object
+      required: [kind, since, title, detail, request_id, branch, steps, deploy]
+      properties:
+        kind: { type: string, enum: [check, release, schema, publish, finish_release, deploy, drift_check, drift_fix, notify] }
+        since: { type: [string, "null"], format: date-time }
+        title: { type: string }
+        detail: { type: [string, "null"] }
+        request_id: { type: [integer, "null"], format: int64 }
+        branch: { type: [string, "null"], description: "publish: a branch da requisição." }
+        steps:
+          type: array
+          description: "check: os 6 passos do runner; release: aplicar, desfazer, reaplicar; publish: arquivo, commit e push, check na fila."
+          items:
+            type: object
+            required: [name, status, seconds]
+            properties:
+              name: { type: string }
+              status: { type: string, enum: [passed, failed, skipped, running, todo] }
+              seconds: { type: [number, "null"] }
+        deploy:
+          description: "deploy: o lote pedido de uma vez para o banco, por versão."
+          oneOf:
+            - { $ref: "#/components/schemas/StatusDeploy" }
+            - { type: "null" }
+    StatusDeploy:
+      type: object
+      required: [kind, version, done, total, current, segments]
+      properties:
+        kind: { type: string, enum: [apply, rollback] }
+        version: { type: string, description: "A versão do deploy de agora (ou #id, sem versão)." }
+        done: { type: integer }
+        total: { type: integer }
+        current: { type: string, description: A requisição de agora. }
+        segments:
+          type: array
+          items:
+            type: object
+            required: [label, total, done]
+            properties:
+              label: { type: string }
+              total: { type: integer }
+              done: { type: integer }
+    StatusQueueItem:
+      type: object
+      required: [kind, title, detail, since, request_id, error]
+      properties:
+        kind: { type: string, enum: [check, release, publish, finish_release, apply, rollback, drift_check, drift_fix, notify] }
+        title: { type: string }
+        detail: { type: [string, "null"] }
+        since: { type: [string, "null"], format: date-time }
+        request_id: { type: [integer, "null"], format: int64 }
+        error: { type: [string, "null"] }
+    StatusRecentItem:
+      type: object
+      required: [kind, text, at, outcome, request_id]
+      properties:
+        kind: { type: string, enum: [check, publish, apply, rollback, drift_check, notify] }
+        text: { type: string }
+        at: { type: string, format: date-time }
+        outcome: { type: string, enum: [ok, rejected, error], description: "rejected: o check reprovou (é da requisição, não do hub)." }
+        request_id: { type: [integer, "null"], format: int64 }
     Problem:
       type: object
       description: Erro no formato RFC 9457.

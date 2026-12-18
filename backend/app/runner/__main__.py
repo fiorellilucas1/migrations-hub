@@ -8,6 +8,7 @@ import time
 import psycopg
 from psycopg.rows import dict_row
 
+from .. import heartbeat
 from ..git import make_provider
 from .run import RunnerConfig, cleanup_leftovers, refresh_scope_schema, run_check_one
 
@@ -23,6 +24,7 @@ def main() -> None:
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
                          options="-c search_path=hub") as hub:
         log.info("runner iniciado (baseline %s)", cfg.baseline_path)
+        heartbeat.start("runner")
         while True:
             try:
                 # Com a fila de checks vazia, atualiza o estado do schema de um escopo por volta.
@@ -31,6 +33,7 @@ def main() -> None:
                 log.exception("erro inesperado no runner")
                 worked = False
             if not worked:
+                heartbeat.idle()
                 time.sleep(poll)
 
 

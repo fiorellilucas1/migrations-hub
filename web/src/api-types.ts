@@ -960,6 +960,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * O que cada processo do hub está fazendo agora (tela Status)
+         * @description Só gestor (`can_manage_users`). Um item por processo (runner, worker, deployer, notifier), sempre nessa
+         *     ordem: o estado pelo sinal de vida (`hub.process_heartbeats`, gravado a cada 5 s por uma thread do próprio
+         *     processo), o que ele está fazendo, a fila dele (no máximo 8; o total em `queue_count`), os últimos (até 5) e
+         *     os últimos 30 trabalhos para a barra. A tela lê a cada 5 s com a aba à vista.
+         *
+         */
+        get: operations["getStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/counts": {
         parameters: {
             query?: never;
@@ -1769,6 +1793,124 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        StatusOverview: {
+            /** Format: date-time */
+            generated_at: string;
+            /** @description runner, worker, deployer e notifier, nessa ordem. */
+            processes: components["schemas"]["StatusProcess"][];
+        };
+        StatusProcess: {
+            /** @enum {string} */
+            service: "runner" | "worker" | "deployer" | "notifier";
+            /**
+             * @description working: com trabalho na mão. idle: parado (o notifier em dia). disabled: o notifier sem o token do
+             *     Discord. down: sem sinal há mais de 30 s (caiu ou travou). unknown: nunca mandou sinal.
+             *
+             * @enum {string}
+             */
+            state: "working" | "idle" | "disabled" | "down" | "unknown";
+            /** @description O contêiner (hostname). */
+            instance: string | null;
+            /**
+             * Format: date-time
+             * @description Quando o processo ligou.
+             */
+            started_at: string | null;
+            /**
+             * Format: date-time
+             * @description O último sinal.
+             */
+            seen_at: string | null;
+            /** @description O trabalho de agora. Nulo parado. Sem sinal, o último trabalho que ele contou. */
+            now: components["schemas"]["StatusNow"] | null;
+            queue_count: number;
+            queue: components["schemas"]["StatusQueueItem"][];
+            recent: components["schemas"]["StatusRecentItem"][];
+            /** @description Os últimos 30 trabalhos, do mais antigo ao mais novo. ok falso é erro do hub (check reprovado conta como ok). */
+            history: {
+                ok: boolean;
+                /** Format: date-time */
+                at: string;
+            }[];
+            /** @description Duração média dos últimos (runner: por check; deployer: por requisição). */
+            avg_seconds: number | null;
+            /** @description Worker: publicadas nas últimas 24 h. */
+            last_24h: number | null;
+            /** @description Notifier: alertas mandados na última hora. */
+            last_hour: number | null;
+            /** @description Worker: requisições que não publicaram (erro de Git ou de geração) e voltaram para o fim da fila. */
+            attention: {
+                /** Format: int64 */
+                request_id: number;
+                title: string;
+                error: string;
+                /** Format: date-time */
+                since: string;
+            }[];
+            /** @description Worker: a última versão gravada na main. */
+            last_release: string | null;
+        };
+        StatusNow: {
+            /** @enum {string} */
+            kind: "check" | "release" | "schema" | "publish" | "finish_release" | "deploy" | "drift_check" | "drift_fix" | "notify";
+            /** Format: date-time */
+            since: string | null;
+            title: string;
+            detail: string | null;
+            /** Format: int64 */
+            request_id: number | null;
+            /** @description publish: a branch da requisição. */
+            branch: string | null;
+            /** @description check: os 6 passos do runner; release: aplicar, desfazer, reaplicar; publish: arquivo, commit e push, check na fila. */
+            steps: {
+                name: string;
+                /** @enum {string} */
+                status: "passed" | "failed" | "skipped" | "running" | "todo";
+                seconds: number | null;
+            }[];
+            /** @description deploy: o lote pedido de uma vez para o banco, por versão. */
+            deploy: components["schemas"]["StatusDeploy"] | null;
+        };
+        StatusDeploy: {
+            /** @enum {string} */
+            kind: "apply" | "rollback";
+            /** @description A versão do deploy de agora (ou #id, sem versão). */
+            version: string;
+            done: number;
+            total: number;
+            /** @description A requisição de agora. */
+            current: string;
+            segments: {
+                label: string;
+                total: number;
+                done: number;
+            }[];
+        };
+        StatusQueueItem: {
+            /** @enum {string} */
+            kind: "check" | "release" | "publish" | "finish_release" | "apply" | "rollback" | "drift_check" | "drift_fix" | "notify";
+            title: string;
+            detail: string | null;
+            /** Format: date-time */
+            since: string | null;
+            /** Format: int64 */
+            request_id: number | null;
+            error: string | null;
+        };
+        StatusRecentItem: {
+            /** @enum {string} */
+            kind: "check" | "publish" | "apply" | "rollback" | "drift_check" | "notify";
+            text: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description rejected: o check reprovou (é da requisição, não do hub).
+             * @enum {string}
+             */
+            outcome: "ok" | "rejected" | "error";
+            /** Format: int64 */
+            request_id: number | null;
+        };
         /** @description Erro no formato RFC 9457. */
         Problem: {
             /**
@@ -4737,6 +4879,28 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O estado de agora. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getRequestCounts: {
