@@ -60,6 +60,8 @@
   --hold-off-bg: #e8e8ed;
   --hold-off-fg: #7a7a85;
   --hold-fill: #161848;
+  --hold-glow: rgba(169, 174, 240, .6);  /* borda luminosa na frente da faixa */
+  --hold-done: #17663a;   /* confirmado */
   --gh-bg: #111114;         /* botão "Entrar com GitHub" */
   --gh-fg: #ffffff;
   --pattern: #2b2f7e;       /* padrão geométrico do login */
@@ -136,7 +138,9 @@
   --dash: #3a3d5e;
   --hold-off-bg: #24242c;
   --hold-off-fg: #7d7d89;
-  --hold-fill: #6a70d6;
+  --hold-fill: #a5aaf3;
+  --hold-glow: rgba(255, 255, 255, .4);
+  --hold-done: #3fb56c;
   --gh-bg: #ececf1;
   --gh-fg: #111114;
   --pattern: #3a3f9a;
@@ -211,7 +215,9 @@
     --commit-fg: #a7a7b3;
     --hold-off-bg: #24242c;
     --hold-off-fg: #7d7d89;
-    --hold-fill: #6a70d6;
+    --hold-fill: #a5aaf3;
+    --hold-glow: rgba(255, 255, 255, .4);
+    --hold-done: #3fb56c;
     --tree-branch: #8f94e6;
     --gh-bg: #ececf1;
     --gh-fg: #111114;
@@ -329,13 +335,31 @@ label.ack { font-family: var(--sans); }
 label.ack code { display: block; margin-top: 6px; font-size: 13px; overflow-wrap: anywhere; }
 
 /* Segurar para confirmar: o preenchimento cresce enquanto o botão está pressionado. */
-.hold { position: relative; overflow: hidden; width: 100%; min-height: 46px; text-align: left; padding: 12px 16px; font-size: 14.5px; font-weight: 600; user-select: none; touch-action: none; background: var(--btn); border-color: var(--btn); color: var(--btn-fg); }
+/* Botão de segurar (HoldButton): faixa com brilho que escoa ao soltar, anel com a contagem, tremida
+   se desistir no meio e verde com check ao confirmar. Sem movimento: a regra global de reduced-motion zera tudo. */
+.hold { position: relative; overflow: hidden; width: 100%; min-height: 46px; text-align: left; padding: 9px 14px; font-size: 14.5px; font-weight: 600; user-select: none; -webkit-user-select: none; touch-action: none; background: var(--btn); border-color: var(--btn); color: var(--btn-fg); transition: transform .12s ease, background-color .25s, border-color .25s; }
 .hold.danger { background: var(--bad-strong); border-color: var(--bad-strong); color: var(--on-strong); }
 .hold:disabled { background: var(--hold-off-bg); border-color: var(--hold-off-bg); color: var(--hold-off-fg); opacity: 1; }
-.hold .fill { position: absolute; inset: 0 auto 0 0; background: var(--hold-fill); pointer-events: none; }
-.hold.danger .fill { background: var(--bad-dark); }
-.hold .content { position: relative; display: flex; align-items: center; gap: 8px; }
-.hold .count { margin-left: auto; font-size: 13px; font-weight: 500; opacity: .85; }
+.hold.holding, .hold.holding:active:not(:disabled) { transform: scale(.985); }
+.hold.done { background: var(--hold-done); border-color: var(--hold-done); }
+.hold .fill { position: absolute; inset: 0 auto 0 0; background: var(--hold-fill); pointer-events: none; transition: width .45s cubic-bezier(.2, .8, .2, 1); }
+.hold .fill::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 24px; background: linear-gradient(90deg, transparent, var(--hold-glow)); }
+.hold.holding .fill { transition: none; box-shadow: 6px 0 18px var(--hold-glow); }
+.hold.danger .fill { background-color: var(--bad-dark); --hold-glow: rgba(255, 170, 170, .45); background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, .13) 0 10px, transparent 10px 20px); background-size: 28.28px 28.28px; animation: hold-stripes .6s linear infinite; }
+.hold.done .fill { opacity: 0; transition: opacity .25s; }
+.hold .content { position: relative; display: flex; align-items: center; gap: 10px; }
+.hold .ring { position: relative; flex: none; width: 28px; height: 28px; display: grid; place-items: center; }
+.hold .ring svg:first-child { position: absolute; inset: 0; transform: rotate(-90deg); }
+.hold .ring circle { fill: none; stroke: currentColor; stroke-width: 2.5; }
+.hold .ring .track { opacity: .25; }
+.hold .ring .arc { stroke-linecap: round; transition: stroke-dashoffset .45s cubic-bezier(.2, .8, .2, 1); }
+.hold.holding .ring .arc { transition: none; }
+.hold .ring .num { font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hold .ring .tick { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; animation: hold-pop .35s cubic-bezier(.2, .9, .3, 1.4); }
+.hold.shake { animation: hold-shake .42s cubic-bezier(.36, .07, .19, .97); }
+@keyframes hold-stripes { to { background-position: 28.28px 0; } }
+@keyframes hold-shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@keyframes hold-pop { from { transform: scale(.5); opacity: 0; } }
 
 .badge { display: inline-block; line-height: 18px; padding: 1px 8px; border-radius: 6px; font-family: var(--mono); font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--badge-bg); color: var(--badge-fg); border: 1px solid transparent; }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
