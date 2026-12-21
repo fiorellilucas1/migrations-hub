@@ -142,3 +142,24 @@ def test_mover_segue_a_promocao_so_para_aplicar(clean):
     assert steps(move(dba, prod, 1, 0, override_reason="hotfix")) == [("apply", "WL 1")]
     done(clean)
     assert steps(move(dba, prod, 0, 0)) == [("rollback", "WL 1")]         # desfazer não tem trava
+
+
+@pytest.fixture()
+def shared_bank(clean):
+    """O banco do próprio whitelabel: o cliente dele é a linha whitelabel."""
+    [t] = sql(clean, """INSERT INTO target_databases (client, environment, wave, connection_ref)
+                        VALUES ('whitelabel', 'dev', 1, 'test/whitelabel-dev') RETURNING id""")
+    yield t["id"]
+    sql(clean, "DELETE FROM deployments WHERE target_database_id = %s", (t["id"],))
+    sql(clean, "DELETE FROM target_databases WHERE id = %s", (t["id"],))
+
+
+def test_mover_o_banco_do_whitelabel(clean, shared_bank):
+    version(clean, "a")                                                   # WL 1
+    dba = client_as(clean, 1002)
+    assert steps(move(dba, shared_bank, 1, 0)) == [("apply", "WL 1")]
+    done(clean)
+    version(clean, "b")                                                   # WL 2: sobe sem desfazer a WL 1
+    assert steps(move(dba, shared_bank, 2, 0)) == [("apply", "WL 2")]
+    done(clean)
+    assert steps(move(dba, shared_bank, 1, 0)) == [("rollback", "WL 2")]
