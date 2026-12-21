@@ -323,7 +323,8 @@ def move_target_database(target_database_id: int, body: TargetMove, user=Depends
     t = _target_or_404(conn, target_database_id, lock=True)
     require_deploy(user, t["environment"])
     _no_deploy_running(conn, t["id"])
-    goal = {SHARED: body.whitelabel, t["client"]: body.client}
+    # A linha whitelabel por último: no banco do próprio whitelabel as duas chaves são a mesma, e vale o `whitelabel`.
+    goal = {t["client"]: body.client, SHARED: body.whitelabel}
     versions = conn.execute(
         """SELECT m.id AS migration_id, m.scope, m.version_number, m.request_id, release_label(m.release_id) AS release_label,
                   """ + MIN_WL + """, a.applied_at
