@@ -16,7 +16,7 @@ from tests.test_merge import approve, provider, ready_to_approve  # noqa: F401 (
 from tests.test_notifier import own_conn
 from tests.test_review import client, decide, ready, sql  # noqa: F401 (client é fixture)
 from tests.test_users import make_user
-from tests.test_worker import FailingProvider, conn, new_request as worker_request, provider as git_provider  # noqa: F401
+from tests.test_worker import FailingProvider, conn, new_request as worker_request, provider as git_provider, retry_now  # noqa: F401
 
 BAD = {"operations": [{"type": "add_column", "table": "Member", "column": {"name": "email", "data_type": "varchar(255)"}}]}
 TEMPLATE = {"title": "{{requisicao.id}}"}
@@ -119,10 +119,12 @@ def test_publicacao_que_falha_avisa_so_na_primeira_vez(conn, git_provider, clien
     rules("request.publish_failed")
     rid = worker_request(conn)
     for _ in range(3):
+        retry_now(conn, rid)
         publish_one(conn, FailingProvider(), only_request_id=rid)
     rows = conn.execute("SELECT payload FROM alert_events WHERE request_id = %s", (rid,)).fetchall()
     assert len(rows) == 1 and "remoto fora do ar" in rows[0]["payload"]["error"]
     # Publicou: o erro some. Uma falha nova, depois disso, é uma sequência nova e avisa de novo.
+    retry_now(conn, rid)
     assert publish_one(conn, git_provider, only_request_id=rid) is True
     conn.execute("UPDATE requests SET status = 'awaiting_publish' WHERE id = %s", (rid,))
     publish_one(conn, FailingProvider(), only_request_id=rid)

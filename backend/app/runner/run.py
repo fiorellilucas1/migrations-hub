@@ -246,12 +246,23 @@ def build_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sc
     return name
 
 
-def cleanup_leftovers(cfg: RunnerConfig) -> None:
-    """Apaga bancos run_*, state_* (versões antigas do hub) e modelos pela metade de execuções interrompidas."""
+def cleanup_leftovers(cfg: RunnerConfig, hub: Connection | None = None) -> None:
+    """Apaga bancos run_*, state_* (versões antigas do hub) e modelos pela metade de execuções interrompidas.
+
+    Com `hub`, não apaga o `run_<id>` de um check que outro runner está rodando agora (lock do check preso)."""
     with cfg.admin_conn() as admin:
         for (db,) in admin.execute("""SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%'
                                       OR datname LIKE 'state\\_%' OR datname LIKE 'main\\_%\\_b'""").fetchall():
-            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
+            check_id = db[len("run_"):] if db.startswith("run_") else ""
+            if hub is not None and check_id.isdigit():
+                if not hub.execute(LOCK, (int(check_id),)).fetchone()["ok"]:
+                    continue  # outro runner está rodando este check
+                try:
+                    admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
+                finally:
+                    hub.execute(UNLOCK, (int(check_id),))
+            else:
+                admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
             log.info("banco de teste esquecido apagado: %s", db)
 
 
@@ -581,6 +592,18 @@ def _reason(runs: list[dict]) -> str:
     return "Checks reprovaram. " + " | ".join(parts)
 
 
+# Advisory lock por check, de sessão: o runner que pega um check segura o lock dele até gravar o resultado. Se o
+# processo cai, a conexão fecha e o Postgres solta o lock; assim, um check `running` sem ninguém segurando o lock
+# ficou órfão, e um com o lock preso está sendo rodado agora por outro runner. Não depende de relógio nem de
+# heartbeat (um check lento não é confundido com um morto). O id é bigint e a chave dupla do Postgres é int: o
+# resto da divisão só faria dois checks (com ids a 2^31 de distância) dividirem a chave, nunca soltar uma trava.
+LOCK = "SELECT pg_try_advisory_lock(hashtext('hub-check'), (%s::bigint %% 2147483648)::int) AS ok"
+UNLOCK = "SELECT pg_advisory_unlock(hashtext('hub-check'), (%s::bigint %% 2147483648)::int)"
+
+INTERRUPTED = ("O runner parou no meio deste check (o processo caiu ou foi reiniciado) e ele não terminou. "
+               "Não é um problema da migration: rode de novo com o \"testar agora\".")
+
+
 def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
                   only_check_run_id: int | None = None) -> bool:
     """Roda o próximo check da fila. Devolve False se a fila está vazia. `hub` em autocommit."""
@@ -589,29 +612,49 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
         job = hub.execute(PICK.format(only=only), (only_check_run_id,) if only else ()).fetchone()
         if job is None:
             return False
-        hub.execute("UPDATE check_runs SET status = 'running', started_at = now(), progress = '[]' WHERE id = %s",
-                    (job["check_run_id"],))
-        # O runner pegou: a requisição sai de awaiting_checks para checking (só se é o commit mais recente).
-        hub.execute("""UPDATE requests SET status = 'checking', updated_at = now()
-                       WHERE id = %s AND status = 'awaiting_checks'
-                         AND %s = (SELECT max(id) FROM migrations WHERE request_id = %s)""",
-                    (job["request_id"], job["migration_id"], job["request_id"]))
+        # O lock entra antes do `running` ficar visível: nenhum outro runner vê o check rodando sem o lock preso.
+        if not hub.execute(LOCK, (job["check_run_id"],)).fetchone()["ok"]:
+            return False
+        try:
+            hub.execute("UPDATE check_runs SET status = 'running', started_at = now(), progress = '[]' WHERE id = %s",
+                        (job["check_run_id"],))
+            # O runner pegou: a requisição sai de awaiting_checks para checking (só se é o commit mais recente).
+            hub.execute("""UPDATE requests SET status = 'checking', updated_at = now()
+                           WHERE id = %s AND status = 'awaiting_checks'
+                             AND %s = (SELECT max(id) FROM migrations WHERE request_id = %s)""",
+                        (job["request_id"], job["migration_id"], job["request_id"]))
+        except BaseException:
+            hub.execute(UNLOCK, (job["check_run_id"],))
+            raise
 
-    heartbeat.doing("check", check_run_id=job["check_run_id"], request_id=job["request_id"])
-    log.info("check %s (requisição %s, commit %s)", job["check_run_id"], job["request_id"], job["commit_sha"][:12])
     try:
-        outcome = execute(cfg, hub, provider, job)
-    except Exception as e:  # qualquer coisa inesperada é problema do hub
-        outcome = Outcome(error=f"{type(e).__name__}: {e}")
-        log.exception("erro inesperado no check %s", job["check_run_id"])
-    status = outcome.status()
+        heartbeat.doing("check", check_run_id=job["check_run_id"], request_id=job["request_id"])
+        log.info("check %s (requisição %s, commit %s)", job["check_run_id"], job["request_id"], job["commit_sha"][:12])
+        try:
+            outcome = execute(cfg, hub, provider, job)
+        except Exception as e:  # qualquer coisa inesperada é problema do hub
+            outcome = Outcome(error=f"{type(e).__name__}: {e}")
+            log.exception("erro inesperado no check %s", job["check_run_id"])
+        _finish(hub, job, outcome)
+    finally:
+        hub.execute(UNLOCK, (job["check_run_id"],))
+    log.info("check %s terminou: %s", job["check_run_id"], outcome.status())
+    return True
 
+
+def _finish(hub: Connection, job: dict, outcome: Outcome) -> bool:
+    """Grava o resultado do check e, se ele fecha a rodada, decide a requisição. Só mexe num check `running`;
+    devolve False se ele já não estava (outro runner gravou antes). `job`: check_run_id, batch, migration_id,
+    request_id. Quem chama segura o lock do check."""
+    status = outcome.status()
     with hub.transaction():
         # Trava a migration: dois runners terminando checks da mesma rodada decidem um depois do outro.
         hub.execute("SELECT 1 FROM migrations WHERE id = %s FOR UPDATE", (job["migration_id"],))
-        hub.execute(
-            """UPDATE check_runs SET status = %s, result = %s, progress = NULL, log = %s, finished_at = now() WHERE id = %s""",
-            (status, Jsonb(outcome.result()), "\n\n".join(outcome.log)[-LOG_LIMIT:], job["check_run_id"]))
+        if not hub.execute(
+                """UPDATE check_runs SET status = %s, result = %s, progress = NULL, log = %s, finished_at = now()
+                   WHERE id = %s AND status = 'running' RETURNING id""",
+                (status, Jsonb(outcome.result()), "\n\n".join(outcome.log)[-LOG_LIMIT:], job["check_run_id"])).fetchone():
+            return False
         latest = hub.execute("SELECT max(id) AS id FROM migrations WHERE request_id = %s",
                              (job["request_id"],)).fetchone()["id"] == job["migration_id"]
         runs = hub.execute("SELECT id, scope, status, result FROM check_runs WHERE migration_id = %s AND batch = %s "
@@ -639,5 +682,26 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
             # Problema do hub: sem decisão. Volta a esperar um check (o DBA usa o "testar agora").
             hub.execute("UPDATE requests SET status = 'awaiting_checks', updated_at = now() "
                         "WHERE id = %s AND status IN ('checking', 'awaiting_dba')", (job["request_id"],))
-    log.info("check %s terminou: %s", job["check_run_id"], status)
     return True
+
+
+def recover_interrupted(hub: Connection) -> int:
+    """Na subida: checks `running` sem runner segurando o lock deles ficaram órfãos (o processo morreu no meio).
+    Viram `error` com o motivo, e a rodada fecha pelas mesmas regras do fim normal: se aquele é o commit e a rodada
+    mais recentes e não falta check, a requisição volta a `awaiting_checks` (ou é reprovada, se outro banco da
+    rodada já reprovou). O check que outro runner está rodando agora fica como está. Devolve quantos recuperou."""
+    count = 0
+    for job in hub.execute("""SELECT cr.id AS check_run_id, cr.batch, cr.migration_id, m.request_id
+                              FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
+                              WHERE cr.status = 'running' ORDER BY cr.id""").fetchall():
+        if not hub.execute(LOCK, (job["check_run_id"],)).fetchone()["ok"]:
+            continue  # outro runner está neste check
+        try:
+            # Entre o SELECT e o lock o dono pode ter terminado: _finish só mexe se ainda está `running`.
+            if _finish(hub, job, Outcome(error=INTERRUPTED)):
+                count += 1
+                log.warning("check %s (requisição %s) estava running sem runner: marcado como error",
+                            job["check_run_id"], job["request_id"])
+        finally:
+            hub.execute(UNLOCK, (job["check_run_id"],))
+    return count
