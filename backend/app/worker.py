@@ -5,8 +5,10 @@ gera o arquivo de novo, faz branch, commit e PR, grava a linha em `migrations` c
 cria um `check_run` em `queued` e passa a requisição para `awaiting_checks`. Tudo numa transação.
 
 Se o Git falhar, a transação é desfeita, a requisição continua em `awaiting_publish` com o erro em
-`publish_error`, e vai para o fim da fila. Publicar de novo o mesmo conteúdo não cria commit novo,
-então repetir uma tentativa não duplica nada.
+`publish_error` e espera antes da próxima tentativa: 30 s depois da primeira falha seguida, e o dobro a cada nova
+falha, até 10 min (`publish_failures`, `publish_retry_at`). Enquanto espera, fica fora da fila e as outras seguem;
+com o GitHub fora, o worker não fica num laço apertado.
+Publicar de novo o mesmo conteúdo não cria commit novo, então repetir uma tentativa não duplica nada.
 
     python -m app.worker
 """
@@ -26,11 +28,21 @@ from .git import GitError, GitProvider, make_provider
 
 log = logging.getLogger("hub.worker")
 
+RETRY_BASE_SECONDS = 30      # espera depois da primeira falha seguida
+RETRY_MAX_SECONDS = 600      # teto da espera
+
+
+def retry_delay(failures: int) -> int:
+    """Segundos de espera depois da `failures`-ésima falha seguida (1, 2, 3...): 30, 60, 120... até 600."""
+    return min(RETRY_BASE_SECONDS * 2 ** min(max(failures - 1, 0), 10), RETRY_MAX_SECONDS)
+
+
 PICK = """
     SELECT r.id, r.title, r.mode, r.scope, r.input, r.branch, r.schema_facts,
            u.github_id, u.github_login, u.name
     FROM requests r JOIN users u ON u.id = r.requester_id
     WHERE r.status = 'awaiting_publish' {only}
+      AND (r.publish_retry_at IS NULL OR r.publish_retry_at <= now())
     ORDER BY r.updated_at, r.id
     LIMIT 1
     FOR UPDATE OF r SKIP LOCKED
@@ -81,13 +93,16 @@ def _publish(conn: Connection, provider: GitProvider, row: dict) -> None:
                                  AND status IN ('queued', 'running')""", (mig["id"],)).fetchone():
             checks.enqueue(conn, mig["id"], row["scope"])
     conn.execute(
-        """UPDATE requests SET status = %s, branch = %s, publish_error = NULL, updated_at = now()
+        """UPDATE requests SET status = %s, branch = %s, publish_error = NULL, publish_failures = 0,
+                  publish_retry_at = NULL, updated_at = now()
            WHERE id = %s""", (status, branch, row["id"]))
     log.info("requisição %s publicada: %s %s", row["id"], branch, result.commit_sha[:12])
 
 
 def publish_one(conn: Connection, provider: GitProvider, only_request_id: int | None = None) -> bool:
-    """Publica a próxima requisição da fila. Devolve False se a fila está vazia.
+    """Publica a próxima requisição da fila. Devolve False se não há nada para tentar agora (fila vazia, ou só
+    requisições esperando depois de uma falha). Uma falha devolve True: o laço segue para a próxima da fila, e a que
+    falhou só volta depois da espera.
 
     `conn` precisa estar em autocommit (cada chamada abre a própria transação).
     `only_request_id` restringe a uma requisição (usado nos testes).
@@ -109,11 +124,14 @@ def publish_one(conn: Connection, provider: GitProvider, only_request_id: int | 
         log.warning("requisição %s não publicada: %s", request_id, error)
         with conn.transaction():
             # Só a primeira falha seguida vira alerta: as novas tentativas não repetem o aviso.
-            first = conn.execute("SELECT publish_error IS NULL AS first FROM requests WHERE id = %s",
-                                 (request_id,)).fetchone()["first"]
-            conn.execute("UPDATE requests SET publish_error = %s, updated_at = now() WHERE id = %s",
-                         (error, request_id))
-            if first:
+            prev = conn.execute("SELECT publish_error IS NULL AS first, publish_failures FROM requests WHERE id = %s",
+                                (request_id,)).fetchone()
+            failures = prev["publish_failures"] + 1
+            conn.execute("""UPDATE requests SET publish_error = %s, publish_failures = %s,
+                                  publish_retry_at = now() + make_interval(secs => %s), updated_at = now()
+                           WHERE id = %s""", (error, failures, retry_delay(failures), request_id))
+            log.info("requisição %s: falha %s seguida, nova tentativa em %ss", request_id, failures, retry_delay(failures))
+            if prev["first"]:
                 alerts.emit(conn, "request.publish_failed", request_id=request_id, error=error)
     return True
 

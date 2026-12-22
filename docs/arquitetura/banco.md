@@ -52,6 +52,8 @@ erDiagram
         text generation_error
         text branch
         text publish_error
+        int publish_failures
+        timestamptz publish_retry_at
         int reverts_version
         jsonb schema_facts
         int schema_version

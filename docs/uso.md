@@ -910,9 +910,9 @@ Se falhar, `npx playwright show-report` abre o relatório com o trace e o print 
 | 404 depois do login | Esperado: o login redireciona para `/`, que ainda não existe. O cookie foi gravado. |
 | 401 em tudo | Faltou o cookie (`-b arquivo.txt`) ou a sessão expirou (8 h). Faça login de novo. |
 | 403 em `/me` | O usuário de `HUB_DEV_USER_GITHUB_ID` não está em `hub.users`. Confira o `dev_seed.sql` e suba de novo (`docker compose up -d`), que o `hub-seed` aplica. |
-| Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-worker`. |
+| Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-worker`. Depois de uma falha de Git, o worker espera antes de tentar de novo (30 s, dobrando a cada falha seguida, até 10 min): `publish_failures` e `publish_retry_at` dizem quantas falhas e quando é a próxima tentativa. |
 | Requisição parada em `awaiting_checks` | O runner não está pegando a fila: veja se o `hub-runner` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use "Rodar checks" (o "testar agora" da API). |
-| Requisição parada em `checking` | O runner está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-runner`. |
+| Requisição parada em `checking` | O runner está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-runner`. Se ele caiu, ao subir de novo marca o check interrompido como `error` e a requisição volta a `awaiting_checks`: use "Rodar checks". |
 | Deploy parado em `queued` | O `hub-deployer` não está de pé, ou há outro deploy `running` no mesmo banco. Olhe o log do `hub-deployer`. |
 | Deploy `failed` com "lock timeout" | Outra sessão segurava a tabela no banco de destino por mais que `HUB_DEPLOY_LOCK_TIMEOUT` (padrão `10s`). O comando foi cancelado e nada ficou aplicado; faça o deploy de novo quando a tabela estiver livre. |
 | Deploy `failed` com TIMEOUT | O `liquibase update` passou de `HUB_DEPLOY_TIMEOUT`. Se o banco ficou com a `databasechangeloglock` presa, confira que nada está rodando nele e libere com `liquibase release-locks`. |

@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from app.git import GitError, GitProvider
 from app.git.local import LocalGitProvider
-from app.worker import author_email, publish_one
+from app.worker import author_email, publish_one, retry_delay
 
 GUIDED = {"operations": [{"type": "add_column", "table": "iam.member",
                           "column": {"name": "email", "data_type": "varchar(255)"}}]}
@@ -95,10 +95,57 @@ def test_falha_no_git_mantem_awaiting_publish_e_tenta_de_novo(conn, provider):
     assert "remoto fora do ar" in r["publish_error"]
     assert r["branch"] is None
     assert migrations(conn, rid) == []
-    # na próxima tentativa, com o Git de volta, publica e limpa o erro
+    # na próxima tentativa (passada a espera), com o Git de volta, publica e limpa o erro
+    retry_now(conn, rid)
     assert publish_one(conn, provider, only_request_id=rid) is True
     r = req(conn, rid)
-    assert (r["status"], r["publish_error"]) == ("awaiting_checks", None)
+    assert (r["status"], r["publish_error"], r["publish_failures"], r["publish_retry_at"]) == \
+        ("awaiting_checks", None, 0, None)
+
+
+def retry_now(conn, rid):
+    """Passa a espera depois de uma falha, como se o tempo tivesse corrido."""
+    conn.execute("UPDATE requests SET publish_retry_at = now() - interval '1 second' WHERE id = %s", (rid,))
+
+
+def test_espera_crescente_entre_tentativas():
+    assert [retry_delay(n) for n in range(1, 8)] == [30, 60, 120, 240, 480, 600, 600]
+    assert retry_delay(1000) == 600
+
+
+def test_falha_espera_antes_de_tentar_de_novo(conn, provider):
+    rid = new_request(conn)
+    assert publish_one(conn, FailingProvider(), only_request_id=rid) is True
+    r = req(conn, rid)
+    assert r["publish_failures"] == 1
+    wait = conn.execute("SELECT extract(epoch FROM publish_retry_at - now()) AS s FROM requests WHERE id = %s",
+                        (rid,)).fetchone()["s"]
+    assert 25 < wait <= 30
+    # Dentro da espera, nem com o Git de volta ela é tentada: o laço do worker dorme em vez de girar.
+    assert publish_one(conn, provider, only_request_id=rid) is False
+    assert req(conn, rid)["status"] == "awaiting_publish"
+    # Falhas seguidas dobram a espera.
+    retry_now(conn, rid)
+    assert publish_one(conn, FailingProvider(), only_request_id=rid) is True
+    r = req(conn, rid)
+    assert r["publish_failures"] == 2
+    wait = conn.execute("SELECT extract(epoch FROM publish_retry_at - now()) AS s FROM requests WHERE id = %s",
+                        (rid,)).fetchone()["s"]
+    assert 55 < wait <= 60
+
+
+def test_requisicao_esperando_nao_trava_as_outras(conn, provider):
+    """A que falhou sai da frente da fila; a próxima publica na volta seguinte do laço."""
+    # Tira da frente o que outros testes deixaram na fila, para o publish_one sem filtro pegar só estas.
+    conn.execute("UPDATE requests SET status = 'rejected' WHERE status = 'awaiting_publish'")
+    waiting = new_request(conn, title="Falhou antes")
+    assert publish_one(conn, FailingProvider(), only_request_id=waiting) is True
+    conn.execute("UPDATE requests SET updated_at = now() - interval '1 hour' WHERE id = %s", (waiting,))  # a mais antiga
+    other = new_request(conn, title="Outra da fila")
+    assert publish_one(conn, provider) is True
+    assert req(conn, other)["status"] == "awaiting_checks"
+    assert req(conn, waiting)["status"] == "awaiting_publish"
+    assert publish_one(conn, provider) is False   # só sobrou a que espera: nada a fazer agora
 
 
 def test_repetir_depois_de_push_sem_registro_nao_duplica(conn, provider):

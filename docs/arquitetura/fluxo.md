@@ -47,13 +47,13 @@ sequenceDiagram
     end
     rect rgba(47, 158, 68, 0.12)
         Note over P,DC: 3. Publicar no Git
-        W->>DB: pega requests awaiting_publish (SKIP LOCKED)
+        W->>DB: pega requests awaiting_publish fora da espera de falha (SKIP LOCKED)
         W->>GIT: push branch migration/#lt;id#gt;-#lt;slug#gt; (commit da pessoa)
         W->>DB: INSERT migrations + check_runs queued, status awaiting_checks
     end
     rect rgba(232, 89, 12, 0.12)
         Note over P,DC: 4. Checar
-        R->>DB: pega check_runs queued (SKIP LOCKED), status checking
+        R->>DB: pega check_runs queued (SKIP LOCKED + lock do check), status checking
         R->>GIT: git show: arquivos da main + do PR
         R->>CDB: CREATE DATABASE run_#lt;id#gt; TEMPLATE main_#lt;escopo#gt;_#lt;v0#gt;_v#lt;N#gt; (a v0 + as versões do escopo)
         R->>CDB: Liquibase: update (o que falta da main), update-sql → lint (Squawk + irreversible)
