@@ -1,0 +1,24 @@
+# Tela Status
+
+A tela **Status** (menu Configuração, só gestor) mostra o que cada processo do hub está fazendo agora: um cartão por
+processo (runner, worker, deployer e notifier) com o estado, quanto tem na fila dele e uma barra com os últimos 30
+trabalhos (verde rodou, vermelho foi erro do hub). Clicar num cartão abre embaixo o que ele está fazendo, a fila e os
+últimos. A tela lê `GET /status` a cada 5 s com a aba à vista.
+
+- **Sinal de vida (`hub.process_heartbeats`, `app/heartbeat.py`):** cada processo liga, na subida, uma thread com
+  conexão própria que grava a cada `HUB_HEARTBEAT_SECONDS` (5) quem ele é (serviço e hostname do contêiner) e o que está
+  fazendo (`activity` e `ref`: o check, a versão, a requisição, o deploy, o banco do drift). O loop do processo conta o
+  que pegou com `heartbeat.doing(...)` e a mudança vai na hora. A thread grava mesmo durante um passo longo, então "sem
+  sinal" é o processo que caiu ou travou: mais de 30 s sem sinal. O sinal nunca derruba o processo: erro de banco só vai
+  para o log.
+- **O que cada um conta:** o runner, o check (com os 6 passos de `check_runs.progress`) e a leitura do estado do
+  schema; o worker, a publicação (arquivo, commit e push, check na
+  fila); o deployer, o deploy (o lote pedido de uma vez, por versão) e o drift; o notifier,
+  o envio, ou `disabled` sem o token do Discord.
+- **Filas e histórico (`app/status.py`):** saem das próprias tabelas: `check_runs` (runner), `requests` em
+  `awaiting_publish` (worker; a que falhou no Git aparece em "Precisa de atenção"), `deployments` em `queued` agrupados por lote, `drift_checks` e `drift_fixes` aprovadas (deployer) e
+  `notifications` pendentes (notifier).
+
+---
+
+[← Arquitetura](../arquitetura.md)
