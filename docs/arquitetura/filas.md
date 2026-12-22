@@ -28,7 +28,7 @@ Há dois jeitos de segurar o trabalho, e eles mudam o que acontece quando o proc
 | Jeito | Quem usa | Se o processo cai no meio |
 | --- | --- | --- |
 | **Trava durante o trabalho**: a transação que pegou a linha fica aberta até o fim | worker, notifier | A transação é desfeita e a linha volta para a fila sozinha |
-| **Marca `running` e solta**: grava `running`, faz commit, trabalha fora da transação e grava o fim noutra | runner, deployer (deploy e drift) | A linha fica `running`. Precisa de recuperação na subida (ver cada fila) |
+| **Marca `running` e solta**: grava `running`, faz commit, trabalha fora da transação e grava o fim noutra | runner, deployer (deploy e drift) | A linha fica `running`. Um advisory lock de sessão, preso enquanto o processo trabalha, separa o órfão (lock livre) do que outra cópia está rodando; a recuperação na subida só mexe no órfão (ver cada fila) |
 
 O segundo jeito existe porque o trabalho é longo (um `liquibase update` pode levar minutos) e a tela precisa mostrar o
 andamento enquanto ele roda.
@@ -37,7 +37,7 @@ andamento enquanto ele roda.
 
 | Fila | Tabela e status | Quem põe | Quem consome | Ordem |
 | --- | --- | --- | --- | --- |
-| [Publicação](#publicação-hub-worker) | `requests` em `awaiting_publish` | API | `hub-worker` | `updated_at`, `id` |
+| [Publicação](#publicação-hub-worker) | `requests` em `awaiting_publish`, fora da espera depois de uma falha | API | `hub-worker` | `updated_at`, `id` |
 | [Checks](#checks-hub-runner) | `check_runs` em `queued` | worker e API | `hub-runner` | `created_at`, `id` |
 | [Estado do schema](#estado-do-schema-hub-runner) | escopos sem `scope_schema` em dia | ninguém: o runner acha | `hub-runner` | nome do escopo |
 | [Deploy](#deploy-hub-deployer) | `deployments` em `queued` | API | `hub-deployer` | `id`, um banco por vez |
@@ -50,19 +50,23 @@ andamento enquanto ele roda.
 
 - **Quem põe:** a API, ao gravar uma requisição em `awaiting_publish`: criar, corrigir (`PATCH`), reverter uma versão
   e corrigir um drift pela requisição.
-- **Pega:** a requisição mais antiga por `updated_at`, travada durante toda a publicação.
+- **Pega:** a requisição mais antiga por `updated_at` entre as que não estão esperando depois de uma falha
+  (`publish_retry_at` nulo ou já passado), travada durante toda a publicação.
 - **Trabalho:** gera o arquivo do changelog (`generation.generate`, com os `schema_facts` guardados na criação), faz o
   commit na branch `migration/<id>-<slug>` e o push (ver [Repositório de changelogs](git.md)).
 - **Sucesso:** `INSERT migrations` (um por commit) e o check na fila (`checks.enqueue`); a requisição vai para
   `awaiting_checks`. Se o arquivo gerado é igual a um commit que já existe (uma correção que não mudou nada), não há
   commit novo: vale a decisão ou o check que esse commit já tem.
 - **Falha** (`GitError`, `GenerationError`): a transação é desfeita, `requests.publish_error` guarda o erro e só a
-  primeira falha seguida vira o alerta `request.publish_failed`. A requisição continua em `awaiting_publish` e é
-  tentada de novo. Como `updated_at` muda, ela vai para o fim da fila e não trava as outras.
+  primeira falha seguida vira o alerta `request.publish_failed`. A requisição continua em `awaiting_publish`, soma uma
+  falha em `publish_failures` e só volta à fila em `publish_retry_at`: 30 s depois da primeira falha seguida, o dobro
+  a cada nova falha, até 10 min (`worker.retry_delay`). Enquanto ela espera, as outras seguem. Publicar com sucesso
+  zera as duas colunas.
+- **Laço:** a falha conta como "trabalhou", então o worker passa logo para a próxima da fila; a que falhou já está fora
+  dela. Sem nada para tentar agora (fila vazia ou só requisições esperando), o laço dorme. Com o GitHub fora, cada
+  requisição é tentada no máximo a cada 10 min, não sem parar.
 - **Push feito e commit no banco perdido** (o processo caiu entre os dois): na próxima tentativa o `INSERT migrations`
   tem `ON CONFLICT (request_id, commit_sha) DO NOTHING`, então o commit não é duplicado.
-- **Ponto de atenção:** a falha conta como "trabalhou" e o laço não dorme. Uma requisição que sempre falha é tentada de
-  novo na hora, sem espera (ver [Pontos em aberto](#pontos-em-aberto)).
 
 ## Checks (hub-runner)
 
@@ -73,11 +77,13 @@ andamento enquanto ele roda.
   `releases.recheck` (aprovar uma versão muda a `main` do escopo, e quem partia da `main` antiga é testado de novo).
 - **Rodada:** cada `enqueue` abre uma rodada nova (`check_runs.batch`, da sequência `check_run_batch_seq`). Hoje a
   rodada tem um check, no escopo da migration.
-- **Pega:** o check mais antigo; marca `running` e, se é o commit mais recente da requisição, ela vai de
-  `awaiting_checks` para `checking`.
+- **Pega:** o check mais antigo. Na mesma transação, antes de marcar `running`, pega um advisory lock de sessão do
+  check (`hashtext('hub-check')`, id) e só o solta depois de gravar o resultado: nenhum outro runner vê o check
+  `running` sem o lock preso. Se é o commit mais recente da requisição, ela vai de `awaiting_checks` para `checking`.
 - **Andamento:** cada passo grava em `check_runs.progress`, que o "check ao vivo" da tela lê.
 - **Fim:** numa transação que trava a migration (dois runners terminando a mesma rodada decidem um depois do outro),
-  grava `succeeded`, `failed` ou `error` e decide a requisição, se o commit e a rodada são os mais recentes:
+  grava `succeeded`, `failed` ou `error` (só se o check ainda está `running`) e decide a requisição, se o commit e a
+  rodada são os mais recentes:
 
   | Rodada | Requisição | Alerta |
   | --- | --- | --- |
@@ -85,10 +91,14 @@ andamento enquanto ele roda.
   | todos `succeeded` | `awaiting_dba` (entra na Fila do DBA, `awaiting_dba_since`) | `request.awaiting_dba` |
   | algum `error` (problema do hub) | volta para `awaiting_checks`, sem decisão; o DBA usa "testar agora" | — |
 
-- **Subida:** apaga os bancos `run_*` e os modelos pela metade que sobraram no `check-db` (`cleanup_leftovers`).
-- **Ponto de atenção:** não há recuperação dos `check_runs` em `running`. Se o runner cai no meio, o check fica
-  `running` para sempre, a requisição fica em `checking` e o "testar agora" é recusado (ver
-  [Pontos em aberto](#pontos-em-aberto)).
+- **Subida (`recover_interrupted`):** cada check `running` cujo lock está livre ficou órfão: o runner que o rodava
+  caiu, e o Postgres soltou o lock ao fechar a conexão. Ele vira `error` ("o runner parou no meio deste check") e a
+  rodada fecha pelas regras da tabela acima: sendo o commit e a rodada mais recentes, sem check faltando, a requisição
+  volta a `awaiting_checks` e o "testar agora" funciona de novo. Um check com o lock preso está sendo rodado agora por
+  outro runner e fica como está. O lock, e não um tempo limite, é o que decide: um check lento nunca é confundido com
+  um morto.
+- **Depois da recuperação:** apaga os bancos `run_*` (menos o de um check com o lock preso), `state_*` e os modelos
+  pela metade que sobraram no `check-db` (`cleanup_leftovers`).
 
 ## Estado do schema (hub-runner)
 
@@ -166,12 +176,9 @@ São duas filas em sequência, as duas no mesmo laço:
 
 ## Pontos em aberto
 
-Achados ao escrever este arquivo, ainda não corrigidos:
-
-- **Check preso em `running`:** o runner não recupera, na subida, os `check_runs` que ficaram em `running` quando ele
-  caiu. A requisição fica em `checking` e o "testar agora" responde 409. Hoje só se resolve com SQL.
-- **Publicação sem espera entre tentativas:** quando a publicação falha, o worker tenta de novo na volta seguinte, sem
-  dormir. Com o GitHub fora, isso vira um laço de tentativas seguidas.
+- **Modelo pela metade de outro runner:** na subida, o `cleanup_leftovers` apaga os `main_*_b` (modelo da `main` sendo
+  montado) sem saber se outro runner vivo está montando. O check desse runner vira `error` (não fica preso), mas o
+  trabalho se perde. Só acontece com mais de um runner.
 
 ---
 
