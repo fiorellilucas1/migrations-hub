@@ -112,7 +112,7 @@ Cria uma requisição e gera o arquivo do changelog na hora.
 }
 ```
 
-As operações vão num changeset só, na ordem da lista. Todas usam um change do Liquibase com rollback automático, então o modo guiado não pede o SQL de desfazer. A exceção é `set_default` sobre coluna que já tinha default: aí o changeset ganha um `rollback` explícito, com o inverso de todas as operações e o default anterior (ver "Estado do schema por escopo" em `arquitetura.md`). `table` é sempre `schema.tabela` em minúsculas; nomes de coluna, índice e restrição seguem a mesma regra (até 63 caracteres).
+As operações vão num changeset só, na ordem da lista. Todas usam um change do Liquibase com rollback automático, então o modo guiado não pede o SQL de desfazer. A exceção é `set_default` sobre coluna que já tinha default: aí o changeset ganha um `rollback` explícito, com o inverso de todas as operações e o default anterior (ver [Estado do schema por escopo](arquitetura/runner.md#estado-do-schema-por-escopo)). `table` é sempre `schema.tabela` em minúsculas; nomes de coluna, índice e restrição seguem a mesma regra (até 63 caracteres).
 
 | `type` | Campos | Change do Liquibase |
 | --- | --- | --- |
