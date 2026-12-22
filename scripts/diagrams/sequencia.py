@@ -1,8 +1,8 @@
 """O fluxo do hub em sequência, etapa por etapa. As etapas (STEPS) são a fonte única das duas saídas:
 
     python3 scripts/diagrams/sequencia.py > docs/img/sequencia.svg             # imagem (SVG)
-    python3 scripts/diagrams/sequencia.py --mermaid > docs/img/sequencia.mmd   # Mermaid: o Notion e o GitHub
-                                                                               # desenham como diagrama, com zoom
+    python3 scripts/diagrams/sequencia.py --mermaid > docs/img/sequencia.mmd   # Mermaid: colado em docs/arquitetura/fluxo.md,
+                                                                               # que o GitHub desenha como diagrama, com zoom
 """
 import re
 import sys

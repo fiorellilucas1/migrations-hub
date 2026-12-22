@@ -48,7 +48,7 @@ web/                        front (React + Vite + TypeScript)
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
 scripts/                    test.sh, as provas com o Liquibase, set-baseline.sh (v0 de arquivo) e ddl dos diagramas
-docs/                       esta documentação
+docs/                       esta documentação; arquitetura.md é o mapa e arquitetura/ tem um arquivo por parte
 ```
 
 ## Variáveis de ambiente
@@ -134,6 +134,7 @@ docker compose exec -e HUB_COOKIE_SECURE=false hub-api pytest
 2. Escreva em SQL formatado do Liquibase, com `--changeset hub:0006-<slug>` e `--rollback`.
 3. Inclua o arquivo no fim de [`db.changelog-master.yaml`](../db/changelog/db.changelog-master.yaml).
 4. Nunca edite um changeset já aplicado. O Liquibase recusa por checksum, e o `scripts/check-hub-changelog.sh` testa isso.
+5. Tabela nova ganha um `COMMENT ON TABLE` na mesma migration. Depois, gere de novo o ERD em [Banco do hub](arquitetura/banco.md) (tabela nova também entra num domínio do `scripts/diagrams/erd.py`).
 
 **Convenções:**
 - nomes em inglês, tabelas em `snake_case` e no plural;

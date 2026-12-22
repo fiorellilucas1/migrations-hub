@@ -48,7 +48,7 @@ docker compose logs --tail 50 hub-api
 
 | Documento | Conteúdo |
 | --- | --- |
-| [Arquitetura (resumo)](docs/arquitetura.md) | Componentes, ciclo da requisição, fluxo do runner e onde está cada parte no código. A documentação completa da arquitetura é a página do Notion "Hub de migrations: arquitetura" |
+| [Arquitetura](docs/arquitetura.md) | O mapa: as peças, as filas entre elas e onde está cada parte no código. O detalhe de cada parte está em [`docs/arquitetura/`](docs/arquitetura/). É a fonte de verdade da arquitetura |
 | [API](docs/api.md) | Autenticação, papéis, erros e cada rota implementada, com exemplos |
 | [Uso e testes manuais](docs/uso.md) | Subir, entrar como dev e como DBA, cenários passo a passo, onde olhar e problemas comuns |
 | [Desenvolvimento](docs/desenvolvimento.md) | Estrutura do código, variáveis de ambiente, testes, mudar o schema, a API ou o lint |
