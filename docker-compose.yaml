@@ -37,6 +37,27 @@ services:
       - ./db/changelog:/liquibase/changelog:ro
     command: ["update"]
 
+  # Cria os usuários de login dos serviços (db/roles.sql) e termina. Roda a cada `up`, depois das migrations.
+  hub-roles:
+    image: postgres:16
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: hub-db
+      PGDATABASE: ${HUB_DB_NAME}
+      PGUSER: ${HUB_DB_USER}
+      PGPASSWORD: ${HUB_DB_PASSWORD}
+      HUB_API_DB_PASSWORD: ${HUB_API_DB_PASSWORD:?preencha no .env}
+      HUB_PUBLISHER_DB_PASSWORD: ${HUB_PUBLISHER_DB_PASSWORD:?preencha no .env}
+      HUB_CHECKER_DB_PASSWORD: ${HUB_CHECKER_DB_PASSWORD:?preencha no .env}
+      HUB_DEPLOYER_DB_PASSWORD: ${HUB_DEPLOYER_DB_PASSWORD:?preencha no .env}
+      HUB_NOTIFIER_DB_PASSWORD: ${HUB_NOTIFIER_DB_PASSWORD:?preencha no .env}
+    volumes:
+      - ./db/roles.sql:/roles.sql:ro
+    command: ["psql", "-q", "-f", "/roles.sql"]
+    restart: "no"
+
   # Seed de desenvolvimento: usuários do time e bancos de destino fictícios. Roda a cada `up`, depois das
   # migrations; o arquivo é idempotente e atualiza os usuários (ON CONFLICT DO UPDATE). Os testes trocam
   # o arquivo por HUB_SEED_FILE=./db/seed/test_seed.sql.
@@ -60,8 +81,10 @@ services:
     depends_on:
       hub-seed:
         condition: service_completed_successfully
+      hub-roles:
+        condition: service_completed_successfully
     environment:
-      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_DATABASE_URL: postgresql://hub_api:${HUB_API_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       HUB_SESSION_SECRET: ${HUB_SESSION_SECRET}
       HUB_AUTH_MODE: ${HUB_AUTH_MODE:-dev}
       HUB_DEV_USER_GITHUB_ID: ${HUB_DEV_USER_GITHUB_ID:-}
@@ -115,10 +138,10 @@ services:
     build: backend
     command: ["python", "-m", "app.worker"]
     depends_on:
-      hub-migrate:
+      hub-roles:
         condition: service_completed_successfully
     environment:
-      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_DATABASE_URL: postgresql://hub_publisher:${HUB_PUBLISHER_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       HUB_GIT_PROVIDER: ${HUB_GIT_PROVIDER:-local}
       HUB_GIT_GITHUB_REPO: ${HUB_GIT_GITHUB_REPO:-}
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
@@ -134,10 +157,10 @@ services:
     build: backend
     command: ["python", "-m", "app.notifier"]
     depends_on:
-      hub-migrate:
+      hub-roles:
         condition: service_completed_successfully
     environment:
-      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_DATABASE_URL: postgresql://hub_notifier:${HUB_NOTIFIER_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-}
       HUB_DISCORD_BOT_TOKEN: ${HUB_DISCORD_BOT_TOKEN:-}
       HUB_DISCORD_GUILD_ID: ${HUB_DISCORD_GUILD_ID:-}
@@ -167,12 +190,12 @@ services:
       context: backend
       dockerfile: runner.Dockerfile
     depends_on:
-      hub-migrate:
+      hub-roles:
         condition: service_completed_successfully
       check-db:
         condition: service_healthy
     environment:
-      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_DATABASE_URL: postgresql://hub_checker:${HUB_CHECKER_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       # Só lê: com o repositório no GitHub, o volume é o espelho. Sem a chave do GitHub aqui.
       HUB_GIT_PROVIDER: local
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
@@ -200,12 +223,12 @@ services:
     depends_on:
       check-db:
         condition: service_healthy
-      hub-migrate:
+      hub-roles:
         condition: service_completed_successfully
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      HUB_DATABASE_URL: postgresql://${HUB_DB_USER}:${HUB_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
+      HUB_DATABASE_URL: postgresql://hub_deployer:${HUB_DEPLOYER_DB_PASSWORD}@hub-db:5432/${HUB_DB_NAME}
       # Só lê: com o repositório no GitHub, o volume é o espelho. Sem a chave do GitHub aqui.
       HUB_GIT_PROVIDER: local
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git

@@ -17,7 +17,7 @@ Estado atual: o fluxo inteiro funciona de ponta a ponta, com bancos de destino l
 cp .env.example .env
 ```
 
-No `.env`, preencha `HUB_DB_PASSWORD`, `HUB_SESSION_SECRET` e `HUB_CHECK_DB_PASSWORD`. Depois:
+No `.env`, preencha `HUB_DB_PASSWORD`, as cinco senhas `HUB_*_DB_PASSWORD` dos serviços, `HUB_SESSION_SECRET` e `HUB_CHECK_DB_PASSWORD`. Depois:
 
 ```bash
 docker compose up -d --build
@@ -39,7 +39,7 @@ docker compose up -d --build
 conferir: 
 
 docker compose ps -a
-Esperado: hub-migrate e hub-seed em Exited (0) e os outros 8 em Up. Se algo estiver errado,chama o claude
+Esperado: hub-migrate, hub-roles e hub-seed em Exited (0) e os outros 8 em Up. Se algo estiver errado,chama o claude
 
 docker compose logs --tail 50 hub-api
 
