@@ -135,6 +135,51 @@ def test_mudanca_de_tipo_que_cabe_no_tipo_antigo_fica_amarela(hub, provider, rcf
     assert row["color"] == "yellow", row["reasons"]
 
 
+@pytest.mark.parametrize("ddl, what", [
+    ("ALTER TABLE iam.feng_person ALTER COLUMN email DROP NOT NULL;"
+     "INSERT INTO iam.feng_person (name) VALUES ('sem email');", "NOT NULL de iam.feng_person.email"),
+    ("ALTER TABLE iam.feng_person DROP CONSTRAINT uq_person_email;"
+     "UPDATE iam.feng_person SET email = 'p1@x.com' WHERE id = 2;", "uq_person_email"),
+    ("ALTER TABLE iam.feng_person DROP CONSTRAINT ck_person_document;"
+     "UPDATE iam.feng_person SET document = 'abc' WHERE id = 1;", "ck_person_document"),
+    ("ALTER TABLE loy.feng_subscription DROP CONSTRAINT fk_subscription_plan;"
+     "INSERT INTO loy.feng_subscription (person_id, plan_id, started_at) VALUES (1, 99, '2026-01-01');",
+     "fk_subscription_plan"),
+    ("ALTER TABLE iam.feng_external_user DROP CONSTRAINT feng_external_user_pkey;"
+     "UPDATE iam.feng_external_user SET id = 1 WHERE id = 2;", "feng_external_user_pkey"),
+])
+def test_constraint_que_os_dados_nao_aceitam_de_volta_fica_vermelha(hub, provider, rcfg, tdb, ddl, what):  # noqa: F811
+    run(tdb["target"], ddl)
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "red"
+    assert any(what in r and "não passam" in r for r in row["reasons"]), row["reasons"]
+    assert fixes(hub, tdb) == []
+
+
+def test_constraint_apagada_com_dados_bons_fica_amarela(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE iam.feng_person DROP CONSTRAINT uq_person_email, DROP CONSTRAINT ck_person_document;"
+                       "ALTER TABLE loy.feng_subscription DROP CONSTRAINT fk_subscription_plan;")
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "yellow", row["reasons"]
+
+
+def test_rename_de_coluna_usada_em_check_fica_amarelo(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE loy.feng_subscription RENAME COLUMN started_at TO start_date;")
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "yellow", row["reasons"]
+
+
+def test_funcao_de_event_trigger_fica_vermelha(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "CREATE FUNCTION iam.fn_ev() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN END $$;"
+                       "CREATE EVENT TRIGGER trg_ev ON ddl_command_end EXECUTE FUNCTION iam.fn_ev();")
+    try:
+        row = compare(hub, provider, rcfg, tdb)
+        assert row["color"] == "red"
+        assert any("trg_ev" in r for r in row["reasons"]), row["reasons"]
+    finally:
+        run(tdb["target"], "DROP EVENT TRIGGER trg_ev;")
+
+
 def test_tabela_apagada_fica_vermelha(hub, provider, rcfg, tdb):  # noqa: F811
     run(tdb["target"], "DROP TABLE loy.feng_plan CASCADE;")
     row = compare(hub, provider, rcfg, tdb)
