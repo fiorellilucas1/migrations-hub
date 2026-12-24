@@ -119,6 +119,30 @@ def test_sem_volta_vira_vermelho(lab, case):
     assert not ok or diffs or s.unsupported, "era para não voltar igual (alerta vermelho)"
 
 
+ACEITA = ["extensao_com_indice", "dominio_aplicado", "funcao_retorno_mudou", "enum_valor_novo", "enum_valor_renomeado",
+          "particao_nova", "particao_default", "tabela_nova_bigserial", "detach_particao", "parametros_de_tabela",
+          "replica_identity", "statistics_e_storage", "unlogged", "collation", "rls_com_policy",
+          "estatistica_estendida", "indice_particionado", "exclusion"]
+
+
+@pytest.mark.parametrize("case", ACEITA)
+def test_manter_leva_o_esperado_ate_o_banco(lab, case):
+    """O SQL do "Manter no banco" (accept) rodado no esperado dá o banco com o drift."""
+    real, keep = f"drift_real_{lab.tag}_{case}"[:63], f"drift_keep_{lab.tag}_{case}"[:63]
+    lab.create(real, lab.names["base"])
+    try:
+        ok, err = lab.run_sql(real, (VOLTA | VERMELHO)[case])
+        assert ok, err
+        s = drift.script(drift.compare(lab.dump(real), lab.esp_dump), "accept")
+        lab.create(keep, lab.names["base"])
+        ok, err = lab.run_sql(keep, s.sql)
+        assert not s.unsupported and ok, f"{s.unsupported} {err}\n{s.sql}"
+        assert schema_catalog.compare(lab.catalog(real), lab.catalog(keep)) == [], s.sql
+    finally:
+        lab.drop(keep)
+        lab.drop(real)
+
+
 def test_catalogo_ve_o_que_o_drift_mudou(lab):
     """O juiz também enxerga cada cenário: o real com o drift difere do esperado (menos no sem_drift)."""
     real = f"drift_cat_{lab.tag}"

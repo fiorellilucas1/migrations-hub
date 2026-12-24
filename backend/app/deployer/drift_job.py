@@ -375,10 +375,11 @@ def _catalog(rcfg: RunnerConfig, db: str) -> schema_catalog.Snapshot:
     return {k: v for k, v in snap.items() if not any(k[1] == s or k[1].startswith(f"{s}.") for s in IGNORE_SCHEMAS)}
 
 
-_DROP_TABLE = re.compile(r"^DROP TABLE (?:IF EXISTS )?([^\s;]+)", re.M)
-_DROP_COLUMN = re.compile(r"^ALTER TABLE (?:ONLY )?([^\s;]+) DROP COLUMN (?:IF EXISTS )?([^\s;]+)", re.M)
-_ADD_COLUMN = re.compile(r"^ALTER TABLE (?:ONLY )?([^\s;]+) ADD COLUMN ([^\s;]+)", re.M)
 _NAME = r'(?:"(?:[^"]|"")*"|[^\s;."]+)'
+_QUALIFIED = rf"{_NAME}(?:\.{_NAME})?"
+_DROP_TABLE = re.compile(rf"^DROP TABLE (?:IF EXISTS )?({_QUALIFIED})", re.M)
+_DROP_COLUMN = re.compile(rf"^ALTER TABLE (?:ONLY )?({_QUALIFIED}) DROP COLUMN (?:IF EXISTS )?({_NAME})", re.M)
+_ADD_COLUMN = re.compile(rf"^ALTER TABLE (?:ONLY )?({_QUALIFIED}) ADD COLUMN ({_NAME})", re.M)
 _ALTER_TYPE = re.compile(rf"^ALTER TABLE (?:ONLY )?({_NAME}\.{_NAME}) ALTER COLUMN ({_NAME}) TYPE (.+?) USING .+;$", re.M)
 
 
