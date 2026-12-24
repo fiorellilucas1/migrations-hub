@@ -34,8 +34,8 @@ from psycopg.types.json import Jsonb
 from .. import alerts, drift, heartbeat, lint_rules, schema_catalog
 from ..drift_keep import keep_request
 from ..git import GitProvider
+from ..runner import checkdb, schema
 from ..runner import lint as lint_mod
-from ..runner import schema
 from ..runner.run import DEFAULT_BASELINE, BaselineSource, RunnerConfig, build_template, choose_baseline
 from . import targets
 from .run import LOCK, LOG_LIMIT, UNLOCK, redact
@@ -344,7 +344,7 @@ def expected_template(hub: Connection, provider: GitProvider, rcfg: RunnerConfig
                       client: str, versions: list[int], src: BaselineSource) -> str:
     tag = hashlib.sha1(",".join(map(str, versions)).encode()).hexdigest()[:8]
     prefix = f"drift_t{target_database_id}_"
-    return build_template(rcfg, hub, provider, client, src, prefix, f"{prefix}{src.digest[:10]}_{tag}",
+    return build_template(rcfg, hub, provider, client, src, prefix, f"{prefix}u{src.digest[:10]}_{tag}",
                           versions=versions)
 
 
@@ -356,17 +356,22 @@ def strip_event_triggers(dump: str) -> str:
     return _EVENT_TRIGGER.sub("", dump)
 
 
-def _psql(rcfg: RunnerConfig, db: str, text: str) -> tuple[bool, str]:
+def _psql(rcfg: RunnerConfig, db: str, text: str, restore: bool = False) -> tuple[bool, str]:
+    """Roda no check-db como `hub_check`. `restore`: como `hub_restore`, para recriar um schema (ver checkdb.py)."""
+    user, password = ((rcfg.check_user, rcfg.check_password) if restore
+                      else (checkdb.SQL_USER, rcfg.sql_password))
+    env = {**os.environ, "PGPASSWORD": password}
+    if restore:
+        env["PGOPTIONS"] = f"-c role={checkdb.RESTORE_ROLE}"
     r = subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", rcfg.check_host, "-p",
-                        str(rcfg.check_port), "-U", rcfg.check_user, "-d", db],
-                       input=text, text=True, capture_output=True, timeout=rcfg.step_timeout * 5,
-                       env={**os.environ, "PGPASSWORD": rcfg.check_password})
+                        str(rcfg.check_port), "-U", user, "-d", db],
+                       input=text, text=True, capture_output=True, timeout=rcfg.step_timeout * 5, env=env)
     return r.returncode == 0, r.stderr.strip()
 
 
 def _catalog(rcfg: RunnerConfig, db: str) -> schema_catalog.Snapshot:
-    with psycopg.connect(host=rcfg.check_host, port=rcfg.check_port, user=rcfg.check_user,
-                         password=rcfg.check_password, dbname=db, row_factory=dict_row) as c:
+    with psycopg.connect(host=rcfg.check_host, port=rcfg.check_port, user=checkdb.SQL_USER,
+                         password=rcfg.sql_password, dbname=db, row_factory=dict_row) as c:
         snap = schema_catalog.snapshot(c)
     return {k: v for k, v in snap.items() if not any(k[1] == s or k[1].startswith(f"{s}.") for s in IGNORE_SCHEMAS)}
 
@@ -427,8 +432,7 @@ def run(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, job: dict, t
         out.log.append(out.reasons[-1])
         return
     expected_db = expected_template(hub, provider, rcfg, job["target_database_id"], job["client"], out.versions, src)
-    expected = schema.snapshot(host=rcfg.check_host, port=rcfg.check_port, user=rcfg.check_user,
-                               password=rcfg.check_password, database=expected_db, comments=True, raw=True)
+    expected = schema.snapshot(**rcfg.sql_login(expected_db), comments=True, raw=True)
     photo = strip_event_triggers(schema.snapshot(host=target.host, port=target.port, user=target.user,
                                                  password=target.password, database=target.database,
                                                  comments=True, raw=True, exclude_schemas=IGNORE_SCHEMAS))
@@ -446,11 +450,13 @@ def run(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, job: dict, t
 
     fix = f"drift_fix_{job['id']}_{uuid.uuid4().hex[:6]}"
     with rcfg.admin_conn() as admin:
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(fix)))
+        checkdb.create_database(admin, fix, rcfg.sql_password)
     try:
-        ok, err = _psql(rcfg, fix, photo)
+        ok, err = _psql(rcfg, fix, photo, restore=True)
         if not ok:
             raise RuntimeError(f"a foto do banco não restaurou na cópia: {err[-2000:]}")
+        checkdb.hand_over(host=rcfg.check_host, port=rcfg.check_port, user=rcfg.check_user,
+                          password=rcfg.check_password, database=fix)
         ok, err = _psql(rcfg, fix, s.sql) if s.sql else (True, "")
         if not ok:
             out.reasons.append(f"o SQL de volta falhou na cópia: {err[-1000:]}")
