@@ -44,13 +44,31 @@ Bancos no `check-db`:
 
 | Banco | O que é | Quando muda |
 | --- | --- | --- |
-| `baseline_<sha256>` | a v0 restaurada (modelo, sem conexões) | um por conteúdo de v0 |
-| `main_<escopo>_<v0>_v<N>` | a v0 + as versões até a N que valem para o escopo (modelo) | quando entra versão nova ou a v0 muda; o antigo do escopo é apagado |
+| `baseline_u<sha256>` | a v0 restaurada (modelo, sem conexões) | um por conteúdo de v0 |
+| `main_<escopo>_u<v0>_v<N>` | a v0 + as versões até a N que valem para o escopo (modelo) | quando entra versão nova ou a v0 muda; o antigo do escopo é apagado |
 | `run_<id>` | o banco de um check, copiado do modelo do escopo | apagado no fim do check |
 
 O check copia o modelo e roda `update` das versões mesmo assim: se entrou uma versão depois que o modelo foi montado,
 ela é aplicada ali, e o modelo novo é montado na próxima vez. Depois aplica só o changeset da requisição. O estado do
 schema (`hub.scope_schema`) é lido do mesmo modelo.
+
+### Quem roda o SQL no `check-db`
+
+O SQL de uma requisição roda antes de qualquer aprovação, então nunca como superusuário
+([`checkdb.py`](../../backend/app/runner/checkdb.py)):
+
+| Usuário | Para quê |
+| --- | --- |
+| `postgres` | criar e apagar bancos, cuidar dos outros dois usuários e restaurar schemas |
+| `hub_restore` | superusuário sem login: a v0 e a foto do drift são restauradas com ele, porque event trigger e extensão exigem superusuário |
+| `hub_check` | usuário comum: o Liquibase (main e requisição) e o SQL de volta do drift |
+
+Depois de restaurar, a posse de tudo passa para o `hub_check` (event trigger, foreign data wrapper e publicação ficam
+com o `postgres`). Ele não é dono de nenhum banco. A senha dele sai de `HUB_CHECK_DB_PASSWORD`.
+
+Por isso o check reprova uma migration que precise de superusuário: `CREATE EXTENSION` de extensão não confiável,
+`CREATE EVENT TRIGGER`, `CREATE ROLE`, `ALTER SYSTEM` ou `COPY ... TO PROGRAM`. Uma versão que já está na `main` com
+um comando desses impede montar o modelo do escopo.
 
 ---
 
