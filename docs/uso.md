@@ -15,10 +15,13 @@ cd ~/repos-github/migrations-hub
 cp .env.example .env
 ```
 
-No `.env`, preencha as três senhas. Pode gerar cada uma com `openssl rand -hex 32`:
+No `.env`, preencha as senhas. Pode gerar cada uma com `openssl rand -hex 32`:
 - `HUB_DB_PASSWORD`
 - `HUB_SESSION_SECRET`, com pelo menos 32 caracteres
 - `HUB_CHECK_DB_PASSWORD`
+
+E uma senha para o usuário de cada serviço no banco do hub (só letras e números, `openssl rand -hex 16`):
+- `HUB_API_DB_PASSWORD`, `HUB_PUBLISHER_DB_PASSWORD`, `HUB_CHECKER_DB_PASSWORD`, `HUB_DEPLOYER_DB_PASSWORD` e `HUB_NOTIFIER_DB_PASSWORD`
 
 E a chave que cifra as senhas dos bancos de destino, que não se troca depois (trocar obriga a cadastrar a senha de cada banco de novo):
 
