@@ -798,7 +798,7 @@ O deployer compara o schema de cada banco com o que ele deveria ter: a v0 do esc
 Com diferença, ele gera o SQL que volta ao esperado e testa numa cópia descartável (a foto do banco restaurada no `check-db`):
 
 - **amarelo**: a cópia fica igual ao esperado (conferido pelo catálogo) e a volta não perde dados;
-- **vermelho**: a volta falha, não fica igual, não tem SQL para algum objeto, ou perde dados (tabela ou coluna apagada no banco, ou a volta apagaria uma tabela ou coluna com dados). Os motivos aparecem na tela; um DBA analisa.
+- **vermelho**: a volta falha, não fica igual, não tem SQL para algum objeto, ou perde dados (tabela ou coluna apagada no banco, a volta apagaria uma tabela ou coluna com dados, ou mudaria o tipo de uma coluna cortando ou arredondando algum valor). Os motivos aparecem na tela; um DBA analisa.
 
 Banco de escopo sem v0 registrada não é comparado (**sem v0**): sem ela não há esperado, e a baseline padrão de desenvolvimento daria drift falso. Registre a v0 em Gestão → Escopos.
 
