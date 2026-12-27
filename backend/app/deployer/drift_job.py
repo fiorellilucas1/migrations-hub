@@ -12,8 +12,9 @@ Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quand
 6. no amarelo, abre a correção do banco (`hub.drift_fixes`); um DBA aprova e `fix_one` compara de novo, roda o SQL
    no banco (se ainda for o mesmo) e compara depois.
 
-Perde dados (vermelho): a tabela ou coluna sumiu do banco (a volta recria vazia) ou a volta apaga uma tabela ou
-coluna que tem dados no banco (conferido com SELECT só leitura). Nada roda no banco de destino além disso.
+Perde dados (vermelho): a tabela ou coluna sumiu do banco (a volta recria vazia), a volta apaga uma tabela ou coluna
+que tem dados no banco, ou a volta muda o tipo de uma coluna e algum valor não sobrevive (cortado, arredondado, sem a
+hora). Conferido no banco com SELECT só leitura. Nada roda no banco de destino além disso.
 """
 from __future__ import annotations
 
@@ -374,6 +375,8 @@ def _catalog(rcfg: RunnerConfig, db: str) -> schema_catalog.Snapshot:
 _DROP_TABLE = re.compile(r"^DROP TABLE (?:IF EXISTS )?([^\s;]+)", re.M)
 _DROP_COLUMN = re.compile(r"^ALTER TABLE (?:ONLY )?([^\s;]+) DROP COLUMN (?:IF EXISTS )?([^\s;]+)", re.M)
 _ADD_COLUMN = re.compile(r"^ALTER TABLE (?:ONLY )?([^\s;]+) ADD COLUMN ([^\s;]+)", re.M)
+_NAME = r'(?:"(?:[^"]|"")*"|[^\s;."]+)'
+_ALTER_TYPE = re.compile(rf"^ALTER TABLE (?:ONLY )?({_NAME}\.{_NAME}) ALTER COLUMN ({_NAME}) TYPE (.+?) USING .+;$", re.M)
 
 
 def data_loss(items: list[drift.Item], target: targets.Target) -> list[str]:
@@ -387,11 +390,13 @@ def data_loss(items: list[drift.Item], target: targets.Target) -> list[str]:
                 reasons.append(f"a coluna {table}.{col} foi apagada no banco: a volta recria vazia")
     drops = [(it, t, None) for it in items for t in _DROP_TABLE.findall(it.revert_sql or "")]
     drops += [(it, t, c) for it in items for t, c in _DROP_COLUMN.findall(it.revert_sql or "")]
-    if not drops:
+    casts = [m for it in items for m in _ALTER_TYPE.findall(it.revert_sql or "")]
+    if not drops and not casts:
         return reasons
     with psycopg.connect(host=target.host, port=target.port, dbname=target.database, user=target.user,
                          password=target.password, connect_timeout=10, autocommit=True,
-                         options="-c default_transaction_read_only=on -c statement_timeout=10000") as conn:
+                         # search_path vazio: o format_type devolve o tipo com o schema, como o pg_dump escreve
+                         options="-c default_transaction_read_only=on -c statement_timeout=10000 -c search_path=") as conn:
         for _, table, col in drops:
             what = f"{table}.{col}" if col else table
             query = (f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {col} IS NOT NULL)" if col
@@ -403,7 +408,27 @@ def data_loss(items: list[drift.Item], target: targets.Target) -> list[str]:
                 continue
             if has_rows:
                 reasons.append(f"a volta apaga {'a coluna' if col else 'a tabela'} {what}, que tem dados no banco")
+        for table, col, new_type in casts:
+            why = _lossy_cast(conn, table, col, new_type)
+            if why:
+                reasons.append(why)
     return reasons
+
+
+def _lossy_cast(conn: Connection, table: str, col: str, new_type: str) -> str | None:
+    """O motivo de vermelho se algum valor de `table.col` não sobrevive à mudança para `new_type`: convertido e
+    convertido de volta para o tipo que está no banco, tem que dar o mesmo texto. None: nenhum valor muda."""
+    what = f"{table}.{col}"
+    try:
+        current = conn.execute("""SELECT format_type(atttypid, atttypmod) FROM pg_attribute
+                                  WHERE attrelid = %s::regclass AND quote_ident(attname) = %s""",
+                               (table, col)).fetchone()[0]
+        query = (f"SELECT EXISTS (SELECT 1 FROM {table} "
+                 f"WHERE (({col}::{new_type})::{current})::text IS DISTINCT FROM {col}::text)")
+        changes = conn.execute(sql.SQL(query)).fetchone()[0]   # nomes e tipos vêm do catálogo, já citados
+    except (psycopg.Error, TypeError) as e:                   # TypeError: a coluna não está no banco com esse nome
+        return f"não deu para conferir se a mudança de tipo de {what} altera dados ({type(e).__name__})"
+    return f"a volta muda o tipo de {what} para {new_type} e altera dados que estão no banco" if changes else None
 
 
 def _item(it: drift.Item) -> dict[str, Any]:

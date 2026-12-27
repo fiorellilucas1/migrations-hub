@@ -111,6 +111,30 @@ def test_coluna_apagada_fica_vermelha(hub, provider, rcfg, tdb):  # noqa: F811
     assert any("sector" in r and "apagada" in r for r in row["reasons"]), row["reasons"]
 
 
+@pytest.mark.parametrize("ddl, column", [
+    ("ALTER TABLE iam.feng_external_user ALTER COLUMN username TYPE varchar(200);"
+     "UPDATE iam.feng_external_user SET username = repeat('a', 150);", "username"),                  # cortaria
+    ("ALTER TABLE loy.feng_plan ALTER COLUMN price TYPE numeric(12,4);"
+     "UPDATE loy.feng_plan SET price = 10.1234;", "price"),                                          # arredondaria
+    ("ALTER TABLE iam.feng_person ALTER COLUMN birth_date TYPE timestamp;"
+     "UPDATE iam.feng_person SET birth_date = birth_date + interval '13 hours';", "birth_date"),     # perderia a hora
+    ("ALTER TABLE loy.feng_plan ALTER COLUMN price DROP DEFAULT; ALTER TABLE loy.feng_plan ALTER COLUMN price TYPE text;"
+     "UPDATE loy.feng_plan SET price = 'grátis';", "price"),                                         # nem converte
+])
+def test_mudanca_de_tipo_que_altera_dados_fica_vermelha(hub, provider, rcfg, tdb, ddl, column):  # noqa: F811
+    run(tdb["target"], ddl)
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "red"
+    assert any(column in r and "altera" in r for r in row["reasons"]), row["reasons"]
+    assert fixes(hub, tdb) == []
+
+
+def test_mudanca_de_tipo_que_cabe_no_tipo_antigo_fica_amarela(hub, provider, rcfg, tdb):  # noqa: F811
+    run(tdb["target"], "ALTER TABLE loy.feng_plan ALTER COLUMN price TYPE numeric(12,4);")   # 99.9000 volta a 99.90
+    row = compare(hub, provider, rcfg, tdb)
+    assert row["color"] == "yellow", row["reasons"]
+
+
 def test_tabela_apagada_fica_vermelha(hub, provider, rcfg, tdb):  # noqa: F811
     run(tdb["target"], "DROP TABLE loy.feng_plan CASCADE;")
     row = compare(hub, provider, rcfg, tdb)
