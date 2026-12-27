@@ -367,7 +367,7 @@ function Row({ e, connected, ask }: { e: LocalEnv; connected: boolean; ask: (cal
         <div className="le-error">
           <div className="code-box"><pre className="code">{e.error}</pre><CopyButton text={e.error} label="Copiar o erro" /></div>
           <div className="row spread">
-            <span className="muted">{!e.steps.length || !e.port ? "" : `O banco ficou de pé em ${e.version}, dá para conectar e olhar. ${e.status === "failed" ? "Tentar de novo" : "Atualizar"} continua de onde parou.`}</span>
+            <span className="muted">{!e.steps.length || !e.port ? "" : `O banco ficou de pé em ${e.version}, dá para conectar e olhar. ${e.status === "failed" ? "Tentar de novo" : "Atualizar"} continua de onde parou. Se o que você fez na mão conflita com a versão, use Recriar do zero.`}</span>
             {e.has_log && <button type="button" onClick={() => {
               if (log !== null) { setLog(null); return; }
               api.localEnvLog(e.id).then((r) => setLog(r.log)).catch((x) => setLog((x as Error).message));
@@ -376,6 +376,7 @@ function Row({ e, connected, ask }: { e: LocalEnv; connected: boolean; ask: (cal
           {log !== null && <pre className="code le-log">{log}</pre>}
         </div>
       )}
+      {e.note && <p className="alert ok">{e.note}</p>}
       {open && <Detail e={e} off={off || isBusy(e)} onUpdate={act("update")} onCheck={act("check")} onRecreate={() => {
         if (window.confirm(`Recriar ${e.name} do zero? Os dados e o que você mudou na mão se perdem. Ele volta com a v0 e as versões de agora, na mesma porta se ela estiver livre.`)) act("recreate")();
       }} />}

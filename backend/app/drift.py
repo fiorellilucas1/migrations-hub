@@ -795,6 +795,23 @@ def _compare(photo: str, expected: str, ignore: list[str] | None = None,
     return items
 
 
+def _atoms(dump: str) -> set[tuple[str, str, str]]:
+    """O schema em pedaços independentes: cada linha de um CREATE TABLE (coluna, constraint) e cada outro bloco."""
+    out = set()
+    for b in parse(dump):
+        name = f"{b.schema}.{b.name}"
+        lines = canonical(equivalent_form(b.ddl)).splitlines() if b.type == "TABLE" else [equivalent_form(b.ddl)]
+        out |= {(b.type, name, line.strip()) for line in lines}
+    return out
+
+
+def already_there(photo: str, before: str, after: str) -> bool:
+    """O banco já tem tudo o que uma versão muda (de `before` para `after`)? Outras diferenças do banco não importam.
+    Versão que não muda schema (só dados) nunca está "lá": não dá para saber."""
+    db, a, b = _atoms(photo), _atoms(before), _atoms(after)
+    return a != b and b - a <= db and not (a - b) & db
+
+
 @dataclass(frozen=True)
 class Script:
     sql: str                      # o SQL de todos os itens, na ordem de aplicar

@@ -609,6 +609,36 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /local-agent/jobs/{job_id}/already:
+    post:
+      tags: [local]
+      operationId: localAgentAlready
+      summary: O container já tem o que uma versão faz?
+      description: O agente pergunta quando uma versão falha. Compara o `pg_dump` do container com o do esperado antes e depois dela.
+      security:
+        - localAgentKey: []
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocalAlready" }
+      responses:
+        "200":
+          description: A resposta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [already]
+                properties:
+                  already: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /local-agent/jobs/{job_id}/result:
     post:
       tags: [local]
@@ -3805,10 +3835,11 @@ components:
         name: { type: string, enum: [postgres, v0, versions, verify] }
         status: { type: string, enum: [pending, running, passed, failed] }
         detail: { type: [string, "null"], examples: ["WL 41, 5 de 12"] }
+        note: { type: [string, "null"], description: O que a pessoa precisa saber mesmo dando certo. }
 
     LocalEnv:
       type: object
-      required: [id, name, scope, mirrors, status, port, database, version, target_version, behind, steps, error, has_log, created_at]
+      required: [id, name, scope, mirrors, status, port, database, version, target_version, behind, steps, note, error, has_log, created_at]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { type: string, examples: [flamengo-local-stg] }
@@ -3824,6 +3855,9 @@ components:
         target_version: { type: string, description: O par WL.X pedido na criação. }
         behind: { type: integer, description: Versões que faltam entrar. }
         steps: { type: array, items: { $ref: "#/components/schemas/LocalStep" } }
+        note:
+          type: [string, "null"]
+          description: Um aviso do último pedido que deu certo (a versão que já estava no banco e só foi marcada como aplicada).
         error: { type: [string, "null"], description: Por que o último pedido falhou. }
         has_log: { type: boolean }
         created_at: { $ref: "#/components/schemas/Timestamp" }
@@ -3980,6 +4014,15 @@ components:
       required: [canceled]
       properties:
         canceled: { type: boolean }
+
+    LocalAlready:
+      type: object
+      additionalProperties: false
+      required: [photo, before, after]
+      properties:
+        photo: { type: string, description: O pg_dump do container. }
+        before: { type: string, description: O pg_dump do esperado sem a versão. }
+        after: { type: string, description: O pg_dump do esperado com a versão. }
 
     LocalResult:
       type: object

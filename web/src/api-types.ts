@@ -481,6 +481,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/local-agent/jobs/{job_id}/already": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * O container já tem o que uma versão faz?
+         * @description O agente pergunta quando uma versão falha. Compara o `pg_dump` do container com o do esperado antes e depois dela.
+         */
+        post: operations["localAgentAlready"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/local-agent/jobs/{job_id}/result": {
         parameters: {
             query?: never;
@@ -2777,6 +2797,8 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "running" | "passed" | "failed";
             detail: string | null;
+            /** @description O que a pessoa precisa saber mesmo dando certo. */
+            note?: string | null;
         };
         LocalEnv: {
             id: components["schemas"]["Id"];
@@ -2798,6 +2820,8 @@ export interface components {
             /** @description Versões que faltam entrar. */
             behind: number;
             steps: components["schemas"]["LocalStep"][];
+            /** @description Um aviso do último pedido que deu certo (a versão que já estava no banco e só foi marcada como aplicada). */
+            note: string | null;
             /** @description Por que o último pedido falhou. */
             error: string | null;
             has_log: boolean;
@@ -2908,6 +2932,14 @@ export interface components {
         };
         LocalProgressResult: {
             canceled: boolean;
+        };
+        LocalAlready: {
+            /** @description O pg_dump do container. */
+            photo: string;
+            /** @description O pg_dump do esperado sem a versão. */
+            before: string;
+            /** @description O pg_dump do esperado com a versão. */
+            after: string;
         };
         LocalResult: {
             ok: boolean;
@@ -4464,6 +4496,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocalProgressResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    localAgentAlready: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalAlready"];
+            };
+        };
+        responses: {
+            /** @description A resposta. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        already: boolean;
+                    };
                 };
             };
             400: components["responses"]["BadRequest"];

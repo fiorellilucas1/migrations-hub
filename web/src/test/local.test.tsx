@@ -7,7 +7,7 @@ import { renderAt } from "./render";
 
 const env = (over: Partial<LocalEnv> = {}): LocalEnv => ({
   id: 1, name: "flamengo-local-stg", scope: "flamengo", mirrors: "stg", status: "running", port: 15200, database: "flamengo-local-stg",
-  version: "42.8", target_version: "42.8", behind: 0, steps: [], error: null, has_log: false, created_at: NOW, ...over,
+  version: "42.8", target_version: "42.8", behind: 0, steps: [], note: null, error: null, has_log: false, created_at: NOW, ...over,
 });
 const agent = (over: Partial<Local["agent"]> = {}): Local["agent"] => ({ connected: true, last_seen_at: NOW, docker_version: "29.1.3", ...over });
 const OPTIONS = { items: [
@@ -120,6 +120,11 @@ describe("Ambientes locais", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/requests/preview")?.body).toMatchObject({
       mode: "sql", scope: "flamengo", input: { sql: CHANGES.sql, rollback_sql: CHANGES.rollback_sql } }));
     expect(Object.keys(localStorage).filter((k) => /draft|rascunho/.test(k))).toEqual([]);
+  });
+
+  it("avisa quando a versão já estava no banco", async () => {
+    open({ agent: agent(), envs: [env({ note: "WL 3 já estava no banco, então foi marcada como aplicada, sem rodar." })] });
+    expect((await row()).getByText(/WL 3 já estava no banco/)).toBeInTheDocument();
   });
 
   it("recriar do zero pede confirmação", async () => {
