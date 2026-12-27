@@ -552,3 +552,55 @@ def test_escopo_cadastrado_tem_o_schema_lido(hub, provider, cfg):
     finally:
         hub.execute("DELETE FROM scope_schema WHERE scope = 'so_escopo'")
         hub.execute("DELETE FROM scopes WHERE name = 'so_escopo'")
+
+
+# --- o SQL da requisição não roda como superusuário (app/runner/checkdb.py) --
+
+AUDITADA = """
+CREATE EXTENSION pg_trgm;
+CREATE SCHEMA auditoria;
+CREATE TABLE auditoria.ddl (tag text);
+CREATE FUNCTION auditoria.fn_ddl() RETURNS event_trigger LANGUAGE plpgsql AS
+    $$ BEGIN INSERT INTO auditoria.ddl VALUES (tg_tag); END $$;
+CREATE EVENT TRIGGER trg_auditoria_ddl ON ddl_command_end EXECUTE FUNCTION auditoria.fn_ddl();
+CREATE TYPE public.situacao AS ENUM ('ativo');
+CREATE TABLE public.aud (id serial PRIMARY KEY, s public.situacao);
+"""
+
+
+def test_v0_com_event_trigger_e_extensao_aceita_alterar_o_que_veio_dela(hub, provider, cfg, tmp_path):
+    (tmp_path / "aud.sql").write_text(AUDITADA)
+    sql_req = ("ALTER TABLE public.aud ADD COLUMN y int; ALTER TYPE public.situacao ADD VALUE 'inativo'; "
+               "CREATE INDEX ix_aud_y ON public.aud (y);")
+    _, run, _ = checked(hub, provider, replace(cfg, baselines_dir=tmp_path), mode="sql", scope="aud",
+                        inp={"sql": sql_req, "rollback_sql": "ALTER TABLE public.aud DROP COLUMN y;"})
+    assert steps(run)["aplicar"] == "passed", run["log"]
+
+
+def test_sql_da_requisicao_nao_usa_copy_to_program(hub, provider, cfg):
+    _, run, _ = checked(hub, provider, cfg, mode="sql",
+                        inp={"sql": "COPY (SELECT 1) TO PROGRAM 'true';", "rollback_sql": "SELECT 1;"})
+    assert steps(run)["aplicar"] == "failed", run["log"]
+    assert "pg_execute_server_program" in run["log"] or "permission denied to COPY" in run["log"]
+
+
+def test_usuario_do_sql_nao_apaga_outro_banco_nem_vira_superusuario(cfg):
+    from psycopg import sql as q
+    from app.runner import checkdb
+    mine, other = "iso_meu", "iso_outro"
+    with cfg.admin_conn() as admin:
+        for db in (mine, other):
+            admin.execute(q.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(q.Identifier(db)))
+            checkdb.create_database(admin, db, cfg.sql_password)
+    login = cfg.sql_login(mine)
+    login["dbname"] = login.pop("database")
+    try:
+        with psycopg.connect(**login, autocommit=True) as c:
+            for stmt in ("DROP DATABASE iso_outro WITH (FORCE)", "SET ROLE postgres", "SET ROLE hub_restore",
+                         "COPY (SELECT 1) TO PROGRAM 'true'", "CREATE ROLE intruso"):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    c.execute(stmt)
+    finally:
+        with cfg.admin_conn() as admin:
+            for db in (mine, other):
+                admin.execute(q.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(q.Identifier(db)))

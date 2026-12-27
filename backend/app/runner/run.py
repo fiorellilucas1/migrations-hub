@@ -35,8 +35,8 @@ from .. import alerts, heartbeat, lint_rules, releases
 from ..schema_state import KNOWN_SCOPES
 from ..generation import scope_label, target_labels
 from ..git import GitError, GitProvider
+from . import checkdb, schema
 from . import lint as lint_mod
-from . import schema
 from .liquibase import Liquibase, changeset_rollback_sql, changeset_sql
 
 log = logging.getLogger("hub.runner")
@@ -67,6 +67,15 @@ class RunnerConfig:
             step_timeout=int(os.environ.get("HUB_CHECK_STEP_TIMEOUT", "120")),
             baselines_dir=Path(os.environ["HUB_BASELINES_PATH"]) if os.environ.get("HUB_BASELINES_PATH") else None,
         )
+
+    @property
+    def sql_password(self) -> str:
+        """A do `hub_check`, o usuário comum com que o SQL roda (ver checkdb.py)."""
+        return checkdb.sql_password(self.check_password)
+
+    def sql_login(self, database: str) -> dict[str, Any]:
+        return {"host": self.check_host, "port": self.check_port, "user": checkdb.SQL_USER,
+                "password": self.sql_password, "database": database}
 
     def admin_conn(self) -> Connection:
         return psycopg.connect(host=self.check_host, port=self.check_port, user=self.check_user,
@@ -162,7 +171,7 @@ def _baseline_template(cfg: RunnerConfig, provider: GitProvider, src: BaselineSo
     """Restaura a baseline uma vez num banco modelo `baseline_<sha256>`; o modelo da `main` parte dele."""
     if src.commit is None and (src.path is None or not src.path.is_file()):
         raise InfraError(f"baseline não encontrada: {src.path}")
-    name = f"baseline_{src.digest[:12]}"
+    name = f"baseline_u{src.digest[:12]}"
     with cfg.admin_conn() as admin:
         if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
             return name
@@ -174,8 +183,9 @@ def _baseline_template(cfg: RunnerConfig, provider: GitProvider, src: BaselineSo
                 os.chmod(tmp, 0o755)
             building = f"{name}_building"
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
-            admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(building)))
-            env = {**os.environ, "PGPASSWORD": cfg.check_password}
+            checkdb.create_database(admin, building, cfg.sql_password)
+            # Restaura como superusuário (event trigger e extensão exigem); a posse passa para o hub_check no fim.
+            env = {**os.environ, "PGPASSWORD": cfg.check_password, "PGOPTIONS": f"-c role={checkdb.RESTORE_ROLE}"}
             conn_args = ["-h", cfg.check_host, "-p", str(cfg.check_port), "-U", cfg.check_user, "-d", building]
             is_custom = path.read_bytes()[:5] == b"PGDMP"
             cmd = (["pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", *conn_args, str(path)] if is_custom
@@ -183,6 +193,8 @@ def _baseline_template(cfg: RunnerConfig, provider: GitProvider, src: BaselineSo
             r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
         if r.returncode != 0:
             raise InfraError(f"baseline não restaurou: {r.stderr.strip()[:2000]}")
+        checkdb.hand_over(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user,
+                          password=cfg.check_password, database=building)
         admin.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(building), sql.Identifier(name)))
         admin.execute(sql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false")
                       .format(sql.Identifier(name)))
@@ -204,7 +216,7 @@ def main_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sco
     """
     version = main_version(hub)
     prefix = f"main_{hashlib.sha1(scope.encode()).hexdigest()[:10]}_"
-    name = f"{prefix}{src.digest[:10]}_v{version}"
+    name = f"{prefix}u{src.digest[:10]}_v{version}"
     build_template(cfg, hub, provider, scope, src, prefix, name, upto=version)
     return name, version
 
@@ -215,12 +227,13 @@ def build_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sc
     não existe, e apaga os outros modelos com o mesmo `prefix`."""
     base = _baseline_template(cfg, provider, src)
     with cfg.admin_conn() as admin:
+        checkdb.ensure_roles(admin, cfg.sql_password)   # quem lê o modelo pronto também entra como hub_check
         if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
             return name
         building = f"{name}_b"
         admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building)))
-        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(sql.Identifier(building), sql.Identifier(base)))
-    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+        checkdb.create_database(admin, building, cfg.sql_password, template=base)
+    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=checkdb.SQL_USER, password=cfg.sql_password,
                    timeout=cfg.step_timeout)
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -264,6 +277,9 @@ def cleanup_leftovers(cfg: RunnerConfig, hub: Connection | None = None) -> None:
             else:
                 admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
             log.info("banco de teste esquecido apagado: %s", db)
+        # v0 restaurada por uma versão anterior do hub, com o postgres de dono: ninguém mais usa.
+        for (db,) in admin.execute("SELECT datname FROM pg_database WHERE datname ~ '^baseline_[0-9a-f]{12}'").fetchall():
+            _drop(admin, db)
 
 
 # --- changelog montado na hora ---------------------------------------------
@@ -319,11 +335,10 @@ def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job:
                  database: str) -> Outcome:
     """O check num banco: copia o modelo dele (baseline + main até a vN), aplica, desfaz e reaplica."""
     out = Outcome(on_step=lambda steps: _save_progress(hub, job["check_run_id"], steps))
-    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
+    lb = Liquibase(host=cfg.check_host, port=cfg.check_port, user=checkdb.SQL_USER, password=cfg.sql_password,
                    timeout=cfg.step_timeout)
     labels = _labels(scope)
-    snap = dict(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user, password=cfg.check_password,
-                database=database, timeout=cfg.step_timeout)
+    snap = dict(**cfg.sql_login(database), timeout=cfg.step_timeout)
 
     def lb_step(name, master, command):
         r = lb.run(database, workdir, master, command, label_filter=labels)
@@ -346,8 +361,7 @@ def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job:
                 out.log.append(f"### baseline: {out.baseline}\n### modelo: {template} (baseline + main até v{version})")
                 master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
                 with cfg.admin_conn() as admin:
-                    admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
-                        sql.Identifier(database), sql.Identifier(template)))
+                    checkdb.create_database(admin, database, cfg.sql_password, template=template)
                 r = lb_step("preparar", master_main, ["update"])  # só aplica o que entrou na main depois do modelo
                 if not r.ok:
                     raise InfraError("a main não aplicou no banco de teste")
@@ -505,8 +519,8 @@ def read_schema(cfg: RunnerConfig, database: str) -> tuple[dict[str, dict[str, A
     colunas: {"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}} (a geração usa default e
     nullable). objetos: {"indexes": [...], "foreign_keys": [...], "sequences": [...]}.
     """
-    with psycopg.connect(host=cfg.check_host, port=cfg.check_port, user=cfg.check_user,
-                         password=cfg.check_password, dbname=database, row_factory=dict_row) as conn:
+    with psycopg.connect(host=cfg.check_host, port=cfg.check_port, user=checkdb.SQL_USER,
+                         password=cfg.sql_password, dbname=database, row_factory=dict_row) as conn:
         columns = {r.pop("key"): r for r in conn.execute(COLUMNS_QUERY).fetchall()}
         objects = {
             "indexes": conn.execute(INDEXES_QUERY).fetchall(),

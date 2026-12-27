@@ -41,7 +41,7 @@ As montagens (volumes e pastas do host):
 | `hub-worker` | Publica no Git as requisições em `awaiting_publish`: branch, commit e PR. | `backend/Dockerfile` |
 | `hub-runner` | Roda os checks de cada commit (dry-run, lint com o Squawk, aplicar, desfazer, reaplicar). | `backend/runner.Dockerfile` |
 | `hub-db` | Banco do hub (schema `hub`), que também guarda as filas. Em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
-| `check-db` | Postgres só dos checks (um banco `run_<id>` por check), na rede interna `checks`. | `${HUB_CHECK_PG_IMAGE}` |
+| `check-db` | Postgres só dos checks (um banco `run_<id>` por check), na rede interna `checks`. O SQL das requisições roda nele com um [usuário comum](arquitetura/escopos-e-versoes.md#quem-roda-o-sql-no-check-db). | `${HUB_CHECK_PG_IMAGE}` |
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) e termina. | `db/liquibase/Dockerfile` |
 | `hub-roles` | Cria um usuário de login por serviço ([`db/roles.sql`](../db/roles.sql)), todos no papel `hub_app`, e termina. Só ele, o `hub-migrate` e o `hub-seed` entram como dono do banco. | imagem `postgres:16` |
 | `hub-seed` | Aplica o seed de desenvolvimento (`db/seed/dev_seed.sql`: usuários) a cada subida, depois do `hub-migrate`, e termina. A `hub-api` só sobe depois dele. | imagem `postgres:16` |
