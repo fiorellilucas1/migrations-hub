@@ -58,6 +58,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | Variável | Para quê | Padrão |
 | --- | --- | --- |
 | `HUB_DB_NAME`, `HUB_DB_USER`, `HUB_DB_PASSWORD` | Banco do hub | `hub`, `hub_owner`, — |
+| `HUB_API_DB_PASSWORD`, `HUB_PUBLISHER_DB_PASSWORD`, `HUB_CHECKER_DB_PASSWORD`, `HUB_DEPLOYER_DB_PASSWORD`, `HUB_NOTIFIER_DB_PASSWORD` | Senha do usuário de cada serviço no banco do hub (papel `hub_app`). Tabela ou sequência nova precisa de `GRANT` para o `hub_app` | — |
 | `HUB_DB_PORT` | Porta do banco do hub em `127.0.0.1` | `5440` |
 | `HUB_API_PORT` | Porta da API em `127.0.0.1` | `8000` |
 | `HUB_WEB_PORT` | Porta do front (`hub-web`) em `127.0.0.1` | `8080` |

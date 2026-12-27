@@ -134,3 +134,6 @@ databaseChangeLog:
   - include:
       file: changes/0044_publish_backoff.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0045_hub_app_grants.sql
+      relativeToChangelogFile: true

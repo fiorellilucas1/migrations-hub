@@ -22,6 +22,11 @@ HUB_DB_NAME=hub
 HUB_DB_USER=hub_owner
 HUB_DB_PASSWORD=$(openssl rand -hex 16)
 HUB_DB_PORT=$(free_port)
+HUB_API_DB_PASSWORD=$(openssl rand -hex 16)
+HUB_PUBLISHER_DB_PASSWORD=$(openssl rand -hex 16)
+HUB_CHECKER_DB_PASSWORD=$(openssl rand -hex 16)
+HUB_DEPLOYER_DB_PASSWORD=$(openssl rand -hex 16)
+HUB_NOTIFIER_DB_PASSWORD=$(openssl rand -hex 16)
 HUB_API_PORT=$(free_port)
 HUB_SESSION_SECRET=$(openssl rand -hex 32)
 HUB_AUTH_MODE=dev
@@ -56,14 +61,17 @@ if [ "$(docker inspect -f '{{.State.ExitCode}}' "$("${C[@]}" ps -aq hub-migrate)
   "${C[@]}" logs hub-migrate; echo "FALHOU: migrations do hub"; exit 1
 fi
 
+# O pytest prepara e limpa as tabelas, então entra como dono do banco, não com o usuário do serviço.
+owner_url="postgresql://hub_owner:$(sed -n 's/^HUB_DB_PASSWORD=//p' "$env_file")@hub-db:5432/hub"
+
 run "pytest (unitários, schema, API e contrato) com cobertura" \
-  "${C[@]}" run --rm -T --no-deps -v "$PWD/api:/spec:ro" -e HUB_OPENAPI=/spec/openapi.yaml \
+  "${C[@]}" run --rm -T --no-deps -e HUB_DATABASE_URL="$owner_url" -v "$PWD/api:/spec:ro" -e HUB_OPENAPI=/spec/openapi.yaml \
   -e HUB_COOKIE_SECURE=false hub-api \
   pytest -q -p no:cacheprovider -W ignore::DeprecationWarning --cov=app --cov-report=term-missing
 run "runner (Liquibase e Postgres dos checks de verdade) e volta de drift" \
-  "${C[@]}" run --rm -T --no-deps hub-runner pytest -q -p no:cacheprovider --cov=app.runner --cov=app.drift --cov=app.schema_catalog --cov-report=term-missing tests/test_runner_integration.py tests/test_runner_unit.py tests/test_drift_integration.py
+  "${C[@]}" run --rm -T --no-deps -e HUB_DATABASE_URL="$owner_url" hub-runner pytest -q -p no:cacheprovider --cov=app.runner --cov=app.drift --cov=app.schema_catalog --cov-report=term-missing tests/test_runner_integration.py tests/test_runner_unit.py tests/test_drift_integration.py
 run "deployer (Liquibase, bancos de destino de verdade e drift)" \
-  "${C[@]}" run --rm -T --no-deps hub-deployer pytest -q -p no:cacheprovider --cov=app.deployer --cov-report=term-missing tests/test_deployer_integration.py tests/test_deployer_unit.py tests/test_deployer_drift.py
+  "${C[@]}" run --rm -T --no-deps -e HUB_DATABASE_URL="$owner_url" hub-deployer pytest -q -p no:cacheprovider --cov=app.deployer --cov-report=term-missing tests/test_deployer_integration.py tests/test_deployer_unit.py tests/test_deployer_drift.py
 worker_e2e() {
   # Tira da fila o que os testes de antes deixaram: são dezenas de checks de ~4 s, que iam na frente e estouravam a espera.
   "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' <<'SQL' || return 1

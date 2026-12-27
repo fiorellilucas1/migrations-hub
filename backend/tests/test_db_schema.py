@@ -197,3 +197,16 @@ def test_deployments_e_applied_migrations(db, base):
     assert applied() == []                                    # o último sucesso foi um rollback
     db.execute(dep, (base["mig"], base["tdb"], "apply", "succeeded", base["dba"]))
     assert applied() == [{"version_number": v}]
+
+
+# --- permissões dos serviços (hub_app) -------------------------------------
+
+def test_hub_app_enxerga_tudo(db):
+    """Os serviços entram como membros do hub_app: tabela, view ou sequência nova sem GRANT quebraria em produção.
+    Sequências de coluna identity não precisam de permissão própria."""
+    sem_leitura = db.execute("""SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'hub'::regnamespace
+                                AND c.relkind IN ('r', 'v') AND NOT has_table_privilege('hub_app', c.oid, 'SELECT')""").fetchall()
+    sem_nextval = db.execute("""SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'hub'::regnamespace
+                                AND c.relkind = 'S' AND CASE WHEN c.relkind = 'S' THEN NOT has_sequence_privilege('hub_app', c.oid, 'USAGE') END
+                                AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'i')""").fetchall()
+    assert sem_leitura == [] and sem_nextval == []
