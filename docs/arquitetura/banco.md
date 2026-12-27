@@ -52,8 +52,6 @@ erDiagram
         text generation_error
         text branch
         text publish_error
-        int publish_failures
-        timestamptz publish_retry_at
         int reverts_version
         jsonb schema_facts
         int schema_version
@@ -64,6 +62,8 @@ erDiagram
         bigint reverts_release_id FK
         bigint keeps_drift_target_id FK
         bigint keeps_drift_check_id FK
+        int publish_failures
+        timestamptz publish_retry_at
     }
     migrations {
         bigint id PK
@@ -306,6 +306,52 @@ erDiagram
     users ||--o{ jira_accounts : user_id
     users ||--o{ user_permission_changes : changed_by
     users ||--o{ user_permission_changes : user_id
+```
+
+### Ambientes locais
+
+| Tabela | O que é |
+| --- | --- |
+| `local_agents` | O agente local de cada pessoa (um PC por pessoa). Só o hash SHA-256 da chave; gerar outra invalida a anterior. |
+| `local_envs` | Containers Postgres no PC de cada pessoa, criados pelo agente local dela. |
+| `local_jobs` | Fila do agente local: criar, iniciar, parar e apagar. Um pedido por container de cada vez. |
+
+```mermaid
+erDiagram
+    local_agents {
+        bigint user_id PK,FK
+        text token_hash
+        timestamptz created_at
+        timestamptz last_seen_at
+        text docker_version
+    }
+    local_envs {
+        bigint id PK
+        uuid uid
+        bigint user_id FK
+        text name
+        text scope
+        text mirrors
+        bigint_array migration_ids
+        int applied_count
+        int port
+        bool ready
+        text docker_state
+        timestamptz created_at
+        jsonb changes
+    }
+    local_jobs {
+        bigint id PK
+        bigint env_id FK
+        text kind
+        text status
+        jsonb steps
+        text error
+        text log
+        timestamptz created_at
+        timestamptz finished_at
+    }
+    local_envs ||--o{ local_jobs : env_id
 ```
 
 ### Alertas e processos

@@ -121,6 +121,9 @@ services:
       HUB_GIT_LOCAL_PATH: /var/lib/hub-git/changelogs.git
       # Cifra das senhas dos bancos de destino cadastrados na Gestão (só a API e o deployer têm). Ver .env.example.
       HUB_SECRETS_KEY: ${HUB_SECRETS_KEY:-}
+      # Ambientes locais: a imagem do agente (o comando que a tela mostra) e a do Postgres que ele sobe no PC.
+      HUB_LOCAL_AGENT_IMAGE: ${HUB_LOCAL_AGENT_IMAGE:-}
+      HUB_LOCAL_PG_IMAGE: ${HUB_LOCAL_PG_IMAGE:-}
     ports:
       - "127.0.0.1:${HUB_API_PORT:-8000}:8000"
     volumes:
@@ -251,6 +254,13 @@ services:
       - hub-git:/var/lib/hub-git:ro
       - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro
       - ${HUB_BASELINES_DIR:-./db/seed/baselines}:/baselines:ro
+
+  # Só para montar a imagem do agente dos ambientes locais: `docker compose build hub-agente`. Quem roda é cada pessoa,
+  # no PC dela, com o comando da tela Ambientes locais.
+  hub-agente:
+    build: agent
+    image: ${HUB_LOCAL_AGENT_IMAGE:-hub-agente:latest}
+    profiles: [agente]
 
 networks:
   checks:

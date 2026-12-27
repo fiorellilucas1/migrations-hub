@@ -257,6 +257,247 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Meu agente e meus containers */
+        get: operations["getLocal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** O que dá para criar */
+        get: operations["listLocalOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** O que entraria num container criado agora */
+        get: operations["previewLocalEnv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gerar a chave do agente do meu PC
+         * @description Uma por pessoa: gerar outra invalida a anterior. Só vale para as rotas `/local-agent`.
+         *
+         */
+        post: operations["createLocalKey"];
+        /**
+         * Desconectar o meu PC
+         * @description A chave deixa de valer. Os containers ficam no PC.
+         */
+        delete: operations["deleteLocalKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/envs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Criar um container
+         * @description 409 com o agente desconectado, sem v0 no escopo ou sem banco no ambiente.
+         *
+         */
+        post: operations["createLocalEnv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/envs/{env_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Apagar o container e os dados dele
+         * @description Numa criação em andamento, cancela.
+         *
+         */
+        delete: operations["removeLocalEnv"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/envs/{env_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** O que está no container e o que falta */
+        get: operations["getLocalEnvVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/envs/{env_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** O log do último pedido do container */
+        get: operations["getLocalEnvLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local/envs/{env_id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iniciar, parar, atualizar, comparar, recriar ou tentar criar de novo
+         * @description `retry` continua uma criação que falhou, da versão em que parou; `update` aplica o que falta; `check` procura o que foi mudado na mão; `recreate` apaga os dados e cria de novo, nas versões de agora.
+         *
+         */
+        post: operations["actLocalEnv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-agent/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sinal de vida do agente e o próximo pedido */
+        post: operations["localAgentPoll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-agent/jobs/{job_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Os arquivos de uma criação */
+        get: operations["localAgentBundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-agent/jobs/{job_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Andamento de um pedido */
+        post: operations["localAgentProgress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-agent/jobs/{job_id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fim de um pedido */
+        post: operations["localAgentResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/discord": {
         parameters: {
             query?: never;
@@ -2525,6 +2766,158 @@ export interface components {
             /** @description Login de quem registrou; nulo quando veio do script. */
             created_by: string | null;
         };
+        /**
+         * @description `latest`: todas as versões; os outros: o que está aplicado no banco do cliente nesse ambiente.
+         * @enum {string}
+         */
+        LocalMirrors: "latest" | "dev" | "stg" | "prod";
+        LocalStep: {
+            /** @enum {string} */
+            name: "postgres" | "v0" | "versions" | "verify";
+            /** @enum {string} */
+            status: "pending" | "running" | "passed" | "failed";
+            detail: string | null;
+        };
+        LocalEnv: {
+            id: components["schemas"]["Id"];
+            name: string;
+            scope: string;
+            mirrors: components["schemas"]["LocalMirrors"];
+            /**
+             * @description `failed`: a criação parou; `missing`: o container sumiu do PC.
+             * @enum {string}
+             */
+            status: "creating" | "recreating" | "updating" | "checking" | "starting" | "stopping" | "removing" | "failed" | "running" | "stopped" | "missing";
+            /** @description Porta em 127.0.0.1. */
+            port: number | null;
+            database: string;
+            /** @description O par WL.X que está no container. */
+            version: string;
+            /** @description O par WL.X pedido na criação. */
+            target_version: string;
+            /** @description Versões que faltam entrar. */
+            behind: number;
+            steps: components["schemas"]["LocalStep"][];
+            /** @description Por que o último pedido falhou. */
+            error: string | null;
+            has_log: boolean;
+            created_at: components["schemas"]["Timestamp"];
+        };
+        Local: {
+            agent: {
+                connected: boolean;
+                /**
+                 * Format: date-time
+                 * @description Nulo se nunca conectou com a chave atual.
+                 */
+                last_seen_at: string | null;
+                docker_version: string | null;
+            };
+            envs: components["schemas"]["LocalEnv"][];
+        };
+        LocalVersion: {
+            migration_id: components["schemas"]["Id"];
+            label: string;
+            scope: string;
+            title: string;
+            request_id: components["schemas"]["Id"];
+        };
+        LocalContents: {
+            /**
+             * Format: date-time
+             * @description Quando a v0 do escopo foi cadastrada.
+             */
+            baseline_at: string | null;
+            applied: components["schemas"]["LocalVersion"][];
+            missing: components["schemas"]["LocalVersion"][];
+            /** @description O que foi mudado na mão, na última comparação. Nulo se não comparou desde a última mudança de versão. */
+            changes: null | {
+                /** Format: date-time */
+                checked_at: string;
+                objects: string[];
+                /** @description Leva as versões do container até o que está nele. */
+                sql: string;
+                rollback_sql: string;
+                /** @description Objetos sem SQL gerado. */
+                unsupported: string[];
+            };
+        };
+        LocalOptions: {
+            items: {
+                scope: string;
+                versions: {
+                    mirrors: components["schemas"]["LocalMirrors"];
+                    version: string;
+                }[];
+            }[];
+        };
+        LocalKey: {
+            key: string;
+            image: string;
+            /** @description `HUB_PUBLIC_URL`; nulo: o endereço que a pessoa está usando. */
+            hub_url: string | null;
+        };
+        LocalEnvCreate: {
+            scope: string;
+            mirrors?: components["schemas"]["LocalMirrors"];
+        };
+        LocalLog: {
+            log: string;
+        };
+        LocalPoll: {
+            /**
+             * @description Falso: só o sinal de vida, no meio de um pedido.
+             * @default true
+             */
+            take: boolean;
+            docker_version?: string | null;
+            /** @description Os containers do agente no PC. Nulo não muda o estado de nenhum. */
+            containers?: {
+                uid: string;
+                /** @enum {string} */
+                state: "running" | "stopped";
+            }[] | null;
+        };
+        LocalPollResult: {
+            job: null | {
+                id: components["schemas"]["Id"];
+                /** @enum {string} */
+                kind: "create" | "recreate" | "start" | "stop" | "remove" | "check";
+                uid: string;
+                name: string;
+                port: number | null;
+            };
+        };
+        LocalBundle: {
+            image: string;
+            baseline: {
+                sha256: string;
+                sql: string;
+            };
+            versions: {
+                label: string;
+                file_path: string;
+                content: string;
+            }[];
+        };
+        LocalProgress: {
+            steps: components["schemas"]["LocalStep"][];
+            port?: number | null;
+            /** @description Quantas versões já entraram, na ordem do pacote. */
+            applied?: number | null;
+        };
+        LocalProgressResult: {
+            canceled: boolean;
+        };
+        LocalResult: {
+            ok: boolean;
+            error?: string | null;
+            log?: string | null;
+            /** @description Só no `check`: o pg_dump do container. */
+            photo?: string | null;
+            /** @description Só no `check`: o pg_dump da v0 mais as versões dele. */
+            expected?: string | null;
+        };
         ApiToken: {
             id: components["schemas"]["Id"];
             name: string;
@@ -3734,6 +4127,377 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getLocal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O agente do meu PC e os containers dele. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Local"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listLocalOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Os escopos com v0 e as versões de cada um. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalOptions"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    previewLocalEnv: {
+        parameters: {
+            query: {
+                scope: string;
+                mirrors?: components["schemas"]["LocalMirrors"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tudo em `missing`, na ordem de aplicação. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalContents"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    createLocalKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A chave (só aparece aqui) e a imagem do agente. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalKey"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteLocalKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Desconectado (ou já não havia chave). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    createLocalEnv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalEnvCreate"];
+            };
+        };
+        responses: {
+            /** @description Pedido na fila do agente. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalEnv"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeLocalEnv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                env_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pedido na fila do agente. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalEnv"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getLocalEnvVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                env_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description As versões, na ordem de aplicação. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalContents"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getLocalEnvLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                env_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O log; vazio se não há. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalLog"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    actLocalEnv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                env_id: components["schemas"]["Id"];
+                action: "start" | "stop" | "retry" | "update" | "check" | "recreate";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pedido na fila do agente. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalEnv"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    localAgentPoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalPoll"];
+            };
+        };
+        responses: {
+            /** @description O próximo pedido, ou nulo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalPollResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    localAgentBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A imagem, a v0 e as versões na ordem. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalBundle"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description O repositório de changelogs não respondeu. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    localAgentProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalProgress"];
+            };
+        };
+        responses: {
+            /** @description Se a pessoa cancelou. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProgressResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    localAgentResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalResult"];
+            };
+        };
+        responses: {
+            /** @description Guardado. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getMyDiscord: {

@@ -1,7 +1,7 @@
 import type {
   GuidedOp, Overview, StatusOverview,
   HouseRule, HouseRuleIn, HouseRuleTestResult, HouseRuleExample, HouseRuleKind, HouseRuleTarget, LintLevel, LintRules, StandardsReview,
-  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DeployProgress, DevUser, GitTree, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, ReleaseList, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
+  ApiToken, ApiTokenCreated, AppliedMigration, DiscordLink, AuthConfig, CheckRun, Decision, DecisionCreate, Deployment, DeployProgress, DevUser, GitTree, Local, LocalAction, LocalContents, LocalEnv, LocalKey, LocalMirrors, LocalOption, Page, PendingVersion, Problem, Request, RequestCreate, RequestDetail, RequestPreview, JiraIssue, JiraIssueDetails, JiraStatus, RequestUpdate, ReviewQueueItem, ScopeAdmin, ScopeItem, ScopeSchema, TargetAdmin, TargetCreate, TargetDatabase, TargetUpdate, ReleaseList, User, UserAdmin, UserChange, Cargo, CargoCreate, CargoPatch, VersionMatrix, DriftCheck, DriftCheckSummary, DriftFix,
 } from "./types";
 import type {
   AlertCatalog, AlertDiscord, AlertPerson, AlertRule, AlertRuleIn, AlertTestResult, AlertTestTarget,
@@ -142,6 +142,17 @@ export const api = {
   createToken: (name: string, expiresInDays: number | null) =>
     call<ApiTokenCreated>("/me/tokens", { method: "POST", body: JSON.stringify({ name, expires_in_days: expiresInDays }) }),
   revokeToken: (id: number) => call<void>(`/me/tokens/${id}`, { method: "DELETE" }),
+  local: () => call<Local>("/local"),
+  localOptions: () => call<{ items: LocalOption[] }>("/local/options"),
+  createLocalKey: () => call<LocalKey>("/local/key", { method: "POST" }),
+  deleteLocalKey: () => call<void>("/local/key", { method: "DELETE" }),
+  createLocalEnv: (scope: string, mirrors: LocalMirrors) =>
+    call<LocalEnv>("/local/envs", { method: "POST", body: JSON.stringify({ scope, mirrors }) }),
+  actLocalEnv: (id: number, action: LocalAction) => call<LocalEnv>(`/local/envs/${id}/${action}`, { method: "POST" }),
+  removeLocalEnv: (id: number) => call<LocalEnv>(`/local/envs/${id}`, { method: "DELETE" }),
+  localEnvVersions: (id: number) => call<LocalContents>(`/local/envs/${id}/versions`),
+  localPreview: (scope: string, mirrors: LocalMirrors) => call<LocalContents>(`/local/preview${qs({ scope, mirrors })}`),
+  localEnvLog: (id: number) => call<{ log: string }>(`/local/envs/${id}/log`),
   myDiscord: () => call<DiscordLink>("/me/discord"),
   discordLinkUrl: `${API}/me/discord/link`,
   unlinkDiscord: () => call<void>("/me/discord", { method: "DELETE" }),

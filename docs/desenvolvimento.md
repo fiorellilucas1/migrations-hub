@@ -33,6 +33,7 @@ backend/
   tests/                    pytest
   Dockerfile                imagem da API e do worker
   runner.Dockerfile         imagem do runner e do deployer (Liquibase + Python + cliente do Postgres)
+agent/                      agente dos ambientes locais (roda no PC de cada pessoa): agent.py, só biblioteca padrão, testes e imagem
 db/
   changelog/                migrations do próprio hub (Liquibase)
   liquibase/Dockerfile      imagem do hub-migrate
@@ -89,6 +90,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | Só nos testes (`docker-compose.test.yaml`): a conexão dos bancos fictícios pelo `connection_ref` (`secret/clientea-dev` → `HUB_TARGET_CLIENTEA_DEV_*`) | — |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 | `HUB_PUBLIC_URL` | Endereço público do hub: links que o MCP devolve e botões das mensagens no Discord (sem ele, sem botão) | vazio |
+| `HUB_LOCAL_AGENT_IMAGE` | Imagem do agente dos ambientes locais, no comando que a tela mostra | `hub-agente:latest` |
+| `HUB_LOCAL_PG_IMAGE` | Imagem do Postgres que o agente sobe. Só `postgres:<tag>`: o agente recusa outra | `postgres:16` |
 | `HUB_DISCORD_CLIENT_ID`, `HUB_DISCORD_CLIENT_SECRET` | Do app do Discord (OAuth2), para o vínculo da conta. Sem eles, a aba Discord diz que não está configurado | — |
 | `HUB_DISCORD_REDIRECT_URI` | Callback cadastrado nos Redirects do app: `<hub>/api/v1/me/discord/callback`, no mesmo host do `HUB_GITHUB_REDIRECT_URI` | — |
 | `HUB_DISCORD_BOT_TOKEN` | Token do bot. Sem ele, o `hub-notifier` fica parado e nada é mandado | — |
@@ -118,6 +121,7 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 | seed de dev de novo | O `dev_seed.sql` passa outra vez depois de mudanças na Gestão (auto-aprovar ligado, cargo trocado): ele roda a cada `up`, e se falha a API não sobe |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
 | arquivos gerados | Os arquivos que o hub gera (inclusive um com todas as operações do modo guiado) rodam no Liquibase: update, filtro por label e rollback |
+| agente local | [`check-local-agent.sh`](../scripts/check-local-agent.sh): no Docker desta máquina, cria um container de verdade, falha numa versão, continua, para, inicia, cancela e apaga. Só mexe no que cria |
 | front | Tipos do contrato em dia, `tsc` e Vitest |
 | lint | `@redocly/cli lint` no contrato |
 

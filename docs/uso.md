@@ -357,6 +357,19 @@ O Claude pergunta o escopo, confere a tabela, mostra as operações da prévia e
 
 `HUB_PUBLIC_URL` (no `.env`) é o endereço do hub nos links que o MCP devolve (ex.: `https://hub-migrations.ngrok.dev`).
 
+### Ambientes locais
+
+Bancos Postgres no seu PC, no schema do whitelabel ou de um cliente. Só precisa do Docker.
+
+1. Quem cuida do hub monta a imagem do agente: `docker compose build hub-agente`. Para outros PCs, publique a imagem num
+   registro e ponha o nome dela em `HUB_LOCAL_AGENT_IMAGE`. Com `HUB_PUBLIC_URL`, o comando já sai com o endereço do hub.
+2. Em **Ambientes locais**, clique em **Gerar o comando** e rode-o no terminal. A tela abre sozinha quando o agente responde.
+3. Escolha o escopo e a versão e clique em **Criar container**. **copiar URL** dá a conexão do `psql`; **copiar JDBC**, a do
+   DataGrip e do DBeaver.
+
+O log do agente: `docker logs hub-agente`. Para tirar tudo do PC, apague os containers na tela e rode
+`docker rm -f hub-agente`.
+
 ### Alertas no Discord
 
 Os alertas são regras que o gestor monta em **Gestão → Alertas** (ver [Alertas](#alertas-gestão--alertas)). O hub já

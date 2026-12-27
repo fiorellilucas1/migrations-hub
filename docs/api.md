@@ -435,6 +435,23 @@ Os deploys (`kind` `apply` ou `rollback`), do mais novo para o mais antigo, com 
 - `DELETE /me/tokens/{id}`: revoga uma chave sua.
 - `GET /tokens` e `DELETE /tokens/{id}` (gestor): as chaves ativas de todos, com o login do dono, e a revogação.
 
+## Ambientes locais
+
+Como funciona: [Ambientes locais](arquitetura/ambientes-locais.md). As de `/local` usam a sessão e só mostram o PC de quem
+chama ("como outra pessoa" dá 409):
+
+- `GET /local`: o agente (`connected`, `last_seen_at`) e os containers, com versão, estado, passos e erro.
+- `GET /local/options`: os escopos com v0 e as versões de cada um.
+- `GET /local/preview?scope=&mirrors=`: o que entraria num container criado agora.
+- `GET /local/envs/{id}/versions`: o que está no container, o que falta e o que foi mudado na mão (`changes`, da última comparação).
+- `POST /local/key`: gera a chave do agente (só aparece aqui) e invalida a anterior. `DELETE /local/key` desconecta o PC.
+- `POST /local/envs` `{scope, mirrors}`: cria. `mirrors`: `latest`, `dev`, `stg` ou `prod`.
+- `POST /local/envs/{id}/{start|stop|retry|update|check|recreate}`, `DELETE /local/envs/{id}` (apaga; numa criação, cancela) e
+  `GET /local/envs/{id}/log`.
+
+As ações respondem 202 e vão para a fila do agente; com ele desconectado, 409. As rotas `/local-agent/...` são só do agente,
+com a chave dele em `Authorization: Bearer`.
+
 ## Discord (vínculo da conta, página Integrações)
 
 - `GET /me/discord`: `{configured, linked, username, linked_at}`. `configured` falso quando o hub não tem
