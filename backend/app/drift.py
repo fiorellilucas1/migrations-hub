@@ -285,11 +285,55 @@ def _drop(b: Block, table: str | None) -> str:
         return re.sub(r"\sIS\s.*;\s*$", " IS NULL;", b.ddl, flags=re.S)
     if t == "SEQUENCE OWNED BY":
         return ""                              # sai junto com a sequence
+    if t == "ROW SECURITY":
+        return f"ALTER TABLE {s}{q(b.name)} DISABLE ROW LEVEL SECURITY;"
+    if t == "STATISTICS":
+        return f"DROP STATISTICS {s}{q(b.name)};"
+    if t == "TABLE ATTACH":
+        m = re.match(r"ALTER TABLE (?:ONLY )?(\S+) ATTACH PARTITION (\S+)", b.ddl)
+        if not m:
+            raise Unsupported(b.ddl)
+        return f"ALTER TABLE {m[1]} DETACH PARTITION {m[2]};"
+    if t == "INDEX ATTACH":
+        return f"-- o índice {s}{q(b.name)} sai junto com o da tabela-mãe"
     raise Unsupported(t)
 
 
 _COL = re.compile(r"^\s+(?P<name>\"[^\"]+\"|[\w$]+) (?P<def>.+?),?$")
 _CUT = re.compile(r" (COLLATE|DEFAULT|NOT NULL|GENERATED|CONSTRAINT) ")
+_COLLATE = re.compile(r" COLLATE ((?:[\w$]+\.)?(?:\"[^\"]+\"|[\w$]+))")
+_OPTIONS = re.compile(r"^WITH \((?P<options>.*)\);?$", re.M)
+_REPLICA = re.compile(r"^ALTER TABLE (?:ONLY )?\S+ REPLICA IDENTITY (?P<value>.+);$", re.M)
+_COLUMN_SETTING = re.compile(r"^ALTER TABLE (?:ONLY )?\S+ ALTER COLUMN (?P<col>\"[^\"]+\"|[\w$]+) "
+                             r"SET (?P<what>STATISTICS|STORAGE) (?P<value>\w+);$", re.M)
+
+
+def _table_settings(table: str, before: str, after: str) -> list[str]:
+    """LOGGED, parâmetros (fillfactor, autovacuum), REPLICA IDENTITY, STATISTICS e STORAGE que mudam."""
+    out = []
+    unlogged = [d.startswith("CREATE UNLOGGED TABLE ") for d in (before, after)]
+    if unlogged[0] != unlogged[1]:
+        out.append(f"ALTER TABLE {table} SET {'UNLOGGED' if unlogged[1] else 'LOGGED'};")
+
+    def options(ddl: str) -> dict[str, str]:
+        m = _OPTIONS.search(ddl)
+        return dict(x.split("=", 1) for x in _split_top(m["options"])) if m else {}
+    a, b = options(before), options(after)
+    if changed := [f"{k}={v}" for k, v in b.items() if a.get(k) != v]:
+        out.append(f"ALTER TABLE {table} SET ({', '.join(changed)});")
+    if gone := [k for k in a if k not in b]:
+        out.append(f"ALTER TABLE {table} RESET ({', '.join(gone)});")
+
+    ra, rb = (m["value"] if (m := _REPLICA.search(d)) else "DEFAULT" for d in (before, after))
+    if ra != rb:
+        out.append(f"ALTER TABLE {table} REPLICA IDENTITY {rb};")
+
+    sa, sb = ({(m["col"], m["what"]): m["value"] for m in _COLUMN_SETTING.finditer(d)} for d in (before, after))
+    for col, what in sorted(sa.keys() | sb.keys()):
+        if sa.get((col, what)) != sb.get((col, what)) and col in _columns(after):
+            value = sb.get((col, what), "-1" if what == "STATISTICS" else "DEFAULT")
+            out.append(f"ALTER TABLE {table} ALTER COLUMN {col} SET {what} {value};")
+    return out
 
 
 def _columns(ddl: str) -> dict[str, dict[str, str | bool | None]]:
@@ -303,7 +347,9 @@ def _columns(ddl: str) -> dict[str, dict[str, str | bool | None]]:
         cut = _CUT.search(d)
         type_ = (d[:cut.start()] if cut else d).strip()
         default = re.search(r" DEFAULT (.+?)(?= NOT NULL | GENERATED | CONSTRAINT |\s*$)", d)
-        cols[m.group("name")] = {"type": type_, "default": default.group(1).strip() if default else None,
+        collate = _COLLATE.search(d)
+        cols[m.group("name")] = {"type": type_, "collate": collate.group(1) if collate else None,
+                                 "default": default.group(1).strip() if default else None,
                                  "not_null": " NOT NULL " in d, "def": m.group("def").strip()}
     return cols
 
@@ -350,8 +396,13 @@ def _alter_columns(table: str, before: str, after: str) -> list[str]:
             out.append(f"ALTER TABLE {table} ADD COLUMN {name} {c['def']};")
             continue
         old = a[name]
+        collate = f" COLLATE {c['collate']}" if c["collate"] else ""
         if old["type"] != c["type"]:
-            out.append(f"ALTER TABLE {table} ALTER COLUMN {name} TYPE {c['type']} USING {name}::{c['type']};")
+            out.append(f"ALTER TABLE {table} ALTER COLUMN {name} TYPE {c['type']}{collate} "
+                       f"USING {name}::{c['type']};")
+        elif old["collate"] != c["collate"]:
+            collate = collate or ' COLLATE pg_catalog."default"'
+            out.append(f"ALTER TABLE {table} ALTER COLUMN {name} TYPE {c['type']}{collate};")
         if old["default"] != c["default"]:
             out.append(f"ALTER TABLE {table} ALTER COLUMN {name} "
                        + (f"SET DEFAULT {c['default']};" if c["default"] else "DROP DEFAULT;"))
@@ -359,6 +410,7 @@ def _alter_columns(table: str, before: str, after: str) -> list[str]:
             out.append(f"ALTER TABLE {table} ALTER COLUMN {name} {'SET' if c['not_null'] else 'DROP'} NOT NULL;")
     out += [f"ALTER TABLE {table} ADD CONSTRAINT {n} {d};" for n, d in cb.items()
             if n not in ca or equivalent_form(ca[n]) != equivalent_form(d)]
+    out += _table_settings(table, before, after)
     return out
 
 
@@ -370,6 +422,35 @@ def _replace(b: Block) -> str:
 Plan = tuple[list[str], list[str], list[str]]   # (sai, muda, entra)
 
 
+_ENUM = re.compile(r"^CREATE TYPE (?P<name>\S+) AS ENUM \((?P<labels>.*)\);$", re.S)
+
+
+def _enum_change(src: Block, dst: Block) -> list[str] | None:
+    """Os ALTER TYPE que levam o enum `src` ao `dst`: valores a mais (ADD VALUE) ou um valor com outro nome (RENAME
+    VALUE). None: não é enum. Unsupported: tirar ou reordenar valor o Postgres não faz."""
+    a, b = _ENUM.match(src.ddl), _ENUM.match(dst.ddl)
+    if not a or not b:
+        return None
+    old, new = _split_top(a["labels"].strip()), _split_top(b["labels"].strip())
+    if len(old) == len(new):
+        changed = [(o, n) for o, n in zip(old, new) if o != n]
+        if len(changed) == 1 and changed[0][1] not in old:
+            return [f"ALTER TYPE {a['name']} RENAME VALUE {changed[0][0]} TO {changed[0][1]};"]
+    if [x for x in new if x in old] != old:
+        raise Unsupported("enum sem um dos valores")
+    out = []
+    for i, label in enumerate(new):
+        if label not in old:
+            where = f"AFTER {new[i - 1]}" if i else f"BEFORE {old[0]}"
+            out.append(f"ALTER TYPE {a['name']} ADD VALUE {label} {where};")
+    return out
+
+
+def _signature(ddl: str) -> str:
+    """A primeira linha do CREATE FUNCTION: parâmetros e retorno. O CREATE OR REPLACE não muda nenhum dos dois."""
+    return ddl.split("\n", 1)[0]
+
+
 def plan(src: list[Block], dst: list[Block], gtype: str, key: str) -> Plan:
     """SQL que leva um banco com os blocos `src` (deste grupo) a ter os blocos `dst`, em três etapas: o que sai
     (na ordem reversa do dump), o que muda (colunas) e o que entra (na ordem do dump). Levanta Unsupported."""
@@ -379,13 +460,22 @@ def plan(src: list[Block], dst: list[Block], gtype: str, key: str) -> Plan:
     if gtype == "TABLE" and table_src and not table_dst:
         return [_drop(table_src, key)], [], []                         # a tabela sai: leva tudo junto
     if gtype == "TABLE" and table_dst and not table_src:
-        return [], [], [b.ddl for b in sorted(dst, key=lambda b: b.pos)]
+        order = {"TABLE ATTACH": 1, "INDEX ATTACH": 2}
+        return [], [], [b.ddl for b in sorted(dst, key=lambda b: (order.get(b.type, 0), b.pos))]
     drops, alters, creates = [], [], []
     # Mesmo objeto dos dois lados (ou blocos presos a uma tabela que existe dos dois lados). Ordem: sai o que
     # depende de coluna (índice, constraint, trigger), depois as colunas mudam, depois entra o que é novo.
     for bid, b in sorted(s.items(), key=lambda kv: -kv[1].pos):
         if b.type == "TABLE":
             continue
+        if bid in d and not _same(b, d[bid]):
+            if b.type == "TYPE" and _enum_change(b, d[bid]) is not None:
+                continue                                   # muda no lugar, abaixo
+            if b.type == "FUNCTION" and _signature(b.ddl) != _signature(d[bid].ddl):
+                drops.append(_drop(b, key))
+                continue
+        if b.type == "INDEX" and ("INDEX ATTACH", b.name) in s and ("INDEX ATTACH", b.name) not in d:
+            continue                                       # preso ao índice da tabela-mãe: não sai sozinho
         if bid not in d or (not _same(b, d[bid]) and b.type not in ("FUNCTION", "PROCEDURE")):
             drop = _drop(b, key)
             if drop:
@@ -399,7 +489,12 @@ def plan(src: list[Block], dst: list[Block], gtype: str, key: str) -> Plan:
         if bid not in s:
             creates.append(b.ddl)
         elif not _same(s[bid], b):
-            creates.append(_replace(b) if b.type in ("FUNCTION", "PROCEDURE") else b.ddl)
+            if b.type == "TYPE" and (changes := _enum_change(s[bid], b)) is not None:
+                alters += changes
+            elif b.type == "FUNCTION" and _signature(s[bid].ddl) != _signature(b.ddl):
+                creates.append(b.ddl)
+            else:
+                creates.append(_replace(b) if b.type in ("FUNCTION", "PROCEDURE") else b.ddl)
     return drops, alters, creates
 
 
@@ -706,11 +801,14 @@ class Script:
     unsupported: list[str]        # itens sem SQL gerado ("tipo objeto"): o DBA escreve
 
 
+_PREREQUISITES = {"SCHEMA": 0, "EXTENSION": 1, "TYPE": 2, "DOMAIN": 3}
+
+
 def script(items: list[Item], direction: str = "revert") -> Script:
     """Junta o SQL dos itens (`revert`: banco → esperado; `accept`: esperado → banco) num script só.
 
-    Ordem: primeiro o que cria schema, depois os outros itens na ordem do `compare`, por último o que apaga schema
-    (um schema só sai vazio, depois dos objetos dele).
+    Ordem: primeiro o que cria schema, extensão, tipo ou domínio (nesta ordem), depois os outros itens na ordem do
+    `compare`, por último o que apaga esses, na ordem inversa (um schema só sai vazio; um tipo, sem coluna usando).
     """
     first, middle, last, unsupported = [], [], [], []
     for it in items:
@@ -719,10 +817,16 @@ def script(items: list[Item], direction: str = "revert") -> Script:
             unsupported.append(f"{it.object_type.lower()} {it.object_key}")
             continue
         part = f"-- {it.kind}: {it.object_type.lower()} {it.object_key}\n{sql}"
-        if it.object_type == "SCHEMA":
-            (last if sql.lstrip().startswith("DROP") else first).append(part)
+        rank = _PREREQUISITES.get(it.object_type)
+        if rank is not None and it.kind in ("extra", "missing"):
+            # revert: o que sobra no banco sai, o que falta entra. accept é o contrário.
+            if (it.kind == "missing") == (direction == "revert"):
+                first.append((rank, part))
+            else:
+                last.append((-rank, part))
         elif it.kind == "renamed":            # os outros itens já usam o nome do esperado
-            first.append(part)
+            first.append((len(_PREREQUISITES), part))
         else:
             middle.append(part)
-    return Script("\n\n".join(first + middle + last), unsupported)
+    ordered = lambda parts: [p for _, p in sorted(parts, key=lambda x: x[0])]
+    return Script("\n\n".join(ordered(first) + middle + ordered(last)), unsupported)
