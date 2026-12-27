@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { useEffect, useState, type MouseEvent } from "react";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../session";
 import { confirmLeave } from "../unsaved";
@@ -40,6 +40,11 @@ function Item({ to, also, icon, label, end, count }: { to: string; also?: string
   );
 }
 
+/** Com edição não salva, pergunta antes de trocar de tela (abrir em outra aba não perde nada). */
+function guardLeave(e: MouseEvent) {
+  if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !confirmLeave()) { e.preventDefault(); e.stopPropagation(); }
+}
+
 /** Menu lateral. Em tela estreita vira uma faixa no topo, com o menu rolando de lado. */
 export function Sidebar() {
   const { me, reload, auth } = useSession();
@@ -47,8 +52,8 @@ export function Sidebar() {
   if (!me) return null;
   return (
     <aside className="side">
-      <span className="brand"><Logo size={30} />Hub de migrations</span>
-      <nav aria-label="Principal" onClickCapture={(e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !confirmLeave()) { e.preventDefault(); e.stopPropagation(); } }}>
+      <Link to="/" className="brand" onClickCapture={guardLeave}><Logo size={30} />Hub de migrations</Link>
+      <nav aria-label="Principal" onClickCapture={guardLeave}>
         <Item to="/" end icon="home" label="Início" />
         <span className="side-group">Pedidos</span>
         <Item to="/requests" icon="requests" label="Requisições" />
