@@ -15,6 +15,9 @@ Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quand
 Perde dados (vermelho): a tabela ou coluna sumiu do banco (a volta recria vazia), a volta apaga uma tabela ou coluna
 que tem dados no banco, ou a volta muda o tipo de uma coluna e algum valor não sobrevive (cortado, arredondado, sem a
 hora). Conferido no banco com SELECT só leitura. Nada roda no banco de destino além disso.
+
+Também vermelho quando a volta falharia no banco por causa do que está lá, o que a cópia (sem dados) não mostra: linhas
+que não passam no NOT NULL, UNIQUE, CHECK ou FK que voltam, e função usada por um event trigger.
 """
 from __future__ import annotations
 
@@ -379,6 +382,13 @@ _NAME = r'(?:"(?:[^"]|"")*"|[^\s;."]+)'
 _ALTER_TYPE = re.compile(rf"^ALTER TABLE (?:ONLY )?({_NAME}\.{_NAME}) ALTER COLUMN ({_NAME}) TYPE (.+?) USING .+;$", re.M)
 
 
+def _read_only(target: targets.Target) -> Connection:
+    """O banco de destino só para SELECT. search_path vazio: nomes e tipos vêm com o schema, como o pg_dump escreve."""
+    return psycopg.connect(host=target.host, port=target.port, dbname=target.database, user=target.user,
+                           password=target.password, connect_timeout=10, autocommit=True,
+                           options="-c default_transaction_read_only=on -c statement_timeout=10000 -c search_path=")
+
+
 def data_loss(items: list[drift.Item], target: targets.Target) -> list[str]:
     """Os motivos de vermelho por perda de dados (lista vazia: a volta não perde nada)."""
     reasons = []
@@ -393,10 +403,7 @@ def data_loss(items: list[drift.Item], target: targets.Target) -> list[str]:
     casts = [m for it in items for m in _ALTER_TYPE.findall(it.revert_sql or "")]
     if not drops and not casts:
         return reasons
-    with psycopg.connect(host=target.host, port=target.port, dbname=target.database, user=target.user,
-                         password=target.password, connect_timeout=10, autocommit=True,
-                         # search_path vazio: o format_type devolve o tipo com o schema, como o pg_dump escreve
-                         options="-c default_transaction_read_only=on -c statement_timeout=10000 -c search_path=") as conn:
+    with _read_only(target) as conn:
         for _, table, col in drops:
             what = f"{table}.{col}" if col else table
             query = (f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {col} IS NOT NULL)" if col
@@ -429,6 +436,116 @@ def _lossy_cast(conn: Connection, table: str, col: str, new_type: str) -> str | 
     except (psycopg.Error, TypeError) as e:                   # TypeError: a coluna não está no banco com esse nome
         return f"não deu para conferir se a mudança de tipo de {what} altera dados ({type(e).__name__})"
     return f"a volta muda o tipo de {what} para {new_type} e altera dados que estão no banco" if changes else None
+
+
+_TABLE = rf"{_NAME}\.{_NAME}"
+_SET_NOT_NULL = re.compile(rf"^ALTER TABLE (?:ONLY )?({_TABLE}) ALTER COLUMN ({_NAME}) SET NOT NULL;$", re.M)
+_ADD_CONSTRAINT = re.compile(rf"^ALTER TABLE (?:ONLY )?({_TABLE})\s+ADD CONSTRAINT ({_NAME}) (.+?);$", re.M | re.S)
+_UNIQUE_INDEX = re.compile(rf"^CREATE UNIQUE INDEX ({_NAME}) ON (?:ONLY )?({_TABLE}) USING \w+ (\(.+);$", re.M)
+_FOREIGN_KEY = re.compile(rf"^FOREIGN KEY \(([^)]*)\) REFERENCES ({_TABLE})\(([^)]*)\)")
+_UNIQUE = re.compile(r"^(PRIMARY KEY|UNIQUE)( NULLS NOT DISTINCT)? (\(.+)", re.S)
+_DROP_NO_ARGS = re.compile(rf"^DROP FUNCTION ({_TABLE}\(\));$", re.M)
+_RENAME_TABLE = re.compile(rf"^ALTER TABLE ({_TABLE}) RENAME TO ({_NAME});$")
+
+
+def _parens(text: str) -> tuple[str, str]:
+    """(o que está dentro do primeiro parêntese de `text`, o que vem depois dele). `text` começa com "("."""
+    depth, quote = 0, False
+    for i, ch in enumerate(text):
+        if ch == "'":
+            quote = not quote
+        elif not quote and ch == "(":
+            depth += 1
+        elif not quote and ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[1:i], text[i + 1:]
+    raise ValueError(text)
+
+
+def _duplicates(table: str, exprs: list[str], where: str = "", nulls_distinct: bool = True) -> str:
+    conds = [f"({e}) IS NOT NULL" for e in exprs] if nulls_distinct else []
+    conds += [where] if where else []
+    return (f"SELECT 1 FROM {table}" + (f" WHERE {' AND '.join(conds)}" if conds else "")
+            + f" GROUP BY {', '.join(exprs)} HAVING count(*) > 1")
+
+
+def _violations(sql_text: str, now, col) -> list[tuple[list[str], str, str]]:
+    """Do SQL de volta de uma tabela: (tabelas que a conferência lê, o que volta, SELECT das linhas que o impedem).
+    A volta usa os nomes do esperado; `now(tabela)` e `col(tabela, texto)` trocam pelos que o banco tem hoje."""
+    out = []
+    for table, column in _SET_NOT_NULL.findall(sql_text):
+        out.append(([now(table)], f"o NOT NULL de {table}.{column}",
+                    f"SELECT 1 FROM {now(table)} WHERE {col(table, column)} IS NULL"))
+    for table, name, body in _ADD_CONSTRAINT.findall(sql_text):
+        t, body = now(table), body.strip()
+        what = f"a constraint {name} de {table}"
+        if body.endswith("NOT VALID"):                 # não confere as linhas que já existem
+            continue
+        if body.startswith("CHECK "):
+            expr, _ = _parens(body[len("CHECK "):])
+            out.append(([t], what, f"SELECT 1 FROM {t} WHERE ({col(table, expr)}) IS FALSE"))
+        elif fk := _FOREIGN_KEY.match(body):
+            parent = now(fk[2])
+            cols = [col(table, c) for c in drift._split_top(fk[1])]
+            refs = [col(fk[2], r) for r in drift._split_top(fk[3])]
+            filled = " AND ".join(f"c.{c} IS NOT NULL" for c in cols)
+            joined = " AND ".join(f"p.{r} = c.{c}" for c, r in zip(cols, refs))
+            out.append(([t, parent], what, f"SELECT 1 FROM {t} c WHERE {filled} "
+                                           f"AND NOT EXISTS (SELECT 1 FROM {parent} p WHERE {joined})"))
+        elif u := _UNIQUE.match(body):
+            exprs = [col(table, e) for e in drift._split_top(_parens(u[3])[0])]
+            out.append(([t], what, _duplicates(t, exprs, nulls_distinct=not u[2])))
+            if u[1] == "PRIMARY KEY":
+                nulls = " OR ".join(f"{e} IS NULL" for e in exprs)
+                out.append(([t], what, f"SELECT 1 FROM {t} WHERE {nulls}"))
+    for name, table, body in _UNIQUE_INDEX.findall(sql_text):
+        t = now(table)
+        cols, rest = _parens(body)
+        exprs = [col(table, e) for e in drift._split_top(cols)]
+        where = col(table, rest.partition(" WHERE ")[2])
+        out.append(([t], f"o índice único {name} de {table}",
+                    _duplicates(t, exprs, where, "NULLS NOT DISTINCT" not in rest)))
+    return out
+
+
+def data_blockers(items: list[drift.Item], target: targets.Target) -> list[str]:
+    """Os motivos de vermelho porque a volta falharia no banco (lista vazia: nada lá impede). A cópia que testa a volta
+    não tem dados nem os event triggers, então isso só se descobre lendo o banco."""
+    renamed = {f"{m[1].split('.')[0]}.{m[2]}": m[1] for it in items if it.kind == "renamed"
+               if (m := _RENAME_TABLE.match(it.revert_sql or ""))}        # {nome no esperado: nome no banco}
+    now = lambda t: renamed.get(t, t)
+    columns = {it.object_key: dict(r.split(" → ") for r in it.renamed)      # {nome no esperado: nome no banco}
+               for it in items if it.kind != "renamed" and it.renamed}
+    col = lambda t, text: drift._sub_names(text, columns.get(t, {}))
+    tables = [it.revert_sql for it in items if it.object_type == "TABLE" and it.revert_sql]
+    functions = [f for it in items for f in _DROP_NO_ARGS.findall(it.revert_sql or "")]
+    reasons: list[str] = []
+    if not tables and not functions:
+        return reasons
+    with _read_only(target) as conn:
+        for function in functions:
+            used = conn.execute("SELECT evtname FROM pg_event_trigger WHERE evtfoid = to_regprocedure(%s)",
+                                (function,)).fetchone()
+            if used:
+                reasons.append(f"a volta apaga a função {function}, usada pelo event trigger {used[0]}")
+        for text in tables:
+            try:
+                checks = _violations(text, now, col)
+            except ValueError:
+                reasons.append("não deu para ler as constraints que a volta recria")
+                continue
+            for read, what, query in checks:
+                try:   # tabela que a volta cria não existe no banco: nasce vazia, nada impede
+                    if any(conn.execute("SELECT to_regclass(%s)", (t,)).fetchone()[0] is None for t in read):
+                        continue
+                    found = conn.execute(sql.SQL(f"SELECT EXISTS ({query})")).fetchone()[0]
+                except psycopg.Error as e:
+                    reasons.append(f"não deu para conferir {what} nos dados do banco ({type(e).__name__})")
+                    continue
+                if found:
+                    reasons.append(f"a volta recria {what}, e há linhas no banco que não passam")
+    return list(dict.fromkeys(reasons))
 
 
 def _item(it: drift.Item) -> dict[str, Any]:
@@ -490,5 +607,5 @@ def run(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, job: dict, t
     finally:
         with rcfg.admin_conn() as admin:
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(fix)))
-    out.reasons += data_loss(items, target)
+    out.reasons += data_loss(items, target) + data_blockers(items, target)
     out.color = "red" if out.reasons else "yellow"
