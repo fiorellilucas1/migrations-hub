@@ -42,6 +42,7 @@ andamento enquanto ele roda.
 | [Estado do schema](#estado-do-schema-hub-runner) | escopos sem `scope_schema` em dia | ninguém: o runner acha | `hub-runner` | nome do escopo |
 | [Deploy](#deploy-hub-deployer) | `deployments` em `queued` | API | `hub-deployer` | `id`, um banco por vez |
 | [Drift](#drift-hub-deployer) | `drift_fixes` em `approved` e `drift_checks` em `queued` | API e o deployer | `hub-deployer` | `id` |
+| [Ambientes locais](ambientes-locais.md) | `local_jobs` em `queued` ou `running`, por pessoa | API | o agente no PC da pessoa, pela API | `id` |
 | [Alertas](#alertas-hub-notifier) | `alert_events` sem `processed_at`, depois `notifications` em `pending` | todo o código, depois o notifier | `hub-notifier` | `id`; `next_attempt_at` |
 
 ## Publicação (hub-worker)

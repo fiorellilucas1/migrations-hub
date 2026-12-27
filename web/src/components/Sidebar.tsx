@@ -61,6 +61,8 @@ export function Sidebar() {
         <span className="side-group">Entregas</span>
         <Item to="/versions" icon="versions" label="Versões" />
         <Item to="/deploy" also="/databases/" icon="deploy" label="Deploy" />
+        <span className="side-group">Desenvolvimento</span>
+        <Item to="/local" icon="databases" label="Ambientes locais" />
         <span className="side-group">Configuração</span>
         {me.can_manage_users && <Item to="/gestao" icon="people" label="Gestão" />}
         <Item to="/integrar" icon="plug" label="Integrações" />

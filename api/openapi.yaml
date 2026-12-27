@@ -42,6 +42,8 @@ tags:
     description: Configuração do linter (tela Gestão).
   - name: tokens
     description: Tokens pessoais da integração com IA (servidor MCP em /mcp).
+  - name: local
+    description: "Ambientes locais: containers Postgres no PC de cada pessoa, criados pelo agente local."
   - name: requests
     description: Requisições de migration.
   - name: migrations
@@ -357,6 +359,276 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+
+  /local:
+    get:
+      tags: [local]
+      operationId: getLocal
+      summary: Meu agente e meus containers
+      responses:
+        "200":
+          description: O agente do meu PC e os containers dele.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Local" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/options:
+    get:
+      tags: [local]
+      operationId: listLocalOptions
+      summary: O que dá para criar
+      responses:
+        "200":
+          description: Os escopos com v0 e as versões de cada um.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalOptions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/preview:
+    get:
+      tags: [local]
+      operationId: previewLocalEnv
+      summary: O que entraria num container criado agora
+      parameters:
+        - { name: scope, in: query, required: true, schema: { type: string, pattern: "^[a-z0-9_-]+$" } }
+        - { name: mirrors, in: query, schema: { $ref: "#/components/schemas/LocalMirrors" } }
+      responses:
+        "200":
+          description: Tudo em `missing`, na ordem de aplicação.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalContents" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/key:
+    post:
+      tags: [local]
+      operationId: createLocalKey
+      summary: Gerar a chave do agente do meu PC
+      description: |
+        Uma por pessoa: gerar outra invalida a anterior. Só vale para as rotas `/local-agent`.
+      responses:
+        "201":
+          description: A chave (só aparece aqui) e a imagem do agente.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [local]
+      operationId: deleteLocalKey
+      summary: Desconectar o meu PC
+      description: A chave deixa de valer. Os containers ficam no PC.
+      responses:
+        "204": { description: Desconectado (ou já não havia chave). }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/envs:
+    post:
+      tags: [local]
+      operationId: createLocalEnv
+      summary: Criar um container
+      description: |
+        409 com o agente desconectado, sem v0 no escopo ou sem banco no ambiente.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocalEnvCreate" }
+      responses:
+        "202":
+          description: Pedido na fila do agente.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalEnv" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/envs/{env_id}:
+    delete:
+      tags: [local]
+      operationId: removeLocalEnv
+      summary: Apagar o container e os dados dele
+      description: |
+        Numa criação em andamento, cancela.
+      parameters:
+        - { name: env_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "202":
+          description: Pedido na fila do agente.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalEnv" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/envs/{env_id}/versions:
+    get:
+      tags: [local]
+      operationId: getLocalEnvVersions
+      summary: O que está no container e o que falta
+      parameters:
+        - { name: env_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "200":
+          description: As versões, na ordem de aplicação.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalContents" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/envs/{env_id}/log:
+    get:
+      tags: [local]
+      operationId: getLocalEnvLog
+      summary: O log do último pedido do container
+      parameters:
+        - { name: env_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "200":
+          description: O log; vazio se não há.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalLog" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local/envs/{env_id}/{action}:
+    post:
+      tags: [local]
+      operationId: actLocalEnv
+      summary: Iniciar, parar, atualizar, comparar, recriar ou tentar criar de novo
+      description: |
+        `retry` continua uma criação que falhou, da versão em que parou; `update` aplica o que falta; `check` procura o que foi mudado na mão; `recreate` apaga os dados e cria de novo, nas versões de agora.
+      parameters:
+        - { name: env_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [start, stop, retry, update, check, recreate] } }
+      responses:
+        "202":
+          description: Pedido na fila do agente.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalEnv" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /local-agent/poll:
+    post:
+      tags: [local]
+      operationId: localAgentPoll
+      summary: Sinal de vida do agente e o próximo pedido
+      security:
+        - localAgentKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocalPoll" }
+      responses:
+        "200":
+          description: O próximo pedido, ou nulo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalPollResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /local-agent/jobs/{job_id}/bundle:
+    get:
+      tags: [local]
+      operationId: localAgentBundle
+      summary: Os arquivos de uma criação
+      security:
+        - localAgentKey: []
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "200":
+          description: A imagem, a v0 e as versões na ordem.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalBundle" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: O repositório de changelogs não respondeu.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /local-agent/jobs/{job_id}/progress:
+    post:
+      tags: [local]
+      operationId: localAgentProgress
+      summary: Andamento de um pedido
+      security:
+        - localAgentKey: []
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocalProgress" }
+      responses:
+        "200":
+          description: Se a pessoa cancelou.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalProgressResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /local-agent/jobs/{job_id}/result:
+    post:
+      tags: [local]
+      operationId: localAgentResult
+      summary: Fim de um pedido
+      security:
+        - localAgentKey: []
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocalResult" }
+      responses:
+        "204": { description: Guardado. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /me/discord:
     get:
@@ -2470,6 +2742,10 @@ components:
       in: cookie
       name: hub_session
       description: Sessão emitida pelo hub depois do login com GitHub.
+    localAgentKey:
+      type: http
+      scheme: bearer
+      description: A chave do agente local (`POST /local/key`). Só vale nas rotas `/local-agent`.
 
   parameters:
     RequestId:
@@ -3516,6 +3792,205 @@ components:
         size_bytes: { type: integer }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         created_by: { type: [string, "null"], description: "Login de quem registrou; nulo quando veio do script." }
+
+    LocalMirrors:
+      type: string
+      enum: [latest, dev, stg, prod]
+      description: "`latest`: todas as versões; os outros: o que está aplicado no banco do cliente nesse ambiente."
+
+    LocalStep:
+      type: object
+      required: [name, status, detail]
+      properties:
+        name: { type: string, enum: [postgres, v0, versions, verify] }
+        status: { type: string, enum: [pending, running, passed, failed] }
+        detail: { type: [string, "null"], examples: ["WL 41, 5 de 12"] }
+
+    LocalEnv:
+      type: object
+      required: [id, name, scope, mirrors, status, port, database, version, target_version, behind, steps, error, has_log, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string, examples: [flamengo-local-stg] }
+        scope: { type: string }
+        mirrors: { $ref: "#/components/schemas/LocalMirrors" }
+        status:
+          type: string
+          enum: [creating, recreating, updating, checking, starting, stopping, removing, failed, running, stopped, missing]
+          description: "`failed`: a criação parou; `missing`: o container sumiu do PC."
+        port: { type: [integer, "null"], description: Porta em 127.0.0.1. }
+        database: { type: string }
+        version: { type: string, description: O par WL.X que está no container., examples: ["42.8"] }
+        target_version: { type: string, description: O par WL.X pedido na criação. }
+        behind: { type: integer, description: Versões que faltam entrar. }
+        steps: { type: array, items: { $ref: "#/components/schemas/LocalStep" } }
+        error: { type: [string, "null"], description: Por que o último pedido falhou. }
+        has_log: { type: boolean }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+
+    Local:
+      type: object
+      required: [agent, envs]
+      properties:
+        agent:
+          type: object
+          required: [connected, last_seen_at, docker_version]
+          properties:
+            connected: { type: boolean }
+            last_seen_at: { type: [string, "null"], format: date-time, description: Nulo se nunca conectou com a chave atual. }
+            docker_version: { type: [string, "null"] }
+        envs: { type: array, items: { $ref: "#/components/schemas/LocalEnv" } }
+
+    LocalVersion:
+      type: object
+      required: [migration_id, label, scope, title, request_id]
+      properties:
+        migration_id: { $ref: "#/components/schemas/Id" }
+        label: { type: string, examples: [WL 43] }
+        scope: { type: string }
+        title: { type: string }
+        request_id: { $ref: "#/components/schemas/Id" }
+
+    LocalContents:
+      type: object
+      required: [baseline_at, applied, missing, changes]
+      properties:
+        baseline_at: { type: [string, "null"], format: date-time, description: Quando a v0 do escopo foi cadastrada. }
+        applied: { type: array, items: { $ref: "#/components/schemas/LocalVersion" } }
+        missing: { type: array, items: { $ref: "#/components/schemas/LocalVersion" } }
+        changes:
+          description: O que foi mudado na mão, na última comparação. Nulo se não comparou desde a última mudança de versão.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [checked_at, objects, sql, rollback_sql, unsupported]
+              properties:
+                checked_at: { type: string, format: date-time }
+                objects: { type: array, items: { type: string }, examples: [[public.base_pessoa]] }
+                sql: { type: string, description: Leva as versões do container até o que está nele. }
+                rollback_sql: { type: string }
+                unsupported: { type: array, items: { type: string }, description: Objetos sem SQL gerado. }
+
+    LocalOptions:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [scope, versions]
+            properties:
+              scope: { type: string }
+              versions:
+                type: array
+                items:
+                  type: object
+                  required: [mirrors, version]
+                  properties:
+                    mirrors: { $ref: "#/components/schemas/LocalMirrors" }
+                    version: { type: string }
+
+    LocalKey:
+      type: object
+      required: [key, image, hub_url]
+      properties:
+        key: { type: string }
+        image: { type: string, examples: ["hub-agente:latest"] }
+        hub_url: { type: [string, "null"], description: "`HUB_PUBLIC_URL`; nulo: o endereço que a pessoa está usando." }
+
+    LocalEnvCreate:
+      type: object
+      additionalProperties: false
+      required: [scope]
+      properties:
+        scope: { type: string, pattern: "^[a-z0-9_-]+$" }
+        mirrors: { $ref: "#/components/schemas/LocalMirrors" }
+
+    LocalLog:
+      type: object
+      required: [log]
+      properties:
+        log: { type: string }
+
+    LocalPoll:
+      type: object
+      additionalProperties: false
+      properties:
+        take: { type: boolean, default: true, description: "Falso: só o sinal de vida, no meio de um pedido." }
+        docker_version: { type: [string, "null"] }
+        containers:
+          type: [array, "null"]
+          description: Os containers do agente no PC. Nulo não muda o estado de nenhum.
+          items:
+            type: object
+            required: [uid, state]
+            properties:
+              uid: { type: string }
+              state: { type: string, enum: [running, stopped] }
+
+    LocalPollResult:
+      type: object
+      required: [job]
+      properties:
+        job:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, kind, uid, name, port]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                kind: { type: string, enum: [create, recreate, start, stop, remove, check] }
+                uid: { type: string }
+                name: { type: string }
+                port: { type: [integer, "null"] }
+
+    LocalBundle:
+      type: object
+      required: [image, baseline, versions]
+      properties:
+        image: { type: string }
+        baseline:
+          type: object
+          required: [sha256, sql]
+          properties:
+            sha256: { type: string }
+            sql: { type: string }
+        versions:
+          type: array
+          items:
+            type: object
+            required: [label, file_path, content]
+            properties:
+              label: { type: string, examples: [WL 43] }
+              file_path: { type: string }
+              content: { type: string }
+
+    LocalProgress:
+      type: object
+      additionalProperties: false
+      required: [steps]
+      properties:
+        steps: { type: array, items: { $ref: "#/components/schemas/LocalStep" } }
+        port: { type: [integer, "null"] }
+        applied: { type: [integer, "null"], description: "Quantas versões já entraram, na ordem do pacote." }
+
+    LocalProgressResult:
+      type: object
+      required: [canceled]
+      properties:
+        canceled: { type: boolean }
+
+    LocalResult:
+      type: object
+      additionalProperties: false
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        error: { type: [string, "null"] }
+        log: { type: [string, "null"] }
+        photo: { type: [string, "null"], description: "Só no `check`: o pg_dump do container." }
+        expected: { type: [string, "null"], description: "Só no `check`: o pg_dump da v0 mais as versões dele." }
 
     ApiToken:
       type: object

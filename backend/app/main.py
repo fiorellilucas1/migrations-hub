@@ -14,7 +14,7 @@ from starlette.routing import Route
 from . import auth, mcp_server, org_check
 from .db import make_pool
 from .git import make_provider
-from .routes import alerts, baselines, deployments, discord, drift, jira, lint, me, overview, scope_admin, status, target_admin, requests, releases, review, scopes, tokens, tree, users, versions
+from .routes import alerts, baselines, deployments, discord, drift, jira, lint, local_envs, me, overview, scope_admin, status, target_admin, requests, releases, review, scopes, tokens, tree, users, versions
 from .settings import load_settings
 
 PROBLEM = "application/problem+json"
@@ -88,6 +88,7 @@ def create_app() -> FastAPI:
     api.include_router(tree.router)
     api.include_router(scopes.router)
     api.include_router(tokens.router)
+    api.include_router(local_envs.router)
     api.include_router(baselines.router)
     api.include_router(scope_admin.router)
     api.include_router(target_admin.router)

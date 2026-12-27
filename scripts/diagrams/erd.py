@@ -44,6 +44,7 @@ DOMAINS = [
                                     "scopes", "baselines", "scope_schema"]),
     ("Deploy e drift", ["target_databases", "deployments", "drift_checks", "drift_fixes"]),
     ("Pessoas e acesso", ["users", "cargos", "user_permission_changes", "api_tokens", "jira_accounts"]),
+    ("Ambientes locais", ["local_agents", "local_envs", "local_jobs"]),
     ("Alertas e processos", ["alert_rules", "alert_events", "notifications", "dba_queue_reminders",
                              "process_heartbeats"]),
     ("Linter", ["lint_levels", "lint_house_rules", "lint_rule_changes"]),

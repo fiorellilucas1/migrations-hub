@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Sidebar } from "./components/Sidebar";
 import { ImpersonationBanner } from "./components/UserSwitcher";
 import { Home } from "./pages/Home";
+import { LocalEnvs } from "./pages/LocalEnvs";
 import { Login } from "./pages/Login";
 import { EditRequest } from "./pages/EditRequest";
 import { Gestao } from "./pages/Gestao";
@@ -60,6 +61,7 @@ export function App() {
             {/* A Matriz virou parte de Versões: links antigos (e os dos alertas do Discord) continuam valendo. */}
             <Route path="/matrix" element={<Navigate to="/versions" replace />} />
             <Route path="/databases/:id" element={<TargetDetail />} />
+            <Route path="/local" element={<LocalEnvs />} />
             <Route path="/gestao" element={me.can_manage_users ? <Gestao /> : <Navigate to="/" replace />} />
             <Route path="/integrar" element={<Integrar />} />
             <Route path="/status" element={me.can_manage_users ? <Status /> : <Navigate to="/" replace />} />

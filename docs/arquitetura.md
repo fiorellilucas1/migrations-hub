@@ -48,6 +48,8 @@ As montagens (volumes e pastas do host):
 | `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
 | `hub-notifier` | Alertas no Discord pelas regras da Gestão > Alertas: cruza os eventos (`alert_events`) com as regras (`alert_rules`), grava e manda as entregas (`notifications`, canal e DM) e os lembretes periódicos da Fila do DBA. Sem `HUB_DISCORD_BOT_TOKEN`, fica parado. | `backend/Dockerfile` |
 
+O `hub-agente` ([`agent/`](../agent/)) também está no compose, mas só para montar a imagem: quem roda é cada pessoa, no PC dela. Ver [Ambientes locais](arquitetura/ambientes-locais.md).
+
 Não há banco de destino no compose: o gestor cadastra os bancos na tela de Gestão (aba Bancos), com a senha cifrada no banco do hub (`HUB_SECRETS_KEY`). Os testes sobem um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) pelo `docker-compose.test.yaml`.
 
 
@@ -59,6 +61,7 @@ Não há banco de destino no compose: o gestor cadastra os bancos na tela de Ges
 | `check_runs` em `queued` (e, com ela vazia, os escopos sem `scope_schema` em dia) | `hub-runner` |
 | `deployments` em `queued`, depois `drift_fixes` aprovadas e `drift_checks` | `hub-deployer` |
 | `alert_events`, depois `notifications` | `hub-notifier` |
+| `local_jobs` | o agente local de cada pessoa, pela API |
 
 Quem põe cada trabalho, a ordem, o que acontece quando falha e quando o processo cai no meio estão em [Filas](arquitetura/filas.md). As tabelas e os relacionamentos estão no [Banco do hub](arquitetura/banco.md).
 
@@ -75,6 +78,7 @@ Quem põe cada trabalho, a ordem, o que acontece quando falha e quando o process
 | [Escopos, v0 e versões](arquitetura/escopos-e-versoes.md) | Whitelabel e clientes, a v0 de cada escopo, os bancos do `check-db` e a promoção dev → stg → prod |
 | [Alertas no Discord](arquitetura/alertas.md) | Regras, catálogo de eventos, envio, DM fechada e o lembrete da Fila do DBA |
 | [Demanda do Jira](arquitetura/jira.md) | OAuth da Atlassian, busca, vínculo com a requisição e a gaveta da demanda |
+| [Ambientes locais](arquitetura/ambientes-locais.md) | Bancos no PC de cada pessoa: o agente local, os pedidos e os cuidados com o Docker |
 | [Tela Status](arquitetura/status.md) | Sinal de vida dos processos, filas e histórico |
 
 ## Onde está cada parte no código

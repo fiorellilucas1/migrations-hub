@@ -18,6 +18,8 @@ export type FormValue = {
   title: string; scope: string; mode: "guided" | "sql"; input: { operations: GuidedOp[] } | SqlInput;
   jira: RequestJira | null;  // a demanda do Jira vinculada (obrigatória com o Jira ligado no hub)
 };
+/** Uma requisição já preenchida, mandada por outra tela no `state` da navegação para /requests/new. */
+export type Prefill = { title: string; scope: string; sql: string; rollback_sql: string };
 export const EMPTY: FormValue = { title: "", scope: "whitelabel", mode: "guided", input: { operations: [] }, jira: null };
 
 const PREVIEW_DELAY_MS = 400;

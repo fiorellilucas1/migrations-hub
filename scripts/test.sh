@@ -4,6 +4,7 @@
 #   2. changelog do hub: aplica do zero, desfaz, reaplica e recusa edição
 #   3. arquivos gerados rodando no Liquibase
 #   deployer: deploy com Liquibase nos bancos de destino fictícios (target-db)
+#   agente local: cria, falha, continua, para e apaga um container de verdade no Docker desta máquina
 #   4. front: tipos do contrato em dia, tsc e Vitest
 #   5. lint do contrato (Redocly); pule com SKIP_LINT=1
 # Todas as etapas rodam, mesmo se uma falhar; o resumo no fim diz quais passaram.
@@ -110,6 +111,7 @@ SQL
   "${C[@]}" exec -T hub-db sh -c "$psql" < db/seed/dev_seed.sql && echo "o seed passa de novo depois da Gestão"
 }
 run "seed de dev de novo, depois de mudanças na Gestão" seed_again
+run "agente dos ambientes locais (Docker de verdade)" scripts/check-local-agent.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
 front() {
   # tsc + Vitest num container Node (não precisa de Node na máquina). Confere também se os tipos
   # gerados do contrato (web/src/api-types.ts) estão em dia com api/openapi.yaml.
