@@ -298,6 +298,23 @@ def test_mudou_na_mao(local, ana):
     assert person.get(f"{url}/versions").json()["changes"] is None
 
 
+def test_versao_que_ja_estava_no_banco(local, ana):
+    person, agent = ana
+    merged(local)
+    env = create(person)
+    job = agent.poll()
+    before, after = DUMP.format(""), DUMP.format(",\n    apelido text")
+    for photo, already in ((after, True), (before, False)):
+        assert agent.post(job, "already", photo=photo, before=before, after=after).json() == {"already": already}
+    note = "WL 1 já estava no banco, então foi marcada como aplicada, sem rodar."
+    agent.post(job, "progress", steps=[{"name": "versions", "status": "passed", "note": note}], applied=1)
+    agent.post(job, "result", ok=True)
+    assert envs(person)[0]["note"] == note
+    person.post(f"{API}/local/envs/{env['id']}/stop")
+    agent.post(agent.poll(), "result", ok=True)
+    assert envs(person)[0]["note"] is None                                     # vale até o próximo pedido
+
+
 def test_comparacao_que_falha_nao_estraga_o_container(local, ana):
     person, agent = ana
     env, _ = created(person, agent)
@@ -382,6 +399,7 @@ def test_cada_um_so_ve_o_proprio_pc(local, ana):
     assert other.http.get(f"{API}/local-agent/jobs/{job['id']}/bundle").status_code == 404
     assert other.post(job, "progress", steps=[]).status_code == 404
     assert other.post(job, "result", ok=True).status_code == 404
+    assert other.post(job, "already", photo="", before="", after="").status_code == 404
 
 
 def test_pacote_da_criacao(local, ana, monkeypatch):

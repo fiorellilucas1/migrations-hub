@@ -26,6 +26,25 @@ def test_parse_tira_o_ruido_e_as_tabelas_do_liquibase():
     assert "-- comentário dentro da função" in func.ddl          # comentário no corpo da função fica
 
 
+def _dump(columns, *more):
+    table = "CREATE TABLE public.t (\n    " + ",\n    ".join(columns) + "\n);"
+    blocks = [("t", "TABLE", table), *more]
+    return "\n\n".join(f"--\n-- Name: {n}; Type: {t}; Schema: public; Owner: -\n--\n\n{ddl}" for n, t, ddl in blocks)
+
+
+def test_already_there():
+    index = ("ix_t_b", "INDEX", "CREATE INDEX ix_t_b ON public.t USING btree (b);")
+    before, after = _dump(["a integer"]), _dump(["a integer", "b text"], index)
+    there = drift.already_there
+    assert there(after, before, after)
+    assert there(_dump(["a integer", "c date", "b text"], index), before, after)      # outra coluna feita na mão não atrapalha
+    assert not there(_dump(["a integer", "b text"]), before, after)                   # falta o índice
+    assert not there(_dump(["a integer", "b integer"], index), before, after)         # outro tipo
+    assert not there(before, before, after)
+    assert there(before, after, before) and not there(after, after, before)           # versão que apaga
+    assert not there(after, after, after)                                             # só dados: não dá para saber
+
+
 def test_sem_diferenca_nao_ha_item():
     assert drift.compare(EXPECTED, EXPECTED) == []
 

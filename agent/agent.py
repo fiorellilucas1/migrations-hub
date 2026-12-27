@@ -36,6 +36,7 @@ IMAGE = re.compile(r"^postgres:[\w.-]+$")
 SAFE_NAME = re.compile(r"^[a-z0-9_-]{1,80}$")
 SAFE_UID = re.compile(r"^[0-9a-f-]{36}$")
 LOW_USER = "liquibase"
+TRIAL = "hub_prova"               # cópia do hub_esperado com uma versão a mais, só durante a conferência
 EXPECTED = "hub_esperado"         # no mesmo Postgres: a v0 mais as versões, sem nada feito na mão
 POLL_SECONDS = 2
 STEPS = ("postgres", "v0", "versions", "verify")
@@ -253,16 +254,57 @@ class Job:
         schema dos dois. Quem compara é o hub, como no drift."""
         self._existing()
         bundle = self.hub.insist("GET", f"/jobs/{self.id}/bundle", timeout=300)
-        self.db = EXPECTED
         try:
-            self.load_baseline(bundle["baseline"])
-            if not all(self.done(bundle["versions"])):
-                self.apply(bundle["versions"])
+            self.build_expected(bundle["baseline"], bundle["versions"])
         except Failure as e:
             raise Failure(f"Não deu para montar o esperado para comparar: {e}") from e
+        self.dumps = {"photo": self.dump(self.name), "expected": self.dump(EXPECTED)}
+
+    def build_expected(self, baseline: dict, versions: list[dict]) -> None:
+        self.db = EXPECTED
+        try:
+            self.load_baseline(baseline)
+            if not all(self.done(versions)):
+                code, out = self.liquibase(versions, "update", self.tick)
+                self.log.append(out)
+                if code:
+                    raise Failure(last_error(out))
         finally:
             self.db = self.name
-        self.dumps = {"photo": self.dump(self.name), "expected": self.dump(EXPECTED)}
+
+    def adopt(self, baseline: dict, versions: list[dict], i: int) -> bool:
+        """A versão `i` falhou. Se o banco já tem tudo o que ela muda (foi feita aqui na mão e virou requisição), marca como
+        aplicada, sem rodar. Na dúvida, não marca: vale o erro dela."""
+        label = versions[i]["label"]
+        self.detail(f"vendo se {label} já está no banco")
+        self.report()
+        try:
+            self.build_expected(baseline, versions[:i])
+            before = self.dump(EXPECTED)
+            # Uma cópia só copia se ninguém estiver conectado no original.
+            self.query("postgres", f"SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '{EXPECTED}'")
+            self.query("postgres", f'DROP DATABASE IF EXISTS "{TRIAL}" WITH (FORCE)')
+            self.query("postgres", f'CREATE DATABASE "{TRIAL}" TEMPLATE "{EXPECTED}"')
+            try:
+                self.db = TRIAL
+                code, out = self.liquibase(versions[:i + 1], "update", self.tick)
+                if code:
+                    self.log.append(f"{label} também falha num banco limpo: {last_error(out)}")
+                    return False
+                after = self.dump(TRIAL)
+            finally:
+                self.db = self.name
+                self.query("postgres", f'DROP DATABASE IF EXISTS "{TRIAL}" WITH (FORCE)')
+            if not self.hub.call("POST", f"/jobs/{self.id}/already",
+                                 {"photo": self.dump(self.name), "before": before, "after": after}, timeout=120)["already"]:
+                self.log.append(f"o banco não tem tudo o que {label} faz")
+                return False
+            code, out = self.liquibase(versions[:i + 1], "changelog-sync", self.tick)
+        except (Failure, HubError) as e:
+            self.log.append(f"não deu para conferir se {label} já estava no banco: {e}")
+            return False
+        self.log.append(out)
+        return code == 0 and self.done(versions)[i]
 
     def dump(self, db: str) -> str:
         host, port = self.address
@@ -287,7 +329,7 @@ class Job:
         self.detail(f"127.0.0.1:{self.port}")
         self.step("v0")
         self.load_baseline(bundle["baseline"])
-        self.apply(bundle["versions"])
+        self.apply(bundle["baseline"], bundle["versions"])
         self.step("verify")
         missing = [v["label"] for v, done in zip(bundle["versions"], self.done(bundle["versions"])) if not done]
         if missing:
@@ -423,8 +465,9 @@ class Job:
         files = set(self.query(self.db, "SELECT filename FROM public.databasechangelog").splitlines())
         return [v["file_path"] in files for v in versions]
 
-    def apply(self, versions: list[dict]) -> None:
-        """Um `liquibase update` só: ele aplica na ordem, pula o que já entrou e para na primeira que falhar."""
+    def apply(self, baseline: dict, versions: list[dict]) -> None:
+        """Um `liquibase update` só: ele aplica na ordem, pula o que já entrou e para na primeira que falhar. Se ela já
+        estava no banco, continua das seguintes."""
         def progress(force: bool = False) -> None:
             if not force and time.monotonic() - self.sent <= 1.5:
                 return
@@ -438,6 +481,26 @@ class Job:
         if not versions:
             self.applied = 0
             return
+        adopted: list[str] = []
+        while True:
+            code, out = self.liquibase(versions, "update", progress)
+            self.log.append(out)
+            progress(force=True)
+            if not code:
+                break
+            i = min(self.applied, len(versions) - 1)
+            if not self.adopt(baseline, versions, i):
+                self.detail(f"parou em {versions[i]['label']}")
+                raise Failure(last_error(out))
+            adopted.append(versions[i]["label"])
+        self.detail(f"{len(versions)} de {len(versions)}")
+        if adopted:
+            what = "já estava no banco, então foi marcada" if len(adopted) == 1 else "já estavam no banco, então foram marcadas"
+            next(s for s in self.steps if s["name"] == "versions")["note"] = \
+                f"{', '.join(adopted)[:300]} {what} como aplicada{'s' if len(adopted) > 1 else ''}, sem rodar."
+
+    def liquibase(self, versions: list[dict], command: str, tick) -> tuple[int, str]:
+        """Roda o comando no banco atual (`self.db`) com estas versões, na ordem."""
         with tempfile.TemporaryDirectory() as tmp:
             os.chmod(tmp, 0o755)
             root = Path(tmp).resolve()
@@ -451,15 +514,8 @@ class Job:
                 {"databaseChangeLog": [{"include": {"file": v["file_path"]}} for v in versions]}))
             subprocess.run(["chmod", "-R", "a+rX", tmp], check=True)
             host, port = self.address
-            code, out = self.low(["liquibase", "--show-banner=false", f"--search-path={tmp}", "--changelog-file=master.json",
-                                  f"--url=jdbc:postgresql://{host}:{port}/{self.db}", "update"], progress)
-        self.log.append(out)
-        progress(force=True)
-        if code:
-            stopped = versions[min(self.applied, len(versions) - 1)]["label"]
-            self.detail(f"parou em {stopped}")
-            raise Failure(last_error(out))
-        self.detail(f"{len(versions)} de {len(versions)}")
+            return self.low(["liquibase", "--show-banner=false", f"--search-path={tmp}", "--changelog-file=master.json",
+                             f"--url=jdbc:postgresql://{host}:{port}/{self.db}", command], tick)
 
 
 def last_error(output: str) -> str:

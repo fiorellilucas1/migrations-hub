@@ -12,7 +12,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 from pydantic import Field
 
-from .. import local_envs
+from .. import drift, local_envs
 from ..auth import current_user
 from ..db import get_conn
 from ..generation import SCOPE
@@ -138,12 +138,19 @@ class Step(Strict):
     name: Literal["postgres", "v0", "versions", "verify"]
     status: Literal["pending", "running", "passed", "failed"]
     detail: str | None = Field(default=None, max_length=300)
+    note: str | None = Field(default=None, max_length=500, description="O que a pessoa precisa saber mesmo dando certo.")
 
 
 class Progress(Strict):
     steps: list[Step] = Field(max_length=10)
     port: int | None = Field(default=None, ge=1, le=65535)
     applied: int | None = Field(default=None, ge=0)
+
+
+class Already(Strict):
+    photo: str
+    before: str
+    after: str
 
 
 class Result(Strict):
@@ -185,11 +192,19 @@ def job_progress(job_id: int, body: Progress, user=Depends(agent), conn: Connect
     job = _job(conn, user, job_id)
     if job["status"] != "running":
         return {"canceled": True}
-    conn.execute("UPDATE local_jobs SET steps = %s WHERE id = %s", (Jsonb([s.model_dump() for s in body.steps]), job_id))
+    steps = [s.model_dump(exclude=None if s.note else {"note"}) for s in body.steps]
+    conn.execute("UPDATE local_jobs SET steps = %s WHERE id = %s", (Jsonb(steps), job_id))
     conn.execute("""UPDATE local_envs SET port = coalesce(%s, port),
                            applied_count = least(coalesce(%s, applied_count), cardinality(migration_ids)) WHERE id = %s""",
                  (body.port, body.applied if job["kind"] in local_envs.BUILDS else None, job["env_id"]))
     return {"canceled": False}
+
+
+@router.post("/local-agent/jobs/{job_id}/already")
+def job_already(job_id: int, body: Already, user=Depends(agent), conn: Connection = Depends(get_conn, scope="function")):
+    """Uma versão falhou: o container já tem o que ela faz? É o caso da mudança feita na mão que virou requisição."""
+    _job(conn, user, job_id)
+    return {"already": drift.already_there(body.photo, body.before, body.after)}
 
 
 @router.post("/local-agent/jobs/{job_id}/result", status_code=204)

@@ -35,7 +35,10 @@ with psycopg.connect(os.environ["HUB_DATABASE_URL"], row_factory=dict_row, optio
     uid = c.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
     # a segunda depende de uma tabela que não existe: é a falha do teste
     stmts = {1: "CREATE TABLE iam.um (id int);", 2: "ALTER TABLE iam.falta ADD x int;", 3: "CREATE TABLE iam.tres (id int);"}
-    for n in ((1, 2) if os.environ["NEW"] == "1" else (3,)):
+    adopt = os.environ.get("ADOPT_SQL")                # a mudança feita na mão, virando versão do escopo b
+    if adopt:
+        scope, stmts = scope + "b", {1: adopt, 2: "CREATE TABLE iam.depois (id int);"}
+    for n in ((1, 2) if adopt or os.environ["NEW"] == "1" else (3,)):
         stmt = stmts[n]
         path = f"changelogs/{scope}/v{n}.sql"
         sha = git.commit_main(file_path=path, content=f"--liquibase formatted sql\n--changeset hub:{scope}-{n} labels:{scope}\n{stmt}\n",
@@ -135,8 +138,19 @@ psql(name, "ALTER TABLE iam.member ADD apelido text; CREATE INDEX ix_apelido ON 
 c = check(); assert c["objects"] == ["iam.member"] and "apelido" in c["sql"] and "ix_apelido" in c["sql"] and not c["unsupported"], c
 psql(name, "CREATE DATABASE prova TEMPLATE hub_esperado")                        # o SQL gerado roda, ida e volta
 for sql in (c["sql"], c["rollback_sql"]): docker("exec", f"hub-local-{name}", "psql", "-U", "postgres", "-d", "prova", "-v", "ON_ERROR_STOP=1", "-c", sql)
+
+# a mudança feita na mão vira versão: o container onde ela nasceu atualiza sem perder os dados, e segue nas próximas
+psql(name, "INSERT INTO iam.member (id, apelido) VALUES (1, 'fica'); ALTER TABLE iam.member ADD outra int")
+at = seed.index("-T") + 1
+subprocess.run(seed[:at] + ["-e", "ADOPT_SQL=" + c["sql"]] + seed[at:], stdin=open(__file__.replace("drive.py", "seed.py")), check=True)
+call("POST", f"/local/envs/{i}/update")
+e2 = wait("versão que já estava no banco", lambda: (x := env(i))["status"] == "running" and x)
+assert e2["error"] is None and e2["version"] == "0.2" and "b 1 já estava" in e2["note"], e2
+assert psql(name, "SELECT apelido FROM iam.member") == "fica" and psql(name, "SELECT to_regclass('iam.depois')") == "iam.depois"
+assert psql(name, "SELECT count(*) FROM pg_database WHERE datname = 'hub_prova'") == "0"
+c = check(); assert "outra" in c["sql"] and "apelido" not in c["sql"], c          # sobra só o que ainda está fora de versão
 call("POST", f"/local/envs/{i}/recreate"); e2 = reach(i, "running")
-assert e2["port"] == e["port"] and psql(name, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'apelido'") == "0"
+assert e2["port"] == e["port"] and psql(name, "SELECT count(*) FROM information_schema.columns WHERE column_name IN ('apelido', 'outra')") == "1"
 call("DELETE", f"/local/envs/{i}"); wait("apagado", lambda: env(i) is None)
 print("agente local: tudo certo")
 PY

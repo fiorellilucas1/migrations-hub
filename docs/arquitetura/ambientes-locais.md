@@ -62,8 +62,17 @@ a pessoa conferir e criar.
 
 Se uma versão só entrou no container porque alguém criou algo na mão antes, o esperado não monta, e a comparação diz isso.
 
-Depois que a requisição vira versão, o container onde a mudança nasceu já tem o objeto, e **Atualizar** falha nela. O caminho é
-**Recriar do zero**: apaga os dados e volta com a v0 e as versões de agora, na mesma porta se ela estiver livre.
+Depois que a requisição vira versão, o container onde a mudança nasceu já tem o que ela faz, e ela falha no **Atualizar** ("já
+existe"). Antes de desistir, o agente confere:
+
+1. aplica a versão numa cópia do `hub_esperado` (`hub_prova`, apagada no fim) e tira o `pg_dump` de antes e de depois;
+2. pergunta ao hub (`POST /local-agent/jobs/{id}/already`) se o container já tem tudo o que ela muda. Outras mudanças feitas na
+   mão não atrapalham;
+3. se tem, marca como aplicada com o `changelog-sync`, sem rodar, segue para as próximas e avisa na tela. Os dados ficam.
+
+Se não tem (a versão saiu diferente do que foi feito na mão), vale o erro dela. O caminho é **Recriar do zero**, que apaga os dados
+e volta com a v0 e as versões de agora, na mesma porta se ela estiver livre. Marcar sem rodar também pula o que a versão mudaria
+nos dados: o `UPDATE` que veio junto da coluna, por exemplo, não roda.
 
 ## O que ainda não tem
 

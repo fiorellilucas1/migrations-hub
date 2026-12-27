@@ -168,6 +168,8 @@ def view(conn: Connection, env: dict[str, Any]) -> dict[str, Any]:
             "target_version": pair(conn, env["migration_ids"]),
             "behind": len(missing(conn, env)),
             "steps": job["steps"] if show_steps else [],
+            "note": next((s["note"] for s in job["steps"] if s.get("note")), None)
+                    if job and job["kind"] in BUILDS and job["status"] == "succeeded" else None,
             "error": job["error"] if job and job["status"] == "failed" else None,
             "has_log": bool(job and job["has_log"]), "created_at": env["created_at"]}
 
