@@ -16,8 +16,8 @@ backend/
     routes/                 me, requests (com a prévia), review (fila, decisões, "testar agora"), versions (com a reversão),
                             deployments (bancos, deploy, rollback de emergência, matriz)
     git/                    GitProvider e os providers: local (volume) e github (GitHub, com o volume de espelho)
-    worker.py               fila de publicação (hub-worker)
-    runner/                 fluxo do checker (hub-runner): lint (Squawk + irreversible), house (regras da casa), liquibase, schema, run
+    publisher.py            fila de publicação (hub-publisher)
+    checker/                checks (hub-checker): lint (Squawk + irreversible), house (regras da casa), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (conexão cadastrada ou variável de ambiente), run,
                             baseline (v0 dos bancos cadastrados), drift_job (comparação de drift com a fila vazia)
     overview.py             a home: etapas, o que espera por cada pessoa (pelas permissões), eventos e bancos
@@ -31,8 +31,8 @@ backend/
     notifier/               hub-notifier: eventos -> entregas pelas regras, envio (canal e DM), lembrete da Fila do
                             DBA, horas úteis
   tests/                    pytest
-  Dockerfile                imagem da API e do worker
-  runner.Dockerfile         imagem do runner e do deployer (Liquibase + Python + cliente do Postgres)
+  Dockerfile                imagem da API e do publisher
+  liquibase.Dockerfile      imagem do checker e do deployer (Liquibase + Python + cliente do Postgres)
 agent/                      agente dos ambientes locais (roda no PC de cada pessoa): agent.py, só biblioteca padrão, testes e imagem
 db/
   changelog/                migrations do próprio hub (Liquibase)
@@ -45,7 +45,7 @@ web/                        front (React + Vite + TypeScript)
   src/api.ts                chamadas à API, erros problem+json viram mensagem
   src/pages/                Requisições, Nova, Corrigir, Detalhe, Fila do DBA, Versões, Uma versão, Bancos, Detalhe do banco (linha do tempo)
   src/components/guided/    construtor da requisição: catálogo das operações do modo guiado e a tela em 3 colunas
-  src/components/           HoldButton (segurar para confirmar), Tabs, Code (SQL e diff com cores), RunnerLog, CheckRunView, DecisionForm
+  src/components/           HoldButton (segurar para confirmar), Tabs, Code (SQL e diff com cores), CheckerLog, CheckRunView, DecisionForm
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
 scripts/                    test.sh, as provas com o Liquibase, set-baseline.sh (v0 de arquivo) e ddl dos diagramas
@@ -74,13 +74,13 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_DEV_USER_GITHUB_ID` | Usuário do login no modo dev | `1008` |
 | `HUB_COOKIE_SECURE` | Flag `Secure` do cookie (`false` só em teste por http) | `true` |
 | `HUB_FRONT_URL` | Para onde o login redireciona | `/` |
-| `HUB_GIT_PROVIDER` | Onde fica o repositório de changelogs: `local` (Git no volume `hub-git`) ou `github` (no GitHub, com PR por requisição). O runner e o deployer usam sempre o volume | `local` |
+| `HUB_GIT_PROVIDER` | Onde fica o repositório de changelogs: `local` (Git no volume `hub-git`) ou `github` (no GitHub, com PR por requisição). O checker e o deployer usam sempre o volume | `local` |
 | `HUB_GIT_GITHUB_REPO` | Repositório no GitHub, `org/nome`. Obrigatória com `HUB_GIT_PROVIDER=github`, junto com `HUB_GITHUB_APP_ID` e `HUB_GITHUB_APP_PRIVATE_KEY_FILE` | — |
 | `HUB_CHECK_DB_PASSWORD` | Senha do Postgres dos checks | — |
 | `HUB_BASELINE_FILE` | Baseline dos checks de escopo sem v0 registrada: um `.sql` ou um dump só de schema | `./db/seed/baseline_dev.sql` |
 | `HUB_BASELINES_DIR` | Transição: pasta com `<cliente>-<ambiente>.sql\|.dump`, usada enquanto o escopo não tem v0 registrada | `./db/seed/baselines` (só README) |
 | `HUB_CHECK_PG_IMAGE` | Imagem do Postgres dos checks | `postgres:16` |
-| `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do runner, em segundos | `120` |
+| `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do checker, em segundos | `120` |
 | `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
 | `HUB_DRIFT_INTERVAL_HOURS` | De quanto em quanto tempo o deployer compara o schema de cada banco com o esperado (drift), em horas. `0` desliga a comparação automática (o "Verificar agora" continua) | `24` |
 | `HUB_DEPLOY_LOCK_TIMEOUT` | `lock_timeout` das conexões do deployer (deploy e rollback): quanto um comando espera por lock numa tabela do banco de destino antes de ser cancelado | `10s` |
@@ -88,7 +88,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_TARGET_ALLOWED` | Os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432). Sem nada, nenhum | vazio |
 | `HUB_SECRETS_KEY` | Chave (Fernet, 32 bytes em base64 urlsafe) que cifra as senhas dos bancos cadastrados na Gestão. Só a API e o deployer têm. Trocar obriga a cadastrar as senhas de novo | — |
 | `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | Só nos testes (`docker-compose.test.yaml`): a conexão dos bancos fictícios pelo `connection_ref` (`secret/clientea-dev` → `HUB_TARGET_CLIENTEA_DEV_*`) | — |
-| `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
+| `HUB_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 | `HUB_PUBLIC_URL` | Endereço público do hub: links que o MCP devolve e botões das mensagens no Discord (sem ele, sem botão) | vazio |
 | `HUB_LOCAL_AGENT_IMAGE` | Imagem do agente dos ambientes locais, no comando que a tela mostra | `ghcr.io/fiorellilucas1/hub-agente:latest` |
 | `HUB_LOCAL_PG_IMAGE` | Imagem do Postgres que o agente sobe. Só `postgres:<tag>`: o agente recusa outra | `postgres:16` |
@@ -114,10 +114,10 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 
 | Etapa | O que testa |
 | --- | --- |
-| pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, versões, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o worker (com a espera entre tentativas), a recuperação de checks interrompidos do runner, o lint e a comparação de schema do runner, e mostra a cobertura. |
-| runner | Integração do runner dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado. Também a volta de drift ([`tests/test_drift_integration.py`](../backend/tests/test_drift_integration.py)): para cada cenário de [`tests/drift_cases.py`](../backend/tests/drift_cases.py) (DDL rodado fora do hub), o `drift.py` gera o SQL de volta, ele roda numa cópia e o catálogo confere que ficou idêntico ao esperado; os cenários sem volta (tabela apagada com dados, valor novo de enum) têm que falhar |
+| pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, versões, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o publisher (com a espera entre tentativas), a recuperação de checks interrompidos do checker, o lint e a comparação de schema do checker, e mostra a cobertura. |
+| checker | Integração do checker dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado. Também a volta de drift ([`tests/test_drift_integration.py`](../backend/tests/test_drift_integration.py)): para cada cenário de [`tests/drift_cases.py`](../backend/tests/drift_cases.py) (DDL rodado fora do hub), o `drift.py` gera o SQL de volta, ele roda numa cópia e o catálogo confere que ficou idêntico ao esperado; os cenários sem volta (tabela apagada com dados, valor novo de enum) têm que falhar |
 | deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado. Também o drift ([`tests/test_deployer_drift.py`](../backend/tests/test_deployer_drift.py)): banco sem drift fica `ok`, coluna nova vazia fica amarela com o SQL de volta, coluna nova com dados, coluna apagada e tabela apagada ficam vermelhas, a auditoria de DDL (schema `auditoria` e event trigger) não conta, o esperado leva as versões aplicadas, a comparação espera o deploy do banco e a fila diária não duplica |
-| ponta a ponta | Sobe o `hub-worker` e o `hub-runner` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
+| ponta a ponta | Sobe o `hub-publisher` e o `hub-checker` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | seed de dev de novo | O `dev_seed.sql` passa outra vez depois de mudanças na Gestão (auto-aprovar ligado, cargo trocado): ele roda a cada `up`, e se falha a API não sobe |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |
 | arquivos gerados | Os arquivos que o hub gera (inclusive um com todas as operações do modo guiado) rodam no Liquibase: update, filtro por label e rollback |
@@ -160,19 +160,19 @@ docker compose exec -e HUB_COOKIE_SECURE=false hub-api pytest
 npx @redocly/cli@1.25.0 lint api/openapi.yaml
 ```
 
-## Mudar o lint do runner
+## Mudar o lint do checker
 
-O lint fica em [`backend/app/runner/lint.py`](../backend/app/runner/lint.py). O nível de cada regra é lido do banco a cada check ([`lint_rules.py`](../backend/app/lint_rules.py)) e muda em Gestão → Linter. São três partes:
+O lint fica em [`backend/app/checker/lint.py`](../backend/app/checker/lint.py). O nível de cada regra é lido do banco a cada check ([`lint_rules.py`](../backend/app/lint_rules.py)) e muda em Gestão → Linter. São três partes:
 
-- **[Squawk](https://squawkhq.com)**, um linter de migrations do Postgres. O binário entra na imagem do runner ([`runner.Dockerfile`](../backend/runner.Dockerfile)) com versão fixa (`SQUAWK_VERSION`) e o sha256 do release conferido no build. Roda pela entrada padrão, com saída JSON, `--pg-version` do `check-db` e `--assume-in-transaction` (o Liquibase aplica cada changeset numa transação, então o Squawk entende a tabela criada na mesma migration). Sem essa flag quando o SQL tem `CONCURRENTLY`, que roda fora de transação.
+- **[Squawk](https://squawkhq.com)**, um linter de migrations do Postgres. O binário entra na imagem do checker ([`liquibase.Dockerfile`](../backend/liquibase.Dockerfile)) com versão fixa (`SQUAWK_VERSION`) e o sha256 do release conferido no build. Roda pela entrada padrão, com saída JSON, `--pg-version` do `check-db` e `--assume-in-transaction` (o Liquibase aplica cada changeset numa transação, então o Squawk entende a tabela criada na mesma migration). Sem essa flag quando o SQL tem `CONCURRENTLY`, que roda fora de transação.
   - `GROUPS`, em `lint_rules.py`: o catálogo, com o grupo, o texto da tela e o nível de fábrica de cada regra. `hub.lint_levels` só guarda o que foi mudado.
   - `ALLOWED`: os níveis das regras travadas (`irreversible` e `syntax-error`).
 - **`irreversible`**, regra própria por regex. Fica porque é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
-- **Regras da casa** (`hub.lint_house_rules`), no motor [`house.py`](../backend/app/runner/house.py): lê os objetos do SQL (com tipo de coluna, chave primária, comentário e restrição sem nome) e confere as regras montadas na tela (`params`) e as de expressão regular (`pattern`). Para uma conferência nova: `KINDS` e `guided_problem` em `house.py`, a frase e o exemplo em [`lint_guided.py`](../backend/app/lint_guided.py), `CHECKS` em `web/src/lint.ts`, o `kind` em `schemas.py`, no contrato e no CHECK da tabela. Um teste confere que o exemplo de cada uma passa e acusa de verdade. Roda num processo à parte, com 2 s por regra, porque a expressão regular é escrita por uma pessoa. A tela de requisição e a prévia do MCP usam o mesmo motor ([`standards.py`](../backend/app/standards.py)); o nome sugerido no guiado sai do padrão em `web/src/standards.ts`.
+- **Regras da casa** (`hub.lint_house_rules`), no motor [`house.py`](../backend/app/checker/house.py): lê os objetos do SQL (com tipo de coluna, chave primária, comentário e restrição sem nome) e confere as regras montadas na tela (`params`) e as de expressão regular (`pattern`). Para uma conferência nova: `KINDS` e `guided_problem` em `house.py`, a frase e o exemplo em [`lint_guided.py`](../backend/app/lint_guided.py), `CHECKS` em `web/src/lint.ts`, o `kind` em `schemas.py`, no contrato e no CHECK da tabela. Um teste confere que o exemplo de cada uma passa e acusa de verdade. Roda num processo à parte, com 2 s por regra, porque a expressão regular é escrita por uma pessoa. A tela de requisição e a prévia do MCP usam o mesmo motor ([`standards.py`](../backend/app/standards.py)); o nome sugerido no guiado sai do padrão em `web/src/standards.ts`.
 
 Se o Squawk ou uma regra da casa não rodar, o check termina em `error` (problema do hub, não reprova), no passo lint, com o nome da regra no log.
 
-Para trocar a versão do Squawk: mude `SQUAWK_VERSION` e `SQUAWK_SHA256` (o sha256 do `squawk-linux-musl-x64` no release) e ponha as regras novas em `GROUPS`; um teste confere que o Squawk da imagem conhece todas as do catálogo. Os testes ficam em `tests/test_runner_unit.py`, `test_lint_house.py` e `test_lint_api.py`; os do Squawk só rodam na imagem do runner (no container da API são pulados).
+Para trocar a versão do Squawk: mude `SQUAWK_VERSION` e `SQUAWK_SHA256` (o sha256 do `squawk-linux-musl-x64` no release) e ponha as regras novas em `GROUPS`; um teste confere que o Squawk da imagem conhece todas as do catálogo. Os testes ficam em `tests/test_checker_unit.py`, `test_lint_house.py` e `test_lint_api.py`; os do Squawk só rodam na imagem do checker (no container da API são pulados).
 
 ## Front
 

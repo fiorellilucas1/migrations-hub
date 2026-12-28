@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 
 class GitError(Exception):
-    """Falha ao falar com o repositório de changelogs. O worker tenta de novo depois."""
+    """Falha ao falar com o repositório de changelogs. O publisher tenta de novo depois."""
 
 
 @dataclass(frozen=True)

@@ -62,13 +62,13 @@ def validate(scope: str, content: str) -> None:
 def register(conn: Connection, provider: GitProvider, *, scope: str, content: str,
              user: dict[str, Any] | None = None) -> dict[str, Any]:
     """Grava a v0 do escopo na `main` do repositório de changelogs e registra o commit. Recusa se o escopo já tem v0
-    (ela é fixa). O schema do escopo fica desatualizado e o runner relê."""
+    (ela é fixa). O schema do escopo fica desatualizado e o checker relê."""
     validate(scope, content)
     if current(conn, scope):
         raise BaselineFixed(f"o escopo {scope} já tem v0, e ela é fixa")
     content = normalize(content)
     if user:
-        from .worker import author_email
+        from .publisher import author_email
         author = (user.get("name") or user["github_login"], author_email(user["github_id"], user["github_login"]))
     else:
         author = BOT

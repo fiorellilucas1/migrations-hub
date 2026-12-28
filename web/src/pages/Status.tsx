@@ -13,10 +13,10 @@ const BARS = 30;
 type Now = NonNullable<StatusProcess["now"]>;
 type Deploy = NonNullable<Now["deploy"]>;
 
-const NAMES: Record<StatusProcess["service"], string> = { runner: "Runner", worker: "Worker", deployer: "Deployer", notifier: "Notifier" };
+const NAMES: Record<StatusProcess["service"], string> = { checker: "Checker", publisher: "Publisher", deployer: "Deployer", notifier: "Notifier" };
 const ABOUT: Record<StatusProcess["service"], string> = {
-  runner: "Testa cada requisição num banco de teste (6 passos) e a versão inteira antes de fechar. Um check por vez.",
-  worker: "Gera o arquivo da requisição, faz o commit na branch dela e põe o check na fila. Também grava na main as versões que o runner aprovou.",
+  checker: "Testa cada requisição num banco de teste (6 passos) e a versão inteira antes de fechar. Um check por vez.",
+  publisher: "Gera o arquivo da requisição, faz o commit na branch dela e põe o check na fila. Também grava na main as versões que o checker aprovou.",
   deployer: "Aplica e desfaz versões nos bancos, um deploy por banco por vez, e compara o schema de cada banco com o esperado (drift).",
   notifier: "Manda os alertas no Discord, por DM ou no canal, conforme as regras da Gestão.",
 };
@@ -33,9 +33,9 @@ export function duration(s: number | null): string | null {
 }
 
 function metric(p: StatusProcess): string | null {
-  if (p.service === "runner") return p.avg_seconds != null ? `${duration(p.avg_seconds)} por check` : null;
+  if (p.service === "checker") return p.avg_seconds != null ? `${duration(p.avg_seconds)} por check` : null;
   if (p.service === "deployer") return p.avg_seconds != null ? `${duration(p.avg_seconds)} por requisição` : null;
-  if (p.service === "worker") return p.last_24h != null ? `${p.last_24h} em 24 h` : null;
+  if (p.service === "publisher") return p.last_24h != null ? `${p.last_24h} em 24 h` : null;
   return p.last_hour != null ? `${p.last_hour} na última hora` : null;
 }
 
@@ -216,7 +216,7 @@ function Details({ p, onClose }: { p: StatusProcess; onClose: () => void }) {
               ))}
             </section>
           )}
-          {p.service === "worker" && (
+          {p.service === "publisher" && (
             <section className="st-sec">
               <span className="st-cap">Resumo</span>
               <div className="st-stats">

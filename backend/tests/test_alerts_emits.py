@@ -10,13 +10,13 @@ from psycopg.types.json import Jsonb
 
 from app.alerts import emit
 from app.deployer.drift_job import Outcome, emit_check
-from app.worker import publish_one
+from app.publisher import publish_one
 from tests.test_api import API, GUIDED_OK, client_as, login, new_request, user_id
 from tests.test_merge import approve, provider, ready_to_approve  # noqa: F401 (provider é fixture)
 from tests.test_notifier import own_conn
 from tests.test_review import client, decide, ready, sql  # noqa: F401 (client é fixture)
 from tests.test_users import make_user
-from tests.test_worker import FailingProvider, conn, new_request as worker_request, provider as git_provider, retry_now  # noqa: F401
+from tests.test_publisher import FailingProvider, conn, new_request as publisher_request, provider as git_provider, retry_now  # noqa: F401
 
 BAD = {"operations": [{"type": "add_column", "table": "Member", "column": {"name": "email", "data_type": "varchar(255)"}}]}
 TEMPLATE = {"title": "{{requisicao.id}}"}
@@ -113,11 +113,11 @@ def test_trocar_permissao_grava_so_quando_algo_mudou(client, rules):
     assert ev["payload"] == {"changes": [{"field": "can_merge", "old": "false", "new": "true"}]}
 
 
-# --- worker ------------------------------------------------------------------
+# --- publisher ------------------------------------------------------------------
 
 def test_publicacao_que_falha_avisa_so_na_primeira_vez(conn, git_provider, client, rules):  # noqa: F811
     rules("request.publish_failed")
-    rid = worker_request(conn)
+    rid = publisher_request(conn)
     for _ in range(3):
         retry_now(conn, rid)
         publish_one(conn, FailingProvider(), only_request_id=rid)

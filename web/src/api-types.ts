@@ -1230,7 +1230,7 @@ export interface paths {
         };
         /**
          * O que cada processo do hub está fazendo agora (tela Status)
-         * @description Só gestor (`can_manage_users`). Um item por processo (runner, worker, deployer, notifier), sempre nessa
+         * @description Só gestor (`can_manage_users`). Um item por processo (checker, publisher, deployer, notifier), sempre nessa
          *     ordem: o estado pelo sinal de vida (`hub.process_heartbeats`, gravado a cada 5 s por uma thread do próprio
          *     processo), o que ele está fazendo, a fila dele (no máximo 8; o total em `queue_count`), os últimos (até 5) e
          *     os últimos 30 trabalhos para a barra. A tela lê a cada 5 s com a aba à vista.
@@ -1280,7 +1280,7 @@ export interface paths {
         /**
          * Criar uma requisição de migration
          * @description Grava a requisição e gera o arquivo do changelog na hora. Se a geração passa, a requisição
-         *     fica em `awaiting_publish` até o worker fazer branch, commit e PR; aí vai para `awaiting_checks` (check na fila) e `checking` (o runner rodando). Se falha (nome inválido, tipo inválido, coluna
+         *     fica em `awaiting_publish` até o publisher fazer branch, commit e PR; aí vai para `awaiting_checks` (check na fila) e `checking` (o checker rodando). Se falha (nome inválido, tipo inválido, coluna
          *     repetida, rollback vazio), fica em `generation_failed` com o motivo em `generation_error`, e o
          *     solicitante corrige com `PATCH`. JSON mal formado é recusado com 400 e não grava nada.
          *
@@ -1315,7 +1315,7 @@ export interface paths {
          * Corrigir uma requisição
          * @description Só o solicitante corrige, em `generation_failed`, `rejected`, `awaiting_dba` ou `approved` (não em
          *     andamento nem mergeada). Os campos enviados substituem os atuais e a geração roda de novo: se
-         *     passar, a requisição vai para `awaiting_publish` e o worker faz um commit novo, que invalida qualquer
+         *     passar, a requisição vai para `awaiting_publish` e o publisher faz um commit novo, que invalida qualquer
          *     aprovação anterior; se falhar, fica em `generation_failed` com o novo motivo.
          *
          */
@@ -1380,7 +1380,7 @@ export interface paths {
         put?: never;
         /**
          * Rodar os checks de novo ("testar agora")
-         * @description Coloca uma nova rodada na fila do runner (um check por banco do escopo), com o mesmo fluxo de sempre, do
+         * @description Coloca uma nova rodada na fila do checker (um check por banco do escopo), com o mesmo fluxo de sempre, do
          *     zero. Só DBA. Se o commit é o mais recente e não tem decisão de DBA, a requisição volta para
          *     `awaiting_checks` e o resultado da nova rodada vale para ela.
          *
@@ -1428,7 +1428,7 @@ export interface paths {
         /**
          * Aprovar ou reprovar
          * @description Registra uma decisão do DBA (`origin` = `dba`). As decisões automáticas são registradas pelo
-         *     runner e não passam por aqui. Só DBA com `can_approve`, e quem pediu não aprova a própria
+         *     checker e não passam por aqui. Só DBA com `can_approve`, e quem pediu não aprova a própria
          *     requisição (pode reprovar), a não ser com `can_self_approve`. O motivo é obrigatório nos dois casos. Se o último check tem aviso de
          *     operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
          *     commit: um commit novo na requisição volta para a fila.
@@ -1669,7 +1669,7 @@ export interface paths {
         /**
          * Escopos disponíveis
          * @description `whitelabel` e os clientes (com banco ativo, usados em requisições ou com v0 registrada).
-         *     `schema_ready` diz se o runner já leu o schema do escopo (v0 + versões).
+         *     `schema_ready` diz se o checker já leu o schema do escopo (v0 + versões).
          *
          */
         get: operations["listScopes"];
@@ -1691,7 +1691,7 @@ export interface paths {
         /**
          * Schema do escopo (baseline + main)
          * @description Schemas, tabelas (colunas, índices e chaves estrangeiras) e sequências do escopo na versão atual da `main`,
-         *     lidos pelo runner. O modo guiado navega por aqui. 404 enquanto o runner ainda não leu o escopo.
+         *     lidos pelo checker. O modo guiado navega por aqui. 404 enquanto o checker ainda não leu o escopo.
          *
          */
         get: operations["getScopeSchema"];
@@ -2057,12 +2057,12 @@ export interface components {
         StatusOverview: {
             /** Format: date-time */
             generated_at: string;
-            /** @description runner, worker, deployer e notifier, nessa ordem. */
+            /** @description checker, publisher, deployer e notifier, nessa ordem. */
             processes: components["schemas"]["StatusProcess"][];
         };
         StatusProcess: {
             /** @enum {string} */
-            service: "runner" | "worker" | "deployer" | "notifier";
+            service: "checker" | "publisher" | "deployer" | "notifier";
             /**
              * @description working: com trabalho na mão. idle: parado (o notifier em dia). disabled: o notifier sem o token do
              *     Discord. down: sem sinal há mais de 30 s (caiu ou travou). unknown: nunca mandou sinal.
@@ -2093,13 +2093,13 @@ export interface components {
                 /** Format: date-time */
                 at: string;
             }[];
-            /** @description Duração média dos últimos (runner: por check; deployer: por requisição). */
+            /** @description Duração média dos últimos (checker: por check; deployer: por requisição). */
             avg_seconds: number | null;
-            /** @description Worker: publicadas nas últimas 24 h. */
+            /** @description Publisher: publicadas nas últimas 24 h. */
             last_24h: number | null;
             /** @description Notifier: alertas mandados na última hora. */
             last_hour: number | null;
-            /** @description Worker: requisições que não publicaram (erro de Git ou de geração) e voltaram para o fim da fila. */
+            /** @description Publisher: requisições que não publicaram (erro de Git ou de geração) e voltaram para o fim da fila. */
             attention: {
                 /** Format: int64 */
                 request_id: number;
@@ -2108,7 +2108,7 @@ export interface components {
                 /** Format: date-time */
                 since: string;
             }[];
-            /** @description Worker: a última versão gravada na main. */
+            /** @description Publisher: a última versão gravada na main. */
             last_release: string | null;
         };
         StatusNow: {
@@ -2122,7 +2122,7 @@ export interface components {
             request_id: number | null;
             /** @description publish: a branch da requisição. */
             branch: string | null;
-            /** @description check: os 6 passos do runner; release: aplicar, desfazer, reaplicar; publish: arquivo, commit e push, check na fila. */
+            /** @description check: os 6 passos do checker; release: aplicar, desfazer, reaplicar; publish: arquivo, commit e push, check na fila. */
             steps: {
                 name: string;
                 /** @enum {string} */
@@ -2212,8 +2212,8 @@ export interface components {
          */
         Role: "viewer" | "dev" | "dba";
         /**
-         * @description `awaiting_publish`: gerada, esperando o worker publicar no Git. `awaiting_checks`: publicada, check na
-         *     fila. `checking`: o runner está rodando o check. `awaiting_dba`: checks passaram, esperando o DBA.
+         * @description `awaiting_publish`: gerada, esperando o publisher publicar no Git. `awaiting_checks`: publicada, check na
+         *     fila. `checking`: o checker está rodando o check. `awaiting_dba`: checks passaram, esperando o DBA.
          *
          * @enum {string}
          */
@@ -3261,7 +3261,7 @@ export interface components {
             status: components["schemas"]["CheckRunStatus"];
             /** @description Quem disparou o check pelo "testar agora". `null` quando foi o fluxo automático. */
             requested_by: components["schemas"]["UserSummary"] | null;
-            /** @description Resultado do runner: `steps` (cada um com `name`, `status` passed|failed|skipped, `seconds` e
+            /** @description Resultado do checker: `steps` (cada um com `name`, `status` passed|failed|skipped, `seconds` e
              *     `detail`), `generated_sql` (SQL do dry-run), `rollback_sql` (o SQL que desfaz o changeset, do
              *     `liquibase rollback-count-sql`; base da reversão da versão), `lint` e `warnings` (achados com `rule`, `level`,
              *     `message`, `statement`), `schema_diff` (antes → depois de aplicar) e `error` (quando o status é
@@ -3416,7 +3416,7 @@ export interface components {
             drift_check_id: components["schemas"]["Id"];
             /** @description SQL de volta ao esperado, testado na cópia. */
             script_sql: string;
-            /** @description Avisos do lint do runner (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
+            /** @description Avisos do lint do checker (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
              *     é o lint que avisa de lock e reescrita no banco real. Nulo nas correções de antes do lint.
              *      */
             lint: components["schemas"]["LintFinding"][] | null;

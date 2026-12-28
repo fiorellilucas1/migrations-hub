@@ -10,7 +10,7 @@ __all__ = ["GitError", "GitProvider", "PublishResult", "make_provider"]
 
 def make_provider() -> GitProvider:
     """Escolhe o provider por HUB_GIT_PROVIDER: `local` (só o volume) ou `github` (repositório no GitHub, com o volume
-    de espelho). O runner e o deployer só leem, então usam sempre o `local`, em cima do espelho."""
+    de espelho). O checker e o deployer só leem, então usam sempre o `local`, em cima do espelho."""
     path = os.environ.get("HUB_GIT_LOCAL_PATH", "/var/lib/hub-git/changelogs.git")
     kind = os.environ.get("HUB_GIT_PROVIDER", "local")
     if kind == "local":

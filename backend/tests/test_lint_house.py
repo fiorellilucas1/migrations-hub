@@ -1,9 +1,9 @@
-"""Regras da casa do linter (app/runner/house.py): leitura do SQL e cada tipo de regra. Sem banco."""
+"""Regras da casa do linter (app/checker/house.py): leitura do SQL e cada tipo de regra. Sem banco."""
 import pytest
 
 from app import lint_guided, lint_rules
-from app.runner import house
-from app.runner import lint as lint_mod
+from app.checker import house
+from app.checker import lint as lint_mod
 
 
 def rule(target, kind, pattern, **over):

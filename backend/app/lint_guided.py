@@ -1,13 +1,13 @@
 """As regras da casa montadas na tela: a frase que vira o nome da regra e os exemplos de SQL.
 
-Os exemplos passam pelo motor de verdade (app/runner/house.py) antes de ir para a tela: o que aparece como "passa" passa
+Os exemplos passam pelo motor de verdade (app/checker/house.py) antes de ir para a tela: o que aparece como "passa" passa
 mesmo, e o motivo do que "acusa" é o que a pessoa vai ler no check.
 """
 from __future__ import annotations
 
 from typing import Any
 
-from .runner import house
+from .checker import house
 
 NOUN = {"table": "tabela", "column": "coluna", "constraint": "constraint", "primary_key": "chave primária",
         "foreign_key": "chave estrangeira", "unique": "restrição única", "check": "check", "index": "índice",

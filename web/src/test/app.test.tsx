@@ -525,7 +525,7 @@ describe("linha do tempo e passos e log", () => {
     expect(within(box).getByText(/check #21/)).toBeInTheDocument();
     expect(within(box).getByText("saida de a:dev")).toBeInTheDocument();
     await userEvent.click(within(tl).getByRole("button", { name: "Check #23" }));
-    expect(within(box).getByText("Na fila: o runner ainda não pegou este check.")).toBeInTheDocument();
+    expect(within(box).getByText("Na fila: o checker ainda não pegou este check.")).toBeInTheDocument();
   });
 
   it("a barrinha do check tem uma cor por passo", async () => {
@@ -568,7 +568,7 @@ describe("linha do tempo e passos e log", () => {
     fakeApi([...base(ANA), { path: "/requests/7", body: detail({ status: "awaiting_checks", migrations: [{ ...detail().migrations[0],
       check_runs: [checkRun({ status: "queued", result: null, log: null, finished_at: null })] }] }) }]);
     renderAt("/requests/7");
-    expect(await screen.findByText(/Na fila: o runner ainda não pegou este check/)).toBeInTheDocument();
+    expect(await screen.findByText(/Na fila: o checker ainda não pegou este check/)).toBeInTheDocument();
   });
 });
 

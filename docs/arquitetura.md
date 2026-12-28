@@ -6,12 +6,12 @@ Este arquivo é o mapa: as peças, como elas conversam e onde está cada uma no 
 
 ## O princípio: os processos só conversam por filas
 
-A `hub-api` e os quatro processos de fundo (worker, runner, deployer, notifier) **não se chamam entre si**. Cada um lê e grava só em dois lugares compartilhados:
+A `hub-api` e os quatro processos de fundo (publisher, checker, deployer, notifier) **não se chamam entre si**. Cada um lê e grava só em dois lugares compartilhados:
 
 - **o banco do hub (`hub-db`)**: o estado de tudo e as filas. Cada processo pega o próximo trabalho com `SELECT ... FOR UPDATE SKIP LOCKED`, então dá para rodar mais de uma cópia sem pegar o mesmo trabalho duas vezes;
 - **o repositório de changelogs (`hub-git`)**: os arquivos das migrations. Ver [Repositório de changelogs](arquitetura/git.md).
 
-Os bancos de fora (o `check-db` dos checks e os bancos de destino) são tocados só pelo processo que é dono deles: o runner no `check-db`, o deployer nos bancos de destino.
+Os bancos de fora (o `check-db` dos checks e os bancos de destino) são tocados só pelo processo que é dono deles: o checker no `check-db`, o deployer nos bancos de destino.
 
 Para mudar o fluxo, a pergunta é sempre: qual tabela a etapa anterior grava, e quem a lê.
 
@@ -27,25 +27,25 @@ As montagens (volumes e pastas do host):
 
 | Montagem | Quem monta | O que é |
 | --- | --- | --- |
-| `hub-git` (volume) | `hub-api` e `hub-worker` (rw), `hub-runner` e `hub-deployer` (ro) | o repo bare dos changelogs (ver [Repositório de changelogs](arquitetura/git.md)) |
+| `hub-git` (volume) | `hub-api` e `hub-publisher` (rw), `hub-checker` e `hub-deployer` (ro) | o repo bare dos changelogs (ver [Repositório de changelogs](arquitetura/git.md)) |
 | `hub-db-data` (volume) | `hub-db` | os dados do banco do hub |
-| `./secrets` | `hub-api` e `hub-worker` (ro) | a chave privada do GitHub App |
+| `./secrets` | `hub-api` e `hub-publisher` (ro) | a chave privada do GitHub App |
 | `./db/changelog` | `hub-migrate` (ro) | as migrations do próprio hub |
 | `${HUB_SEED_FILE}` (padrão `db/seed/dev_seed.sql`) | `hub-seed` (ro) | o seed de desenvolvimento |
-| `${HUB_BASELINE_FILE}` e `${HUB_BASELINES_DIR}` | `hub-runner` e `hub-deployer` (ro) | a v0 de arquivo, só para escopo sem v0 cadastrada |
+| `${HUB_BASELINE_FILE}` e `${HUB_BASELINES_DIR}` | `hub-checker` e `hub-deployer` (ro) | a v0 de arquivo, só para escopo sem v0 cadastrada |
 
 | Serviço | O que faz | Imagem |
 | --- | --- | --- |
 | `hub-web` | Front (React). O nginx serve o build e repassa `/api` para a `hub-api`. Em `127.0.0.1:${HUB_WEB_PORT}`. | `web/Dockerfile` |
 | `hub-api` | API HTTP e o servidor MCP da integração com IA (`/api/v1/mcp`): login, requisições (e a prévia do arquivo), revisão, versões (a numeração e a reversão), bancos de destino, deploy, rollback de emergência e a matriz de versões. Em `127.0.0.1:${HUB_API_PORT}`. | `backend/Dockerfile` |
-| `hub-worker` | Publica no Git as requisições em `awaiting_publish`: branch, commit e PR. | `backend/Dockerfile` |
-| `hub-runner` | Roda os checks de cada commit (dry-run, lint com o Squawk, aplicar, desfazer, reaplicar). | `backend/runner.Dockerfile` |
+| `hub-publisher` | Publica no Git as requisições em `awaiting_publish`: branch, commit e PR. | `backend/Dockerfile` |
+| `hub-checker` | Roda os checks de cada commit (dry-run, lint com o Squawk, aplicar, desfazer, reaplicar). | `backend/liquibase.Dockerfile` |
 | `hub-db` | Banco do hub (schema `hub`), que também guarda as filas. Em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
 | `check-db` | Postgres só dos checks (um banco `run_<id>` por check), na rede interna `checks`. | `${HUB_CHECK_PG_IMAGE}` |
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) e termina. | `db/liquibase/Dockerfile` |
 | `hub-roles` | Cria um usuário de login por serviço ([`db/roles.sql`](../db/roles.sql)), todos no papel `hub_app`, e termina. Só ele, o `hub-migrate` e o `hub-seed` entram como dono do banco. | imagem `postgres:16` |
 | `hub-seed` | Aplica o seed de desenvolvimento (`db/seed/dev_seed.sql`: usuários) a cada subida, depois do `hub-migrate`, e termina. A `hub-api` só sobe depois dele. | imagem `postgres:16` |
-| `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
+| `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/liquibase.Dockerfile` |
 | `hub-notifier` | Alertas no Discord pelas regras da Gestão > Alertas: cruza os eventos (`alert_events`) com as regras (`alert_rules`), grava e manda as entregas (`notifications`, canal e DM) e os lembretes periódicos da Fila do DBA. Sem `HUB_DISCORD_BOT_TOKEN`, fica parado. | `backend/Dockerfile` |
 
 O `hub-agente` ([`agent/`](../agent/)) também está no compose, mas só para montar uma imagem em teste: a publicada sai do GitHub Actions, e quem roda é cada pessoa, no PC dela. Ver [Ambientes locais](arquitetura/ambientes-locais.md).
@@ -57,8 +57,8 @@ Não há banco de destino no compose: o gestor cadastra os bancos na tela de Ges
 
 | Fila | Quem consome |
 | --- | --- |
-| `requests` em `awaiting_publish` | `hub-worker` |
-| `check_runs` em `queued` (e, com ela vazia, os escopos sem `scope_schema` em dia) | `hub-runner` |
+| `requests` em `awaiting_publish` | `hub-publisher` |
+| `check_runs` em `queued` (e, com ela vazia, os escopos sem `scope_schema` em dia) | `hub-checker` |
 | `deployments` em `queued`, depois `drift_fixes` aprovadas e `drift_checks` | `hub-deployer` |
 | `alert_events`, depois `notifications` | `hub-notifier` |
 | `local_jobs` | o agente local de cada pessoa, pela API |
@@ -74,7 +74,7 @@ Quem põe cada trabalho, a ordem, o que acontece quando falha e quando o process
 | [Filas](arquitetura/filas.md) | O padrão comum e cada fila: quem põe, ordem, como pega, sucesso, falha, recuperação na subida e os pontos em aberto |
 | [Login e permissões](arquitetura/login.md) | GitHub OAuth, checagem da org, usuário inicial, "entrar como", cargos e permissões |
 | [Repositório de changelogs](arquitetura/git.md) | Git local ou GitHub, o que fica em cada caminho e quem escreve |
-| [Runner](arquitetura/runner.md) | Os passos do check e o estado do schema por escopo (os fatos das colunas usados na geração) |
+| [Checker](arquitetura/checker.md) | Os passos do check e o estado do schema por escopo (os fatos das colunas usados na geração) |
 | [Escopos, v0 e versões](arquitetura/escopos-e-versoes.md) | Whitelabel e clientes, a v0 de cada escopo, os bancos do `check-db` e a promoção dev → stg → prod |
 | [Alertas no Discord](arquitetura/alertas.md) | Regras, catálogo de eventos, envio, DM fechada e o lembrete da Fila do DBA |
 | [Demanda do Jira](arquitetura/jira.md) | OAuth da Atlassian, busca, vínculo com a requisição e a gaveta da demanda |
@@ -90,9 +90,9 @@ Quem põe cada trabalho, a ordem, o que acontece quando falha e quando o process
 | Criar e corrigir a requisição, prévia | [`backend/app/routes/requests.py`](../backend/app/routes/requests.py) |
 | Versão: numeração por escopo (ao aprovar), base do check e novo teste | [`backend/app/releases.py`](../backend/app/releases.py), [`routes/releases.py`](../backend/app/routes/releases.py) |
 | Geração do arquivo (função pura) | [`backend/app/generation.py`](../backend/app/generation.py) |
-| Filas: o laço de cada processo | [`backend/app/worker.py`](../backend/app/worker.py), [`backend/app/runner/__main__.py`](../backend/app/runner/__main__.py), [`backend/app/deployer/__main__.py`](../backend/app/deployer/__main__.py), [`backend/app/notifier/__main__.py`](../backend/app/notifier/__main__.py) |
-| Publicação no Git | [`backend/app/worker.py`](../backend/app/worker.py), [`backend/app/git/`](../backend/app/git/) |
-| Checks e estado do schema por escopo | [`backend/app/runner/`](../backend/app/runner/), [`backend/app/schema_state.py`](../backend/app/schema_state.py) |
+| Filas: o laço de cada processo | [`backend/app/publisher.py`](../backend/app/publisher.py), [`backend/app/checker/__main__.py`](../backend/app/checker/__main__.py), [`backend/app/deployer/__main__.py`](../backend/app/deployer/__main__.py), [`backend/app/notifier/__main__.py`](../backend/app/notifier/__main__.py) |
+| Publicação no Git | [`backend/app/publisher.py`](../backend/app/publisher.py), [`backend/app/git/`](../backend/app/git/) |
+| Checks e estado do schema por escopo | [`backend/app/checker/`](../backend/app/checker/), [`backend/app/schema_state.py`](../backend/app/schema_state.py) |
 | Tela Gestão: usuários e permissões | [`backend/app/routes/users.py`](../backend/app/routes/users.py), [`web/src/pages/Gestao.tsx`](../web/src/pages/Gestao.tsx) |
 | Revisão do DBA e "testar agora" | [`backend/app/routes/review.py`](../backend/app/routes/review.py) |
 | Versões, reversão e `changelog.yaml` | [`backend/app/routes/versions.py`](../backend/app/routes/versions.py), [`backend/app/versions.py`](../backend/app/versions.py) |
@@ -112,5 +112,5 @@ Quem põe cada trabalho, a ordem, o que acontece quando falha e quando o process
 
 - **Mudou o comportamento, muda o doc no mesmo PR.** O tópico certo está na tabela acima; se a mudança cria uma peça ou uma fila nova, atualize também este mapa.
 - **Este arquivo fica curto.** Detalhe (regras, casos, nomes de coluna) vai no arquivo do tópico, não aqui.
-- **Diagramas:** o de sequência, o de componentes e o ERD são gerados pelos scripts em [`scripts/diagrams/`](../scripts/diagrams/) (o ERD lê o banco: ver [Banco do hub](arquitetura/banco.md)) (o de sequência também vai colado em Mermaid no [Fluxo em sequência](arquitetura/fluxo.md)). `img/ciclo-requisicao.svg` e `img/runner.svg` não têm gerador: mudou a peça, edite o SVG à mão ou troque por um gerado.
+- **Diagramas:** o de sequência, o de componentes e o ERD são gerados pelos scripts em [`scripts/diagrams/`](../scripts/diagrams/) (o ERD lê o banco: ver [Banco do hub](arquitetura/banco.md)) (o de sequência também vai colado em Mermaid no [Fluxo em sequência](arquitetura/fluxo.md)). `img/ciclo-requisicao.svg` e `img/checker.svg` não têm gerador: mudou a peça, edite o SVG à mão ou troque por um gerado.
 - **O resto dos docs:** [API](api.md) é a referência das rotas (o contrato é o [`openapi.yaml`](../api/openapi.yaml)), [Uso](uso.md) é o passo a passo para subir e testar à mão e [Desenvolvimento](desenvolvimento.md) é como mexer no código. Eles apontam para cá em vez de repetir a arquitetura.

@@ -1,4 +1,4 @@
-# Banco do próprio hub, migrations dele via Liquibase, a API, o worker e o runner de checks.
+# Banco do próprio hub, migrations dele via Liquibase, a API, o publisher e o checker.
 #   docker compose up -d                        # sobe tudo
 #   docker compose run --rm hub-migrate status  # outros comandos do Liquibase
 # Variáveis em .env (copiar de .env.example). O .env não vai para o git.
@@ -137,9 +137,9 @@ services:
     ports:
       - "127.0.0.1:${HUB_WEB_PORT:-8080}:80"
 
-  hub-worker:
+  hub-publisher:
     build: backend
-    command: ["python", "-m", "app.worker"]
+    command: ["python", "-m", "app.publisher"]
     depends_on:
       hub-roles:
         condition: service_completed_successfully
@@ -188,10 +188,10 @@ services:
       timeout: 3s
       retries: 30
 
-  hub-runner:
+  hub-checker:
     build:
       context: backend
-      dockerfile: runner.Dockerfile
+      dockerfile: liquibase.Dockerfile
     depends_on:
       hub-roles:
         condition: service_completed_successfully
@@ -214,14 +214,14 @@ services:
     networks: [default, checks]
 
   # Aplica as versões nos bancos de destino (fila em hub.deployments) e tira o schema dos bancos cadastrados (a v0,
-  # que o worker registra no repositório de changelogs).
-  # Mesma imagem do runner (Liquibase). Os bancos são cadastrados na tela de Gestão (aba Bancos), com a senha cifrada
+  # que o publisher registra no repositório de changelogs).
+  # Mesma imagem do checker (Liquibase). Os bancos são cadastrados na tela de Gestão (aba Bancos), com a senha cifrada
   # no banco do hub (HUB_SECRETS_KEY); banco na máquina ou em outro compose é alcançado por host.docker.internal. A
   # senha nunca vai para o log. O deployer só conecta nos host:porta de HUB_TARGET_ALLOWED.
   hub-deployer:
     build:
       context: backend
-      dockerfile: runner.Dockerfile
+      dockerfile: liquibase.Dockerfile
     command: ["python", "-m", "app.deployer"]
     depends_on:
       check-db:

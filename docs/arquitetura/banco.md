@@ -35,7 +35,7 @@ Tabela nova que não está em nenhum domínio faz o script falhar: ponha-a em `D
 | `releases` | Versões: uma por requisição aprovada, numerada na linha do escopo (WL 43, flamengo 8). |
 | `scopes` | Escopos cadastrados pelo gestor: whitelabel (vale para todos os clientes) e um por cliente. Cada um tem uma v0 fixa (hub.baselines, subida no cadastro do escopo) e os bancos dele (hub.target_databases.client). |
 | `baselines` | Baselines (versão 0) por escopo: arquivo e commit na main do repositório de changelogs. Vale a mais recente. |
-| `scope_schema` | Schema de cada escopo depois da baseline + main (versão main_version), lido pelo runner. columns: {"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}}; objects: {indexes, foreign_keys, sequences}. |
+| `scope_schema` | Schema de cada escopo depois da baseline + main (versão main_version), lido pelo checker. columns: {"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}}; objects: {indexes, foreign_keys, sequences}. |
 
 ```mermaid
 erDiagram

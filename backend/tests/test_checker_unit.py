@@ -1,18 +1,18 @@
-"""Partes puras do runner: lint, divisão de comandos, extração do SQL do changeset e normalização do dump.
+"""Partes puras do checker: lint, divisão de comandos, extração do SQL do changeset e normalização do dump.
 
-Os testes do Squawk só rodam onde o binário existe (imagem do runner); no container da API são pulados.
+Os testes do Squawk só rodam onde o binário existe (imagem do checker); no container da API são pulados.
 """
 import shutil
 
 import pytest
 
 from app.lint_rules import SQUAWK_RULES, LintConfig
-from app.runner import lint as lint_mod
-from app.runner.liquibase import changeset_rollback_sql, changeset_sql
-from app.runner.lint import ERROR, WARNING, SquawkError, lint, split_statements
-from app.runner.schema import canonical, diff, diff_summary, normalize
+from app.checker import lint as lint_mod
+from app.checker.liquibase import changeset_rollback_sql, changeset_sql
+from app.checker.lint import ERROR, WARNING, SquawkError, lint, split_statements
+from app.checker.schema import canonical, diff, diff_summary, normalize
 
-needs_squawk = pytest.mark.skipif(shutil.which("squawk") is None, reason="squawk só existe na imagem do runner")
+needs_squawk = pytest.mark.skipif(shutil.which("squawk") is None, reason="squawk só existe na imagem do checker")
 
 
 def rules(sql):
@@ -210,7 +210,7 @@ def test_resumo_do_diff_do_rollback():
     d = diff("CREATE TABLE iam.a (\n    id int\n);\n", "CREATE TABLE iam.a (\n    id int\n);\nCREATE TABLE iam.extra (\n    id int\n);\nCREATE INDEX ix_extra ON iam.extra USING btree (id);\n")
     s = diff_summary(d)
     assert s.startswith("o rollback não voltou o schema ao estado anterior (") and "em iam.extra, ix_extra" in s
-    assert "\n" not in s and "log do runner" in s
+    assert "\n" not in s and "log do checker" in s
 
 
 ROLLBACK_SQL = """-- Lock Database

@@ -1,6 +1,6 @@
 """Sinal de vida dos processos para a tela Status (`hub.process_heartbeats`).
 
-Cada processo (runner, worker, deployer, notifier) chama `start(service)` uma vez. Uma thread com conexão própria grava
+Cada processo (checker, publisher, deployer, notifier) chama `start(service)` uma vez. Uma thread com conexão própria grava
 a cada `HUB_HEARTBEAT_SECONDS` (padrão 5) quem ele é e o que está fazendo, então o sinal continua durante um passo
 longo (um `liquibase update` de minutos). O loop do processo conta o que pegou com `doing(...)`, e a mudança vai para o
 banco na hora. Se o processo morre ou trava a ponto de a thread parar, o sinal envelhece e a tela mostra "sem sinal".
@@ -58,7 +58,7 @@ class Heartbeat:
         self._wake.set()
 
     def step(self, step: str) -> None:
-        """Só o passo do trabalho de agora (o worker conta arquivo, Git e check)."""
+        """Só o passo do trabalho de agora (o publisher conta arquivo, Git e check)."""
         with self._lock:
             ref = {**self._state["ref"], "step": step}
             activity = self._state["activity"]

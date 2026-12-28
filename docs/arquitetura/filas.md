@@ -13,11 +13,11 @@ para sempre:
     numa transação: pega 1 trabalho   (SELECT ... ORDER BY ... LIMIT 1 FOR UPDATE SKIP LOCKED)
     faz o trabalho
     numa transação: grava o resultado + alerts.emit(...)
-    fila vazia (ou erro inesperado)? heartbeat "idle" e dorme HUB_WORKER_POLL_SECONDS (padrão 2 s)
+    fila vazia (ou erro inesperado)? heartbeat "idle" e dorme HUB_POLL_SECONDS (padrão 2 s)
 ```
 
 - **`SKIP LOCKED`**: duas cópias do mesmo processo nunca pegam o mesmo trabalho; a segunda pula a linha travada e
-  pega a próxima. Dá para subir mais de um runner, por exemplo.
+  pega a próxima. Dá para subir mais de um checker, por exemplo.
 - **Alertas na mesma transação do resultado**: o evento (`alert_events`) só existe se a mudança foi gravada
   ([Alertas](alertas.md)).
 - **Erro inesperado** (bug, banco fora) vai para o log e o laço continua na próxima volta: o processo não cai.
@@ -27,8 +27,8 @@ Há dois jeitos de segurar o trabalho, e eles mudam o que acontece quando o proc
 
 | Jeito | Quem usa | Se o processo cai no meio |
 | --- | --- | --- |
-| **Trava durante o trabalho**: a transação que pegou a linha fica aberta até o fim | worker, notifier | A transação é desfeita e a linha volta para a fila sozinha |
-| **Marca `running` e solta**: grava `running`, faz commit, trabalha fora da transação e grava o fim noutra | runner, deployer (deploy e drift) | A linha fica `running`. Um advisory lock de sessão, preso enquanto o processo trabalha, separa o órfão (lock livre) do que outra cópia está rodando; a recuperação na subida só mexe no órfão (ver cada fila) |
+| **Trava durante o trabalho**: a transação que pegou a linha fica aberta até o fim | publisher, notifier | A transação é desfeita e a linha volta para a fila sozinha |
+| **Marca `running` e solta**: grava `running`, faz commit, trabalha fora da transação e grava o fim noutra | checker, deployer (deploy e drift) | A linha fica `running`. Um advisory lock de sessão, preso enquanto o processo trabalha, separa o órfão (lock livre) do que outra cópia está rodando; a recuperação na subida só mexe no órfão (ver cada fila) |
 
 O segundo jeito existe porque o trabalho é longo (um `liquibase update` pode levar minutos) e a tela precisa mostrar o
 andamento enquanto ele roda.
@@ -37,17 +37,17 @@ andamento enquanto ele roda.
 
 | Fila | Tabela e status | Quem põe | Quem consome | Ordem |
 | --- | --- | --- | --- | --- |
-| [Publicação](#publicação-hub-worker) | `requests` em `awaiting_publish`, fora da espera depois de uma falha | API | `hub-worker` | `updated_at`, `id` |
-| [Checks](#checks-hub-runner) | `check_runs` em `queued` | worker e API | `hub-runner` | `created_at`, `id` |
-| [Estado do schema](#estado-do-schema-hub-runner) | escopos sem `scope_schema` em dia | ninguém: o runner acha | `hub-runner` | nome do escopo |
+| [Publicação](#publicação-hub-publisher) | `requests` em `awaiting_publish`, fora da espera depois de uma falha | API | `hub-publisher` | `updated_at`, `id` |
+| [Checks](#checks-hub-checker) | `check_runs` em `queued` | publisher e API | `hub-checker` | `created_at`, `id` |
+| [Estado do schema](#estado-do-schema-hub-checker) | escopos sem `scope_schema` em dia | ninguém: o checker acha | `hub-checker` | nome do escopo |
 | [Deploy](#deploy-hub-deployer) | `deployments` em `queued` | API | `hub-deployer` | `id`, um banco por vez |
 | [Drift](#drift-hub-deployer) | `drift_fixes` em `approved` e `drift_checks` em `queued` | API e o deployer | `hub-deployer` | `id` |
 | [Ambientes locais](ambientes-locais.md) | `local_jobs` em `queued` ou `running`, por pessoa | API | o agente no PC da pessoa, pela API | `id` |
 | [Alertas](#alertas-hub-notifier) | `alert_events` sem `processed_at`, depois `notifications` em `pending` | todo o código, depois o notifier | `hub-notifier` | `id`; `next_attempt_at` |
 
-## Publicação (hub-worker)
+## Publicação (hub-publisher)
 
-[`backend/app/worker.py`](../../backend/app/worker.py)
+[`backend/app/publisher.py`](../../backend/app/publisher.py)
 
 - **Quem põe:** a API, ao gravar uma requisição em `awaiting_publish`: criar, corrigir (`PATCH`), reverter uma versão
   e corrigir um drift pela requisição.
@@ -61,28 +61,28 @@ andamento enquanto ele roda.
 - **Falha** (`GitError`, `GenerationError`): a transação é desfeita, `requests.publish_error` guarda o erro e só a
   primeira falha seguida vira o alerta `request.publish_failed`. A requisição continua em `awaiting_publish`, soma uma
   falha em `publish_failures` e só volta à fila em `publish_retry_at`: 30 s depois da primeira falha seguida, o dobro
-  a cada nova falha, até 10 min (`worker.retry_delay`). Enquanto ela espera, as outras seguem. Publicar com sucesso
+  a cada nova falha, até 10 min (`publisher.retry_delay`). Enquanto ela espera, as outras seguem. Publicar com sucesso
   zera as duas colunas.
-- **Laço:** a falha conta como "trabalhou", então o worker passa logo para a próxima da fila; a que falhou já está fora
+- **Laço:** a falha conta como "trabalhou", então o publisher passa logo para a próxima da fila; a que falhou já está fora
   dela. Sem nada para tentar agora (fila vazia ou só requisições esperando), o laço dorme. Com o GitHub fora, cada
   requisição é tentada no máximo a cada 10 min, não sem parar.
 - **Push feito e commit no banco perdido** (o processo caiu entre os dois): na próxima tentativa o `INSERT migrations`
   tem `ON CONFLICT (request_id, commit_sha) DO NOTHING`, então o commit não é duplicado.
 
-## Checks (hub-runner)
+## Checks (hub-checker)
 
-[`backend/app/runner/run.py`](../../backend/app/runner/run.py) (`run_check_one`) e [Runner](runner.md) para os passos.
+[`backend/app/checker/run.py`](../../backend/app/checker/run.py) (`run_check_one`) e [Checker](checker.md) para os passos.
 
-- **Quem põe:** `checks.enqueue`, chamado pelo worker (commit novo), pela API no "testar agora"
+- **Quem põe:** `checks.enqueue`, chamado pelo publisher (commit novo), pela API no "testar agora"
   (`POST /migrations/{id}/check-runs`, recusado com 409 se já há check `queued` ou `running` daquele commit) e por
   `releases.recheck` (aprovar uma versão muda a `main` do escopo, e quem partia da `main` antiga é testado de novo).
 - **Rodada:** cada `enqueue` abre uma rodada nova (`check_runs.batch`, da sequência `check_run_batch_seq`). Hoje a
   rodada tem um check, no escopo da migration.
 - **Pega:** o check mais antigo. Na mesma transação, antes de marcar `running`, pega um advisory lock de sessão do
-  check (`hashtext('hub-check')`, id) e só o solta depois de gravar o resultado: nenhum outro runner vê o check
+  check (`hashtext('hub-check')`, id) e só o solta depois de gravar o resultado: nenhum outro checker vê o check
   `running` sem o lock preso. Se é o commit mais recente da requisição, ela vai de `awaiting_checks` para `checking`.
 - **Andamento:** cada passo grava em `check_runs.progress`, que o "check ao vivo" da tela lê.
-- **Fim:** numa transação que trava a migration (dois runners terminando a mesma rodada decidem um depois do outro),
+- **Fim:** numa transação que trava a migration (dois checkers terminando a mesma rodada decidem um depois do outro),
   grava `succeeded`, `failed` ou `error` (só se o check ainda está `running`) e decide a requisição, se o commit e a
   rodada são os mais recentes:
 
@@ -92,21 +92,21 @@ andamento enquanto ele roda.
   | todos `succeeded` | `awaiting_dba` (entra na Fila do DBA, `awaiting_dba_since`) | `request.awaiting_dba` |
   | algum `error` (problema do hub) | volta para `awaiting_checks`, sem decisão; o DBA usa "testar agora" | — |
 
-- **Subida (`recover_interrupted`):** cada check `running` cujo lock está livre ficou órfão: o runner que o rodava
-  caiu, e o Postgres soltou o lock ao fechar a conexão. Ele vira `error` ("o runner parou no meio deste check") e a
+- **Subida (`recover_interrupted`):** cada check `running` cujo lock está livre ficou órfão: o checker que o rodava
+  caiu, e o Postgres soltou o lock ao fechar a conexão. Ele vira `error` ("o checker parou no meio deste check") e a
   rodada fecha pelas regras da tabela acima: sendo o commit e a rodada mais recentes, sem check faltando, a requisição
   volta a `awaiting_checks` e o "testar agora" funciona de novo. Um check com o lock preso está sendo rodado agora por
-  outro runner e fica como está. O lock, e não um tempo limite, é o que decide: um check lento nunca é confundido com
+  outro checker e fica como está. O lock, e não um tempo limite, é o que decide: um check lento nunca é confundido com
   um morto.
 - **Depois da recuperação:** apaga os bancos `run_*` (menos o de um check com o lock preso), `state_*` e os modelos
   pela metade que sobraram no `check-db` (`cleanup_leftovers`).
 
-## Estado do schema (hub-runner)
+## Estado do schema (hub-checker)
 
-[`backend/app/runner/run.py`](../../backend/app/runner/run.py) (`refresh_scope_schema`) e
-[Estado do schema por escopo](runner.md#estado-do-schema-por-escopo).
+[`backend/app/checker/run.py`](../../backend/app/checker/run.py) (`refresh_scope_schema`) e
+[Estado do schema por escopo](checker.md#estado-do-schema-por-escopo).
 
-- **Não é uma tabela de fila:** só com a fila de checks vazia, o runner procura escopos (os cadastrados e os de
+- **Não é uma tabela de fila:** só com a fila de checks vazia, o checker procura escopos (os cadastrados e os de
   requisições) sem linha em `scope_schema` ou com `main_version` diferente da `main` atual (`stale_scopes`).
 - **Trabalho:** um escopo por volta: monta ou reaproveita o modelo (v0 + versões), lê o `pg_catalog` e faz o `UPSERT`
   em `scope_schema`.
@@ -177,9 +177,9 @@ São duas filas em sequência, as duas no mesmo laço:
 
 ## Pontos em aberto
 
-- **Modelo pela metade de outro runner:** na subida, o `cleanup_leftovers` apaga os `main_*_b` (modelo da `main` sendo
-  montado) sem saber se outro runner vivo está montando. O check desse runner vira `error` (não fica preso), mas o
-  trabalho se perde. Só acontece com mais de um runner.
+- **Modelo pela metade de outro checker:** na subida, o `cleanup_leftovers` apaga os `main_*_b` (modelo da `main` sendo
+  montado) sem saber se outro checker vivo está montando. O check desse checker vira `error` (não fica preso), mas o
+  trabalho se perde. Só acontece com mais de um checker.
 
 ---
 

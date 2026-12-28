@@ -1,6 +1,6 @@
 import type { HouseRuleKind, HouseRuleTarget } from "./types";
 
-/** Objetos e conferências das regras da casa do linter (Gestão > Linter). Espelha KINDS e ITEMS de app/runner/house.py. */
+/** Objetos e conferências das regras da casa do linter (Gestão > Linter). Espelha KINDS e ITEMS de app/checker/house.py. */
 export const TARGET_LABEL: Record<HouseRuleTarget, string> = {
   table: "Tabela", column: "Coluna", constraint: "Constraint", index: "Índice", primary_key: "Chave primária", foreign_key: "Chave estrangeira",
   unique: "Restrição única", check: "Check", view: "View", function: "Function", trigger_function: "Function de trigger",
@@ -65,6 +65,6 @@ export const KIND_LABEL: Record<PatternKind, string> = {
 };
 export const isPattern = (k: HouseRuleKind): k is PatternKind => k === "name" || k === "require" || k === "forbid";
 const BODY_TARGETS: HouseRuleTarget[] = ["table", "view", "function", "trigger_function", "procedure", "trigger"];
-/** O que dá para conferir com expressão em cada objeto. Espelha o `problem` de app/runner/house.py. */
+/** O que dá para conferir com expressão em cada objeto. Espelha o `problem` de app/checker/house.py. */
 export const kindsOf = (t: HouseRuleTarget): PatternKind[] =>
   t === "any" ? ["forbid"] : BODY_TARGETS.includes(t) ? ["name", "require", "forbid"] : ["name"];

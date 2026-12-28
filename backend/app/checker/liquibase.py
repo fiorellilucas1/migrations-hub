@@ -1,4 +1,4 @@
-"""Chamada ao Liquibase (CLI instalado na imagem do runner) e leitura da saída do update-sql."""
+"""Chamada ao Liquibase (CLI instalado na imagem do checker) e leitura da saída do update-sql."""
 from __future__ import annotations
 
 import os

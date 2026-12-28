@@ -52,11 +52,11 @@ run() {  # run "<nome>" comando...
 }
 
 echo "######## subindo a stack $project"
-# Sem o hub-worker, o hub-runner e o hub-deployer aqui: eles pegariam da fila o que os testes criam. Sobem na etapa própria.
+# Sem o hub-publisher, o hub-checker e o hub-deployer aqui: eles pegariam da fila o que os testes criam. Sobem na etapa própria.
 if ! "${C[@]}" up -d --build hub-db hub-migrate hub-api check-db target-db > "$work/up.log" 2>&1; then
   cat "$work/up.log"; "${C[@]}" logs hub-migrate hub-seed 2>&1 | tail -40; exit 1
 fi
-if ! "${C[@]}" build hub-runner hub-deployer > "$work/build-runner.log" 2>&1; then cat "$work/build-runner.log"; exit 1; fi
+if ! "${C[@]}" build hub-checker hub-deployer > "$work/build-checker.log" 2>&1; then cat "$work/build-checker.log"; exit 1; fi
 "${C[@]}" wait hub-migrate >/dev/null 2>&1
 if [ "$(docker inspect -f '{{.State.ExitCode}}' "$("${C[@]}" ps -aq hub-migrate)")" != "0" ]; then
   "${C[@]}" logs hub-migrate; echo "FALHOU: migrations do hub"; exit 1
@@ -69,34 +69,34 @@ run "pytest (unitários, schema, API e contrato) com cobertura" \
   "${C[@]}" run --rm -T --no-deps -e HUB_DATABASE_URL="$owner_url" -v "$PWD/api:/spec:ro" -e HUB_OPENAPI=/spec/openapi.yaml \
   -e HUB_COOKIE_SECURE=false hub-api \
   pytest -q -p no:cacheprovider -W ignore::DeprecationWarning --cov=app --cov-report=term-missing
-run "runner (Liquibase e Postgres dos checks de verdade) e volta de drift" \
-  "${C[@]}" run --rm -T --no-deps -e HUB_DATABASE_URL="$owner_url" hub-runner pytest -q -p no:cacheprovider --cov=app.runner --cov=app.drift --cov=app.schema_catalog --cov-report=term-missing tests/test_runner_integration.py tests/test_runner_unit.py tests/test_drift_integration.py
+run "checker (Liquibase e Postgres dos checks de verdade) e volta de drift" \
+  "${C[@]}" run --rm -T --no-deps -e HUB_DATABASE_URL="$owner_url" hub-checker pytest -q -p no:cacheprovider --cov=app.checker --cov=app.drift --cov=app.schema_catalog --cov-report=term-missing tests/test_checker_integration.py tests/test_checker_unit.py tests/test_drift_integration.py
 run "deployer (Liquibase, bancos de destino de verdade e drift)" \
   "${C[@]}" run --rm -T --no-deps -e HUB_DATABASE_URL="$owner_url" hub-deployer pytest -q -p no:cacheprovider --cov=app.deployer --cov-report=term-missing tests/test_deployer_integration.py tests/test_deployer_unit.py tests/test_deployer_drift.py
-worker_e2e() {
+publisher_e2e() {
   # Tira da fila o que os testes de antes deixaram: são dezenas de checks de ~4 s, que iam na frente e estouravam a espera.
   "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' <<'SQL' || return 1
 DELETE FROM hub.check_runs WHERE status = 'queued';
 UPDATE hub.requests SET status = 'rejected' WHERE status = 'awaiting_publish';
 SQL
-  "${C[@]}" up -d hub-worker hub-runner > /dev/null 2>&1 || return 1
+  "${C[@]}" up -d hub-publisher hub-checker > /dev/null 2>&1 || return 1
   local rid
   rid=$("${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL'
 INSERT INTO hub.requests (requester_id, title, mode, scope, input)
-SELECT id, 'E2E do worker', 'sql', 'clientea', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
+SELECT id, 'E2E do publisher', 'sql', 'clientea', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
 FROM hub.users WHERE github_id = 1001 RETURNING id;
 SQL
 )
-  echo "requisição $rid em awaiting_publish; esperando o worker publicar e o runner checar"
+  echo "requisição $rid em awaiting_publish; esperando o publisher publicar e o checker rodar os checks"
   for _ in $(seq 1 90); do
     status=$(echo "SELECT status || ' ' || coalesce(branch, '-') FROM hub.requests WHERE id = $rid" |
       "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq')
     case $status in awaiting_dba*) echo "publicada e checada: $status"; return 0;; esac
     sleep 1
   done
-  "${C[@]}" logs hub-worker hub-runner | tail -30; echo "a requisição não chegou a awaiting_dba: $status"; return 1
+  "${C[@]}" logs hub-publisher hub-checker | tail -30; echo "a requisição não chegou a awaiting_dba: $status"; return 1
 }
-run "worker e runner no compose (requisição de ponta a ponta até awaiting_dba)" worker_e2e
+run "publisher e checker no compose (requisição de ponta a ponta até awaiting_dba)" publisher_e2e
 run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
 run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
 seed_again() {

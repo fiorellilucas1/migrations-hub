@@ -1,4 +1,4 @@
--- Baseline fictícia para desenvolvimento e testes do runner: o "banco atual" antes das migrations do hub.
+-- Baseline fictícia para desenvolvimento e testes do checker: o "banco atual" antes das migrations do hub.
 -- Em uso manual, HUB_BASELINE_FILE pode apontar para um dump só de schema (pg_dump -Fc --schema-only),
 -- que nunca vai para o repositório.
 CREATE SCHEMA iam;

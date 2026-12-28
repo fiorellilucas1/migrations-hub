@@ -8,7 +8,7 @@ import re
 import sys
 from html import escape
 
-LANES = ["Pessoa / front", "Claude (MCP)", "hub-api", "hub-db", "hub-worker", "hub-git", "hub-runner", "check-db", "hub-deployer", "banco de destino", "hub-notifier", "Discord"]
+LANES = ["Pessoa / front", "Claude (MCP)", "hub-api", "hub-db", "hub-publisher", "hub-git", "hub-checker", "check-db", "hub-deployer", "banco de destino", "hub-notifier", "Discord"]
 X = {name: 120 + i * 205 for i, name in enumerate(LANES)}
 W = 120 + (len(LANES) - 1) * 205 + 120
 
@@ -23,7 +23,7 @@ STEPS = [
         ("Pessoa / front", "hub-api", "GET /me: papel e permissões (can_create, can_approve, can_deploy_*, gestor)"),
     ]),
     ("2. Criar requisição", "#3b5bdb", [
-        ("Pessoa / front", "hub-api", "GET /scopes, /scopes/{escopo}/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo runner, 4b)"),
+        ("Pessoa / front", "hub-api", "GET /scopes, /scopes/{escopo}/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo checker, 4b)"),
         ("hub-api", "hub-db", "scope_schema (colunas, índices, FKs, sequências)"),
         ("Pessoa / front", "hub-api", "POST /requests/preview (enquanto preenche): o arquivo gerado, sem gravar"),
         ("Pessoa / front", "hub-api", "POST /requests (pede can_create; escopo whitelabel ou cliente; guiado: 13 operações | SQL + rollback)"),
@@ -40,24 +40,24 @@ STEPS = [
         ("hub-api", "hub-db", "INSERT requests (created_via = mcp); segue na etapa 3"),
     ]),
     ("3. Publicar no Git", "#2f9e44", [
-        ("hub-worker", "hub-db", "pega requests awaiting_publish (SKIP LOCKED)"),
-        ("hub-worker", "hub-git", "push branch migration/<id>-<slug> (commit da pessoa)"),
-        ("hub-worker", "hub-db", "INSERT migrations + check_runs queued; status awaiting_checks"),
+        ("hub-publisher", "hub-db", "pega requests awaiting_publish (SKIP LOCKED)"),
+        ("hub-publisher", "hub-git", "push branch migration/<id>-<slug> (commit da pessoa)"),
+        ("hub-publisher", "hub-db", "INSERT migrations + check_runs queued; status awaiting_checks"),
     ]),
     ("4. Checar", "#e8590c", [
-        ("hub-runner", "hub-db", "pega check_runs queued (SKIP LOCKED); status checking"),
-        ("hub-runner", "hub-git", "git show: arquivos da main + do PR"),
-        ("hub-runner", "check-db", "CREATE DATABASE run_<id> TEMPLATE main_<escopo>_<v0>_v<N> (a v0 + as versões do escopo)"),
-        ("hub-runner", "check-db", "Liquibase: update (o que falta da main), update-sql → lint (Squawk + irreversible)"),
-        ("hub-runner", "check-db", "update, rollback-count-sql (guarda), rollback-count, update"),
-        ("hub-runner", "hub-db", "result + status: awaiting_dba | rejected (+ decisão automática)"),
+        ("hub-checker", "hub-db", "pega check_runs queued (SKIP LOCKED); status checking"),
+        ("hub-checker", "hub-git", "git show: arquivos da main + do PR"),
+        ("hub-checker", "check-db", "CREATE DATABASE run_<id> TEMPLATE main_<escopo>_<v0>_v<N> (a v0 + as versões do escopo)"),
+        ("hub-checker", "check-db", "Liquibase: update (o que falta da main), update-sql → lint (Squawk + irreversible)"),
+        ("hub-checker", "check-db", "update, rollback-count-sql (guarda), rollback-count, update"),
+        ("hub-checker", "hub-db", "result + status: awaiting_dba | rejected (+ decisão automática)"),
     ]),
-    ("4b. Estado do schema por escopo (runner com a fila vazia)", "#e8590c", [
-        ("hub-runner", "hub-db", "escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova"),
-        ("hub-runner", "hub-git", "git show main:baselines/<escopo>.sql (a v0) e os arquivos das versões"),
-        ("hub-runner", "check-db", "baseline_<sha> (a v0) → main_<escopo>_<v0>_v<N>: liquibase update (whitelabel or <cliente>)"),
-        ("hub-runner", "check-db", "lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências"),
-        ("hub-runner", "hub-db", "UPSERT scope_schema (columns, objects, main_version)"),
+    ("4b. Estado do schema por escopo (checker com a fila vazia)", "#e8590c", [
+        ("hub-checker", "hub-db", "escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova"),
+        ("hub-checker", "hub-git", "git show main:baselines/<escopo>.sql (a v0) e os arquivos das versões"),
+        ("hub-checker", "check-db", "baseline_<sha> (a v0) → main_<escopo>_<v0>_v<N>: liquibase update (whitelabel or <cliente>)"),
+        ("hub-checker", "check-db", "lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências"),
+        ("hub-checker", "hub-db", "UPSERT scope_schema (columns, objects, main_version)"),
     ]),
     ("5. Revisão do DBA", "#9c36b5", [
         ("Pessoa / front", "hub-api", "POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)"),
@@ -99,7 +99,7 @@ STEPS = [
     ("10. Escopos e bancos (só gestor: Gestão → Escopos)", "#e67700", [
         ("Pessoa / front", "hub-api", "POST /admin/scopes {name, sql}: o escopo (whitelabel ou cliente) e a v0 (dump só de schema)"),
         ("hub-api", "hub-git", "commit na main: baselines/<escopo>.sql (a v0 é fixa: não há como trocar)"),
-        ("hub-api", "hub-db", "INSERT scopes + baselines (uma v0 por escopo); scope_schema refeito pelo runner (4b)"),
+        ("hub-api", "hub-db", "INSERT scopes + baselines (uma v0 por escopo); scope_schema refeito pelo checker (4b)"),
         ("Pessoa / front", "hub-api", "POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}"),
         ("hub-api", "hub-db", "INSERT target_databases (escopo precisa existir; senha cifrada com HUB_SECRETS_KEY)"),
     ]),
@@ -177,8 +177,8 @@ def svg() -> str:
 
 
 # Mermaid: um apelido curto por participante; cada etapa é um bloco colorido com o título numa nota.
-ALIAS = {"Pessoa / front": "P", "Claude (MCP)": "AI", "hub-api": "API", "hub-db": "DB", "hub-worker": "W", "hub-git": "GIT",
-         "hub-runner": "R", "check-db": "CDB", "hub-deployer": "D", "banco de destino": "TDB", "hub-notifier": "N",
+ALIAS = {"Pessoa / front": "P", "Claude (MCP)": "AI", "hub-api": "API", "hub-db": "DB", "hub-publisher": "PUB", "hub-git": "GIT",
+         "hub-checker": "CHK", "check-db": "CDB", "hub-deployer": "D", "banco de destino": "TDB", "hub-notifier": "N",
          "Discord": "DC"}
 
 

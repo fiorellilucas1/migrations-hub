@@ -32,7 +32,7 @@ entrar (`GET /local/preview`).
 **Falhou numa versão:** o banco fica de pé na última que entrou. "Tentar de novo" continua dali, porque o Liquibase pula o que
 já está registrado. A v0 entra inteira ou é recarregada num banco novo.
 
-Só escopo com v0 cadastrada na Gestão aparece: a v0 de arquivo (`HUB_BASELINES_DIR`) só existe no runner.
+Só escopo com v0 cadastrada na Gestão aparece: a v0 de arquivo (`HUB_BASELINES_DIR`) só existe no checker.
 
 ## Segurança
 

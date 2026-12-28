@@ -43,7 +43,7 @@ describe("construtor da requisição (modo guiado)", () => {
     const wait = await screen.findByRole("status", { name: "Lendo o schema" });
     await waitFor(() => expect(wait).toHaveTextContent("ainda está sendo lido"));
     expect(screen.queryByRole("complementary", { name: "Operações disponíveis" })).not.toBeInTheDocument();
-    Object.assign(route, { status: 200, body: SCHEMA_MIN });      // o runner terminou de ler
+    Object.assign(route, { status: 200, body: SCHEMA_MIN });      // o checker terminou de ler
     expect(await screen.findByRole("region", { name: "Schema do escopo" }, { timeout: 5000 })).toBeInTheDocument();
   });
 

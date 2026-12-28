@@ -20,7 +20,7 @@
 <rect x="14" y="1112" width="2467" height="250" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1133" fill="#e8590c">4. Checar</text>
 <rect x="14" y="1378" width="2467" height="216" rx="10" fill="#e8590c" fill-opacity="0.05" stroke="#e8590c" stroke-opacity="0.45"/>
-<text class="stitle" x="30" y="1399" fill="#e8590c">4b. Estado do schema por escopo (runner com a fila vazia)</text>
+<text class="stitle" x="30" y="1399" fill="#e8590c">4b. Estado do schema por escopo (checker com a fila vazia)</text>
 <rect x="14" y="1610" width="2467" height="216" rx="10" fill="#9c36b5" fill-opacity="0.05" stroke="#9c36b5" stroke-opacity="0.45"/>
 <text class="stitle" x="30" y="1631" fill="#9c36b5">5. Revisão do DBA</text>
 <rect x="14" y="1842" width="2467" height="352" rx="10" fill="#0c8599" fill-opacity="0.05" stroke="#0c8599" stroke-opacity="0.45"/>
@@ -49,13 +49,13 @@
 <text class="lname" x="735" y="53" text-anchor="middle">hub-db</text>
 <line class="life" x1="940" y1="70" x2="940" y2="3570"/>
 <rect class="lane" x="848" y="24" width="184" height="46" rx="8"/>
-<text class="lname" x="940" y="53" text-anchor="middle">hub-worker</text>
+<text class="lname" x="940" y="53" text-anchor="middle">hub-publisher</text>
 <line class="life" x1="1145" y1="70" x2="1145" y2="3570"/>
 <rect class="lane" x="1053" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1145" y="53" text-anchor="middle">hub-git</text>
 <line class="life" x1="1350" y1="70" x2="1350" y2="3570"/>
 <rect class="lane" x="1258" y="24" width="184" height="46" rx="8"/>
-<text class="lname" x="1350" y="53" text-anchor="middle">hub-runner</text>
+<text class="lname" x="1350" y="53" text-anchor="middle">hub-checker</text>
 <line class="life" x1="1555" y1="70" x2="1555" y2="3570"/>
 <rect class="lane" x="1463" y="24" width="184" height="46" rx="8"/>
 <text class="lname" x="1555" y="53" text-anchor="middle">check-db</text>
@@ -84,7 +84,7 @@
 <line class="arrow" x1="120" y1="322" x2="526" y2="322" marker-end="url(#a)"/>
 <text class="lbl" x="130" y="316">GET /me: papel e permissões (can_create, can_approve, can_deploy_*, gestor)</text>
 <line class="arrow" x1="120" y1="418" x2="526" y2="418" marker-end="url(#a)"/>
-<text class="lbl" x="130" y="412">GET /scopes, /scopes/{escopo}/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo runner, 4b)</text>
+<text class="lbl" x="130" y="412">GET /scopes, /scopes/{escopo}/schema: escolhe o escopo e navega pelo schema (v0 + versões, lido pelo checker, 4b)</text>
 <line class="arrow" x1="530" y1="452" x2="731" y2="452" marker-end="url(#a)"/>
 <text class="lbl" x="540" y="446">scope_schema (colunas, índices, FKs, sequências)</text>
 <line class="arrow" x1="120" y1="486" x2="526" y2="486" marker-end="url(#a)"/>
@@ -196,7 +196,7 @@
 <line class="arrow" x1="530" y1="2938" x2="1141" y2="2938" marker-end="url(#a)"/>
 <text class="lbl" x="540" y="2932">commit na main: baselines/&lt;escopo&gt;.sql (a v0 é fixa: não há como trocar)</text>
 <line class="arrow" x1="530" y1="2972" x2="731" y2="2972" marker-end="url(#a)"/>
-<text class="lbl" x="540" y="2966">INSERT scopes + baselines (uma v0 por escopo); scope_schema refeito pelo runner (4b)</text>
+<text class="lbl" x="540" y="2966">INSERT scopes + baselines (uma v0 por escopo); scope_schema refeito pelo checker (4b)</text>
 <line class="arrow" x1="120" y1="3006" x2="526" y2="3006" marker-end="url(#a)"/>
 <text class="lbl" x="130" y="3000">POST /admin/target-databases {client = escopo, ambiente, host, porta, banco, usuário, senha}</text>
 <line class="arrow" x1="530" y1="3040" x2="731" y2="3040" marker-end="url(#a)"/>

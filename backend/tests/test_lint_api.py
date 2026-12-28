@@ -40,7 +40,7 @@ def test_lista_vem_de_fabrica_com_as_sugestoes_desligadas(client, gestor):  # no
     assert len(sugestoes) >= 15 and all(h["level"] == "off" for h in sugestoes)
 
 
-def test_muda_niveis_e_o_runner_le(client, gestor):  # noqa: F811
+def test_muda_niveis_e_o_checker_le(client, gestor):  # noqa: F811
     cli, _ = gestor
     rule = cli.post(f"{API}/lint/house-rules", json=body()).json()
     r = cli.patch(f"{API}/lint/rules", json={"changes": [{"key": "renaming-table", "level": "error"},

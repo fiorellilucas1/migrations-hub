@@ -1,5 +1,5 @@
-"""Recuperação de checks interrompidos no runner: o check `running` sem runner vivo vira `error` na subida,
-e o que outro runner está rodando agora (lock do check preso) fica como está.
+"""Recuperação de checks interrompidos no checker: o check `running` sem checker vivo vira `error` na subida,
+e o que outro checker está rodando agora (lock do check preso) fica como está.
 
 Só banco do hub: roda no pytest da API, sem Liquibase nem check-db (o check em si é trocado por um falso).
 """
@@ -12,8 +12,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app import checks
-from app.runner import run as runner
-from app.runner.run import LOCK, UNLOCK, INTERRUPTED, Outcome, RunnerConfig, recover_interrupted, run_check_one
+from app.checker import run as checker
+from app.checker.run import LOCK, UNLOCK, INTERRUPTED, Outcome, CheckerConfig, recover_interrupted, run_check_one
 
 
 def connect():
@@ -29,7 +29,7 @@ def hub():
 
 @pytest.fixture()
 def other():
-    """A conexão de outro runner."""
+    """A conexão de outro checker."""
     with connect() as c:
         yield c
 
@@ -77,17 +77,17 @@ def test_check_orfao_vira_error_e_a_requisicao_volta_a_awaiting_checks(hub):
     assert not hub.execute("SELECT 1 FROM decisions WHERE check_run_id = %s", (cr,)).fetchone()
 
 
-def test_check_que_outro_runner_esta_rodando_fica_como_esta(hub, other):
+def test_check_que_outro_checker_esta_rodando_fica_como_esta(hub, other):
     rid = new_request(hub)
     cr = running_check(hub, new_migration(hub, rid))
-    assert other.execute(LOCK, (cr,)).fetchone()["ok"]   # o outro runner pegou este check
+    assert other.execute(LOCK, (cr,)).fetchone()["ok"]   # o outro checker pegou este check
     try:
         recover_interrupted(hub)
         assert check(hub, cr)["status"] == "running"
         assert status(hub, rid) == "checking"
     finally:
         other.execute(UNLOCK, (cr,))
-    # O outro runner caiu (soltou o lock sem gravar): na próxima subida, o check é recuperado.
+    # O outro checker caiu (soltou o lock sem gravar): na próxima subida, o check é recuperado.
     recover_interrupted(hub)
     assert check(hub, cr)["status"] == "error"
 
@@ -111,23 +111,23 @@ def test_rodada_antiga_nao_mexe_na_requisicao(hub):
     assert status(hub, rid) == "checking"
 
 
-def test_runner_segura_o_lock_enquanto_roda(hub, other, monkeypatch):
-    """Um runner que sobe enquanto outro roda um check não mata esse check."""
+def test_checker_segura_o_lock_enquanto_roda(hub, other, monkeypatch):
+    """Um checker que sobe enquanto outro roda um check não mata esse check."""
     rid = new_request(hub, status="awaiting_checks")
     [cr] = checks.enqueue(hub, new_migration(hub, rid), "whitelabel")
     seen = {}
 
     def fake_execute(cfg, conn, provider, job):
-        seen["recovered"] = recover_interrupted(other)   # o outro runner subindo no meio
+        seen["recovered"] = recover_interrupted(other)   # o outro checker subindo no meio
         seen["status"] = check(other, cr)["status"]
         return Outcome(error="InfraError: check falso")
 
-    monkeypatch.setattr(runner, "execute", fake_execute)
-    cfg = RunnerConfig(check_host="x", check_port=5432, check_user="x", check_password="x", baseline_path=None)
+    monkeypatch.setattr(checker, "execute", fake_execute)
+    cfg = CheckerConfig(check_host="x", check_port=5432, check_user="x", check_password="x", baseline_path=None)
     assert run_check_one(hub, None, cfg, only_check_run_id=cr)
     assert seen["status"] == "running"
     c = check(hub, cr)
     assert c["status"] == "error" and c["result"]["error"] == "InfraError: check falso"   # o resultado do dono
-    # Terminou e soltou o lock: outro runner consegue pegá-lo.
+    # Terminou e soltou o lock: outro checker consegue pegá-lo.
     assert other.execute(LOCK, (cr,)).fetchone()["ok"]
     other.execute(UNLOCK, (cr,))

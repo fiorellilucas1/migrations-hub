@@ -37,7 +37,7 @@ from psycopg.rows import dict_row
 from .. import alerts, heartbeat
 from ..generation import target_labels
 from ..git import GitProvider
-from ..runner.liquibase import Liquibase
+from ..checker.liquibase import Liquibase
 from . import targets
 
 log = logging.getLogger("hub.deployer")

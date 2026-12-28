@@ -41,7 +41,7 @@ def revert_version(version_number: int, user=Depends(require_dba), conn: Connect
 
     `sql` = o rollback da versão; `rollback_sql` = o SQL da versão (a reversão também pode ser desfeita).
     No modo SQL, os dois vêm da própria requisição. No modo guiado, vêm do último check que gerou o rollback
-    (`result.rollback_sql`, guardado pelo runner). A reversão segue o caminho normal (check, aprovação, merge)
+    (`result.rollback_sql`, guardado pelo checker). A reversão segue o caminho normal (check, aprovação, merge)
     e vira a próxima versão, aplicada em todos os bancos na ordem.
     """
     v = conn.execute(
@@ -68,7 +68,7 @@ def undo_sql(conn: Connection, v: dict, what: str) -> tuple[str, str]:
     """(SQL que desfaz, SQL que refaz) de uma migration mergeada. `v`: migration_id, mode, input.
 
     No modo SQL, os dois vêm da própria requisição. No modo guiado, vêm do último check que gerou o rollback
-    (`result.rollback_sql`, guardado pelo runner)."""
+    (`result.rollback_sql`, guardado pelo checker)."""
     if v["mode"] == "sql":
         return v["input"]["rollback_sql"], v["input"]["sql"]
     run = conn.execute(
@@ -77,6 +77,6 @@ def undo_sql(conn: Connection, v: dict, what: str) -> tuple[str, str]:
            ORDER BY id DESC LIMIT 1""", (v["migration_id"],)).fetchone()
     if run is None or not run["generated_sql"]:
         raise HTTPException(409, f"{what} é do modo guiado e não tem o SQL de rollback guardado "
-                                 "(foi checada antes de o runner guardar). Crie a reversão à mão, no modo SQL, "
+                                 "(foi checada antes de o checker guardar). Crie a reversão à mão, no modo SQL, "
                                  "com o rollback como SQL.")
     return run["rollback_sql"], run["generated_sql"]

@@ -3,7 +3,7 @@
 Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quando a fila de deploys está vazia:
 1. esperado: um banco modelo no check-db com a v0 do escopo do banco + só as versões aplicadas nele
    (`drift_t<banco>_<v0>_<versões>`, montado uma vez e reaproveitado enquanto nada muda);
-   Escopo sem v0 (o runner cairia na baseline padrão de desenvolvimento) não é comparado: fica `skipped`.
+   Escopo sem v0 (o checker cairia na baseline padrão de desenvolvimento) não é comparado: fica `skipped`.
 2. foto: `pg_dump --schema-only` do banco de destino (só leitura), sem o schema `auditoria` e sem event triggers;
 3. `drift.compare` → itens; sem itens, `ok`;
 4. `drift.script` → SQL de volta; a foto é restaurada numa cópia descartável no check-db, o SQL roda nela e o
@@ -38,9 +38,9 @@ from psycopg.types.json import Jsonb
 from .. import alerts, drift, heartbeat, lint_rules, schema_catalog
 from ..drift_keep import keep_request
 from ..git import GitProvider
-from ..runner import lint as lint_mod
-from ..runner import schema
-from ..runner.run import DEFAULT_BASELINE, BaselineSource, RunnerConfig, build_template, choose_baseline
+from ..checker import lint as lint_mod
+from ..checker import schema
+from ..checker.run import DEFAULT_BASELINE, BaselineSource, CheckerConfig, build_template, choose_baseline
 from . import targets
 from .run import LOCK, LOG_LIMIT, UNLOCK, redact
 
@@ -56,11 +56,11 @@ def interval_hours() -> float:
     return float(os.environ.get("HUB_DRIFT_INTERVAL_HOURS", "24"))
 
 
-def runner_config() -> RunnerConfig | None:
+def checker_config() -> CheckerConfig | None:
     """A conexão com o check-db, onde ficam o esperado e a cópia. Sem HUB_CHECK_DB_PASSWORD, o drift fica desligado."""
     if not os.environ.get("HUB_CHECK_DB_PASSWORD"):
         return None
-    return RunnerConfig.from_env()
+    return CheckerConfig.from_env()
 
 
 @dataclass
@@ -134,7 +134,7 @@ def recover_interrupted(hub: Connection) -> int:
     return count
 
 
-def check_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig) -> bool:
+def check_one(hub: Connection, provider: GitProvider, rcfg: CheckerConfig) -> bool:
     """Roda a próxima comparação da fila. Devolve False se não havia nada. `hub` em autocommit."""
     with hub.transaction():
         job = hub.execute(PICK).fetchone()
@@ -193,7 +193,7 @@ def emit_check(hub: Connection, target_database_id: int, check_id: int, out: Out
 
 
 def fix_lint(sql_text: str, config: lint_rules.LintConfig = lint_mod.FACTORY) -> list[dict[str, Any]]:
-    """O lint do runner no SQL da correção. A cópia que testou a volta não tem dados: é o lint que avisa do custo no
+    """O lint do checker no SQL da correção. A cópia que testou a volta não tem dados: é o lint que avisa do custo no
     banco real (lock, reescrita da tabela, índice sem CONCURRENTLY). Sem a regra `irreversible`: os DROP da
     correção são do que sobrou no banco, e a regra de perda de dados já conferiu que ali não há dados. Também
     sem as regras da casa: a correção só recria o que o hub já tinha aceitado."""
@@ -266,7 +266,7 @@ def _record_check(hub: Connection, target_database_id: int, requested_by: int | 
          out.script_sql or None, Jsonb(out.reasons), text)).fetchone()["id"]
 
 
-def fix_one(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, timeout: int = 300,
+def fix_one(hub: Connection, provider: GitProvider, rcfg: CheckerConfig, timeout: int = 300,
             lock_timeout: str = "10s") -> bool:
     """Roda a próxima correção aprovada: compara de novo, roda o SQL se ele ainda for o mesmo e compara depois.
     Devolve False se não havia nada. `hub` em autocommit."""
@@ -339,12 +339,12 @@ def applied_versions(hub: Connection, target_database_id: int) -> list[int]:
 
 
 def has_v0(src: BaselineSource) -> bool:
-    """O escopo tem v0 própria (registrada ou o arquivo dele na pasta de transição). Sem ela, o runner cai na
+    """O escopo tem v0 própria (registrada ou o arquivo dele na pasta de transição). Sem ela, o checker cai na
     baseline padrão de desenvolvimento (HUB_BASELINE_FILE), que não diz nada sobre o banco: comparar daria drift falso."""
     return src.name != DEFAULT_BASELINE
 
 
-def expected_template(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, target_database_id: int,
+def expected_template(hub: Connection, provider: GitProvider, rcfg: CheckerConfig, target_database_id: int,
                       client: str, versions: list[int], src: BaselineSource) -> str:
     tag = hashlib.sha1(",".join(map(str, versions)).encode()).hexdigest()[:8]
     prefix = f"drift_t{target_database_id}_"
@@ -360,7 +360,7 @@ def strip_event_triggers(dump: str) -> str:
     return _EVENT_TRIGGER.sub("", dump)
 
 
-def _psql(rcfg: RunnerConfig, db: str, text: str) -> tuple[bool, str]:
+def _psql(rcfg: CheckerConfig, db: str, text: str) -> tuple[bool, str]:
     r = subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", rcfg.check_host, "-p",
                         str(rcfg.check_port), "-U", rcfg.check_user, "-d", db],
                        input=text, text=True, capture_output=True, timeout=rcfg.step_timeout * 5,
@@ -368,7 +368,7 @@ def _psql(rcfg: RunnerConfig, db: str, text: str) -> tuple[bool, str]:
     return r.returncode == 0, r.stderr.strip()
 
 
-def _catalog(rcfg: RunnerConfig, db: str) -> schema_catalog.Snapshot:
+def _catalog(rcfg: CheckerConfig, db: str) -> schema_catalog.Snapshot:
     with psycopg.connect(host=rcfg.check_host, port=rcfg.check_port, user=rcfg.check_user,
                          password=rcfg.check_password, dbname=db, row_factory=dict_row) as c:
         snap = schema_catalog.snapshot(c)
@@ -556,7 +556,7 @@ def _item(it: drift.Item) -> dict[str, Any]:
                               "accept_sql", "renamed", "cascade")}
 
 
-def run(hub: Connection, provider: GitProvider, rcfg: RunnerConfig, job: dict, target: targets.Target,
+def run(hub: Connection, provider: GitProvider, rcfg: CheckerConfig, job: dict, target: targets.Target,
         out: Outcome) -> None:
     """Uma comparação. Preenche `out`; exceção = erro do hub (status `error`)."""
     out.versions = applied_versions(hub, job["target_database_id"])

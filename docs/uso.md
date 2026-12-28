@@ -43,7 +43,13 @@ Confira os serviços:
 docker compose ps
 ```
 
-O `hub-migrate` e o `hub-seed` devem aparecer como `exited (0)`: o primeiro aplica as migrations do hub e o segundo carrega o seed de desenvolvimento ([`db/seed/dev_seed.sql`](../db/seed/dev_seed.sql): os usuários), e os dois terminam. Os outros sete devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-worker`, `check-db`, `hub-runner` e `hub-deployer`.
+O `hub-migrate` e o `hub-seed` devem aparecer como `exited (0)`: o primeiro aplica as migrations do hub e o segundo carrega o seed de desenvolvimento ([`db/seed/dev_seed.sql`](../db/seed/dev_seed.sql): os usuários), e os dois terminam. Os outros sete devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-publisher`, `check-db`, `hub-checker` e `hub-deployer`.
+
+**Atualizando um hub que já estava de pé:** o `hub-runner` virou `hub-checker` e o `hub-worker` virou `hub-publisher`. O Compose não tira sozinho o container com o nome antigo, e ele continuaria pegando a fila com o código velho. Suba com `--remove-orphans`, que tira os dois:
+
+```bash
+docker compose up -d --build --remove-orphans
+```
 
 O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `dev_seed.sql` e suba de novo (`docker compose up -d`): o seed atualiza quem já existe (`ON CONFLICT DO UPDATE`), sem zerar o hub. Por isso, o que você muda na tela **Gestão** para esses usuários volta ao que está no seed no próximo `up`. Os testes usam outro arquivo, o `test_seed.sql`.
 
@@ -78,14 +84,14 @@ Os exemplos de `curl` abaixo usam o dev `1008` (Igor) e o DBA `1002` (Matheus Al
 
    O menu fica na lateral (no celular, no topo, rolando de lado), e o número ao lado de **Fila do DBA** é quantas requisições esperam decisão.
 
-   **Requisições** lista tudo, com atalhos por status e quantas há em cada um, busca (título, `#17`, `DB-290` ou autor), filtro por qualquer status e "só as minhas"; os filtros ficam no endereço da página, então dá para mandar o link e voltar para a mesma lista. **Nova requisição** cria uma. No **modo guiado**, a tela navega pelo schema do escopo (baseline + `main`, lido pelo runner):
+   **Requisições** lista tudo, com atalhos por status e quantas há em cada um, busca (título, `#17`, `DB-290` ou autor), filtro por qualquer status e "só as minhas"; os filtros ficam no endereço da página, então dá para mandar o link e voltar para a mesma lista. **Nova requisição** cria uma. No **modo guiado**, a tela navega pelo schema do escopo (baseline + `main`, lido pelo checker):
    - **cascata à esquerda:** os schemas e, ao lado, as tabelas do schema escolhido (e as sequências), com **+ Criar tabela** e **+ Criar sequência**. A busca acha a tabela pelo nome dela ou de uma coluna;
    - **tabela aberta:** as ações da tabela (+ Coluna, + Índice, + Único, + Chave estrangeira, + Chave primária, Renomear tabela), as colunas com tipo, nulo e default, e os índices e FKs. Clicar numa coluna abre, na própria linha, a mesma grade do "+ Coluna", com o nome, a obrigatoriedade e o default atuais. O que você muda vira as operações guiadas (tornar obrigatória ou opcional, definir default e, por último, renomear), e a tela diz quais vai gerar antes de aplicar. O tipo só muda no modo SQL, e tirar um default também (não há operação guiada para isso). Nos índices e na FK, as colunas são caixas de seleção, e a tabela referenciada é um select com as tabelas do escopo;
    - o que não faz sentido fica travado, com o motivo: "Obrigatória" numa chave primária ou identity, "+ Chave primária · já tem";
    - o que a requisição cria ou muda aparece no schema, marcado como **nova** ou **alterada**: a coluna criada na operação 1 já pode entrar no índice da operação 2;
    - **direita:** título, escopo (o whitelabel e os clientes, com busca e quantos bancos cada um cobre), a lista **Nesta requisição** (cada operação numa linha com a frase do que faz; clicar abre os campos, ↑ ↓ mudam a ordem e ✕ remove) e **Criar requisição**. Enquanto você preenche, o front pede a geração ao `POST /requests/preview` e mostra os erros acima do botão; o arquivo gerado fica no detalhe da requisição (aba **Arquivo gerado**).
 
-   Se o schema do escopo ainda não foi lido (escopo novo, ou o runner ainda lendo depois de uma versão fechar), a tela avisa e volta para a paleta de operações por categoria, com os campos de tabela e coluna digitados.
+   Se o schema do escopo ainda não foi lido (escopo novo, ou o checker ainda lendo depois de uma versão fechar), a tela avisa e volta para a paleta de operações por categoria, com os campos de tabela e coluna digitados.
 
    No **modo SQL**, o centro vira um editor grande, da altura da tela, com abas **SQL** e **Rollback** (cada uma com o número de linhas), números de linha e o SQL colorido enquanto você digita; Tab insere dois espaços. **Lado a lado** mostra os dois editores juntos, para conferir que o rollback desfaz o SQL. O arquivo gerado é um YAML com o SQL e o rollback em changes `sql` separados (ver `api.md`). A tela só valida o SQL depois que o SQL e o rollback têm conteúdo; em branco, nada de aviso, e **Criar requisição** diz o que falta.
 
@@ -149,7 +155,7 @@ O padrão (`HUB_GIT_PROVIDER=local`) guarda as migrations num Git no volume `hub
 3. Faça uma cópia do volume antes da troca:
 
    ```bash
-   docker compose exec -T hub-worker tar -C /var/lib/hub-git -cf - changelogs.git > hub-git-backup.tar
+   docker compose exec -T hub-publisher tar -C /var/lib/hub-git -cf - changelogs.git > hub-git-backup.tar
    ```
 
 4. No `.env` (com `HUB_GITHUB_APP_ID` e `HUB_GITHUB_APP_PRIVATE_KEY_FILE` já preenchidos, como no login):
@@ -162,7 +168,7 @@ O padrão (`HUB_GIT_PROVIDER=local`) guarda as migrations num Git no volume `hub
 5. `docker compose up -d --build`. Na primeira publicação, aprovação ou v0, o hub leva o histórico do volume para o GitHub com os mesmos commits. Para levar logo e conferir a credencial:
 
    ```bash
-   docker compose exec hub-worker python -c "from app.git import make_provider; make_provider().ensure_repo(); print('ok')"
+   docker compose exec hub-publisher python -c "from app.git import make_provider; make_provider().ensure_repo(); print('ok')"
    ```
 
 Cuidados:
@@ -271,9 +277,9 @@ docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 
 ### Status (o que cada processo está fazendo)
 
-Quem tem o acesso de **gestor** vê **Status** no menu, abaixo de Integrações. A página mostra um cartão para cada processo do hub (runner, worker, deployer e notifier): se ele está trabalhando, em dia ou sem sinal, quanto tem na fila dele e uma barra com os últimos 30 trabalhos (verde rodou, vermelho foi erro do hub). Clique num cartão para ver embaixo o que ele está fazendo agora (o check rodando com os passos, a requisição sendo publicada, o deploy com o andamento por versão), a fila dele e os últimos. A página se atualiza sozinha a cada 5 s.
+Quem tem o acesso de **gestor** vê **Status** no menu, abaixo de Integrações. A página mostra um cartão para cada processo do hub (checker, publisher, deployer e notifier): se ele está trabalhando, em dia ou sem sinal, quanto tem na fila dele e uma barra com os últimos 30 trabalhos (verde rodou, vermelho foi erro do hub). Clique num cartão para ver embaixo o que ele está fazendo agora (o check rodando com os passos, a requisição sendo publicada, o deploy com o andamento por versão), a fila dele e os últimos. A página se atualiza sozinha a cada 5 s.
 
-Um processo **sem sinal** há mais de 30 s caiu ou travou: veja os logs dele (`docker compose logs hub-runner`, por exemplo) e suba de novo. O notifier aparece **desligado** quando não há `HUB_DISCORD_BOT_TOKEN`.
+Um processo **sem sinal** há mais de 30 s caiu ou travou: veja os logs dele (`docker compose logs hub-checker`, por exemplo) e suba de novo. O notifier aparece **desligado** quando não há `HUB_DISCORD_BOT_TOKEN`.
 
 ### Checklist da virada para a FENG
 
@@ -512,7 +518,7 @@ Para voltar o padrão depois: `sed -i 's/^HUB_DEV_USER_GITHUB_ID=.*/HUB_DEV_USER
 
 ## 4. Cenários
 
-Cada cenário cria uma requisição como o Igor (dev). O worker e o runner trabalham sozinhos em segundo plano; um check leva poucos segundos. Dois atalhos para acompanhar:
+Cada cenário cria uma requisição como o Igor (dev). O publisher e o checker trabalham sozinhos em segundo plano; um check leva poucos segundos. Dois atalhos para acompanhar:
 
 ```bash
 status() { curl -s -b dev.txt "$API/requests/$1" | campo status; }
@@ -532,7 +538,7 @@ ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '
 espera $ID awaiting_dba
 ```
 
-O status começa em `awaiting_publish` (gerada, esperando o worker), passa para `awaiting_checks` (publicada, check na fila) e `checking` (o runner rodando) e chega a `awaiting_dba`.
+O status começa em `awaiting_publish` (gerada, esperando o publisher), passa para `awaiting_checks` (publicada, check na fila) e `checking` (o checker rodando) e chega a `awaiting_dba`.
 
 Veja o que o hub gerou e o resultado dos checks:
 
@@ -545,7 +551,7 @@ curl -s -b dev.txt "$API/requests/$ID" | campo migrations.0.check_runs.0.result.
 Veja também o commit no repositório de changelogs. O autor é o Igor e o committer é `hub[bot]`:
 
 ```bash
-docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --format='%h %an <%ae> | %cn | %s'
+docker compose exec hub-publisher git --git-dir=/var/lib/hub-git/changelogs.git log --all --format='%h %an <%ae> | %cn | %s'
 ```
 
 Agora, como DBA, veja a fila e aprove:
@@ -638,7 +644,7 @@ curl -s -b dba.txt -H 'content-type: application/json' "$API/migrations/$MIG/dec
 
 ### 4.5 Rollback que não desfaz
 
-O check reprova no passo **Desfazer**: depois do rollback, o schema não volta igual. O passo **Reaplicar** é pulado. O detalhe do passo e o motivo da reprovação trazem um resumo (quantas linhas e quais objetos mudaram); o diff completo fica no log do runner, na seção "desfazer (diff)".
+O check reprova no passo **Desfazer**: depois do rollback, o schema não volta igual. O passo **Reaplicar** é pulado. O detalhe do passo e o motivo da reprovação trazem um resumo (quantas linhas e quais objetos mudaram); o diff completo fica no log do checker, na seção "desfazer (diff)".
 
 ```bash
 ID=$(curl -s -b dev.txt -H 'content-type: application/json' "$API/requests" -d '{
@@ -738,8 +744,8 @@ O `version_number` das migrations é a ordem interna de aplicação, única no h
 Veja a `main` do repositório de changelogs: o commit de cada aprovação (`WL 1: requisição 12`) e o `changelog.yaml`, com uma entrada por versão, na ordem.
 
 ```bash
-docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git log --graph --format='%h %an | %s' main
-docker compose exec hub-worker git -C /var/lib/hub-git/changelogs.git show main:changelogs/changelog.yaml
+docker compose exec hub-publisher git -C /var/lib/hub-git/changelogs.git log --graph --format='%h %an | %s' main
+docker compose exec hub-publisher git -C /var/lib/hub-git/changelogs.git show main:changelogs/changelog.yaml
 ```
 
 **Check desatualizado.** Todo check guarda a base em que rodou, a `main` do escopo. Quando entra uma versão nova, não dá para aprovar com aquele check, e o hub testa de novo sozinho as requisições afetadas: as do mesmo escopo, ou todas, se a versão é do whitelabel. Enquanto o teste roda, a requisição sai da Fila do DBA e aparece como **testando de novo** (conta em checks no menu, na home e na lista); se reprovar, vai para `rejected`. Uma requisição que depende de outra só passa no check depois que a outra for aprovada.
@@ -794,7 +800,7 @@ curl -s -b dba.txt -X POST "$API/releases/$REL/revert" | campo id      # a requi
 
 A reversão é uma requisição no modo SQL que desfaz a versão: `sql` = o rollback dela e `rollback_sql` = o SQL dela. Passa pelo check e pela aprovação (por outro DBA, se quem reverteu foi você) e vira a próxima versão da mesma linha. Daí em diante é deploy normal: um banco que tinha a WL 2 recebe a WL 5, que a desfaz; um que não tinha recebe as duas, na ordem.
 
-- No modo SQL, o rollback vem da própria requisição. No modo guiado, vem do check (`result.rollback_sql`, que o runner guarda com `liquibase rollback-count-sql` antes do passo desfazer). Requisições guiadas checadas antes disso não têm o rollback guardado: o endpoint responde 409, e a reversão é feita à mão, no modo SQL.
+- No modo SQL, o rollback vem da própria requisição. No modo guiado, vem do check (`result.rollback_sql`, que o checker guarda com `liquibase rollback-count-sql` antes do passo desfazer). Requisições guiadas checadas antes disso não têm o rollback guardado: o endpoint responde 409, e a reversão é feita à mão, no modo SQL.
 - Uma versão só tem uma reversão: com uma aberta ou mergeada, o endpoint responde 409 com o número dela.
 - `POST /versions/{n}/revert`, o caminho antigo pela ordem interna, continua na API, mas a tela não usa mais.
 
@@ -866,15 +872,15 @@ O alerta para o time (amarelo e vermelho) fica para depois.
 
 | O quê | Como |
 | --- | --- |
-| Logs | `docker compose logs -f hub-api hub-worker hub-runner hub-deployer hub-notifier` |
+| Logs | `docker compose logs -f hub-api hub-publisher hub-checker hub-deployer hub-notifier` |
 | Avisos no Discord | `SELECT id, event, request_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;` |
 | Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
 | Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
 | Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |
 | Deploys e rollbacks | `SELECT id, kind, migration_id, target_database_id, status, liquibase_deployment_id FROM hub.deployments ORDER BY id DESC;` |
 | Banco de destino | O `psql` (ou o DBeaver) do banco que você cadastrou |
-| Repositório de changelogs | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
-| Arquivo de um commit | `docker compose exec hub-worker git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
+| Repositório de changelogs | `docker compose exec hub-publisher git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
+| Arquivo de um commit | `docker compose exec hub-publisher git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
 
 ## 6. Escopos, v0 e bancos
 
@@ -886,7 +892,7 @@ O gestor monta cada escopo em **Gestão → Escopos** (só gestor). Nunca cadast
    pg_dump --schema-only --no-owner --no-privileges -Fp -h <host> -U <usuario> <banco> > teste.sql
    ```
 
-   **Cadastrar escopo** grava a v0 em `baselines/<escopo>.sql` na `main` do repositório de changelogs (`GET /baselines` lista) e o runner lê o schema do escopo. **A v0 é fixa:** não há como trocar.
+   **Cadastrar escopo** grava a v0 em `baselines/<escopo>.sql` na `main` do repositório de changelogs (`GET /baselines` lista) e o checker lê o schema do escopo. **A v0 é fixa:** não há como trocar.
 2. **Bancos do escopo:** no cartão do escopo, **+ Banco**: ambiente, host, porta, banco, usuário e senha. Antes, libere o `host:porta` em `HUB_TARGET_ALLOWED` no `.env` e recrie a API e o deployer (`docker compose up -d hub-api hub-deployer`); num banco fora da lista o deploy fica `failed`, sem o hub tocar nele. Para um banco numa porta da sua máquina, use `host.docker.internal` e a porta do host. A senha é cifrada no banco do hub (`HUB_SECRETS_KEY`) e nunca volta para a tela. **Editar** muda a conexão (a senha só se for preenchida); **Desativar** tira o banco das listas e dos deploys.
 3. **Próximo escopo:** a mesma coisa.
 
@@ -926,9 +932,10 @@ Se falhar, `npx playwright show-report` abre o relatório com o trace e o print 
 | 404 depois do login | Esperado: o login redireciona para `/`, que ainda não existe. O cookie foi gravado. |
 | 401 em tudo | Faltou o cookie (`-b arquivo.txt`) ou a sessão expirou (8 h). Faça login de novo. |
 | 403 em `/me` | O usuário de `HUB_DEV_USER_GITHUB_ID` não está em `hub.users`. Confira o `dev_seed.sql` e suba de novo (`docker compose up -d`), que o `hub-seed` aplica. |
-| Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-worker`. Depois de uma falha de Git, o worker espera antes de tentar de novo (30 s, dobrando a cada falha seguida, até 10 min): `publish_failures` e `publish_retry_at` dizem quantas falhas e quando é a próxima tentativa. |
-| Requisição parada em `awaiting_checks` | O runner não está pegando a fila: veja se o `hub-runner` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use "Rodar checks" (o "testar agora" da API). |
-| Requisição parada em `checking` | O runner está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-runner`. Se ele caiu, ao subir de novo marca o check interrompido como `error` e a requisição volta a `awaiting_checks`: use "Rodar checks". |
+| Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-publisher`. Depois de uma falha de Git, o publisher espera antes de tentar de novo (30 s, dobrando a cada falha seguida, até 10 min): `publish_failures` e `publish_retry_at` dizem quantas falhas e quando é a próxima tentativa. |
+| Requisição parada em `awaiting_checks` | O checker não está pegando a fila: veja se o `hub-checker` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use "Rodar checks" (o "testar agora" da API). |
+| Requisição parada em `checking` | O checker está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-checker`. Se ele caiu, ao subir de novo marca o check interrompido como `error` e a requisição volta a `awaiting_checks`: use "Rodar checks". |
+| `hub-runner` ou `hub-worker` no `docker ps` | Sobraram de antes da troca de nome (hoje `hub-checker` e `hub-publisher`) e disputam a fila com os novos. Suba com `docker compose up -d --build --remove-orphans`. |
 | Deploy parado em `queued` | O `hub-deployer` não está de pé, ou há outro deploy `running` no mesmo banco. Olhe o log do `hub-deployer`. |
 | Deploy `failed` com "lock timeout" | Outra sessão segurava a tabela no banco de destino por mais que `HUB_DEPLOY_LOCK_TIMEOUT` (padrão `10s`). O comando foi cancelado e nada ficou aplicado; faça o deploy de novo quando a tabela estiver livre. |
 | Deploy `failed` com TIMEOUT | O `liquibase update` passou de `HUB_DEPLOY_TIMEOUT`. Se o banco ficou com a `databasechangeloglock` presa, confira que nada está rodando nele e libere com `liquibase release-locks`. |

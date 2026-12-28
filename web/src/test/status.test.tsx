@@ -17,7 +17,7 @@ const DATA: StatusOverview = {
   generated_at: ago(0),
   processes: [
     proc({
-      service: "runner", state: "working", avg_seconds: 110, queue_count: 3,
+      service: "checker", state: "working", avg_seconds: 110, queue_count: 3,
       history: [{ ok: true, at: ago(900) }, { ok: false, at: ago(600) }],
       now: {
         kind: "check", since: ago(30), title: "#1284 Coluna email_verificado", detail: "whitelabel · dev-ana · commit a3f9c21",
@@ -30,7 +30,7 @@ const DATA: StatusOverview = {
       recent: [{ kind: "check", text: "#1280 passou", at: ago(300), outcome: "ok", request_id: 1280 }],
     }),
     proc({
-      service: "worker", queue_count: 1, last_24h: 14, last_release: "1.6",
+      service: "publisher", queue_count: 1, last_24h: 14, last_release: "1.6",
       queue: [{ kind: "publish", title: "#1279 Coluna cpf", detail: null, since: ago(360), request_id: 1279, error: "! [rejected] non-fast-forward" }],
       attention: [{ request_id: 1279, title: "#1279 Coluna cpf", error: "! [rejected] non-fast-forward", since: ago(360) }],
     }),
@@ -64,7 +64,7 @@ describe("status", () => {
     renderAt("/status");
     expect(await screen.findByRole("link", { name: /Status/ })).toBeTruthy();
     const cards = await screen.findAllByRole("button", { pressed: false });
-    expect(cards.map((c) => c.querySelector("strong")?.textContent)).toEqual(["Runner", "Worker", "Deployer", "Notifier"]);
+    expect(cards.map((c) => c.querySelector("strong")?.textContent)).toEqual(["Checker", "Publisher", "Deployer", "Notifier"]);
     expect(screen.getByRole("status", { name: "" }).textContent).toContain("Notifier sem sinal");
     expect(within(cards[0]).getByText("trabalhando")).toBeTruthy();
     expect(within(cards[0]).getByText("~1:50 por check")).toBeTruthy();
@@ -77,30 +77,30 @@ describe("status", () => {
     expect((await screen.findByText("O hub está funcionando")).closest(".st-banner")?.textContent).toContain("2 processos trabalhando, 2 em dia · 4 itens nas filas");
   });
 
-  it("o runner abre embaixo com os passos do check e a fila", async () => {
+  it("o checker abre embaixo com os passos do check e a fila", async () => {
     fakeApi(routes(GESTOR));
     renderAt("/status");
-    fireEvent.click((await screen.findByText("Runner")).closest("button")!);
-    const panel = await screen.findByRole("region", { name: "Detalhes do Runner" });
+    fireEvent.click((await screen.findByText("Checker")).closest("button")!);
+    const panel = await screen.findByRole("region", { name: "Detalhes do Checker" });
     expect(within(panel).getByText("Check rodando")).toBeTruthy();
     expect(within(panel).getByText("2 de 6 passos")).toBeTruthy();
     expect(within(panel).getByRole("link", { name: "#1290 Índice em pedidos" }).getAttribute("href")).toBe("/requests/1290");
     expect(within(panel).getByText("#1280 passou")).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: "Fechar" }));
-    expect(screen.queryByRole("region", { name: "Detalhes do Runner" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Detalhes do Checker" })).toBeNull();
   });
 
-  it("o deployer mostra o lote por versão; o worker, o erro de Git", async () => {
+  it("o deployer mostra o lote por versão; o publisher, o erro de Git", async () => {
     fakeApi(routes(GESTOR));
     renderAt("/status?p=deployer");
     const panel = await screen.findByRole("region", { name: "Detalhes do Deployer" });
     expect(within(panel).getByText("Agora · acme · prod")).toBeTruthy();
     expect(within(panel).getByText("Aplicando a 1.4")).toBeTruthy();
     expect(panel.textContent).toContain("5 de 83 requisições");
-    fireEvent.click(screen.getByText("Worker").closest("button")!);
-    const worker = await screen.findByRole("region", { name: "Detalhes do Worker" });
-    expect(within(worker).getByText("Precisa de atenção")).toBeTruthy();
-    expect(within(worker).getAllByText("! [rejected] non-fast-forward").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText("Publisher").closest("button")!);
+    const publisher = await screen.findByRole("region", { name: "Detalhes do Publisher" });
+    expect(within(publisher).getByText("Precisa de atenção")).toBeTruthy();
+    expect(within(publisher).getAllByText("! [rejected] non-fast-forward").length).toBeGreaterThan(0);
   });
 
   it("duração curta e longa", () => {

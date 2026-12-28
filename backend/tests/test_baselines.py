@@ -14,7 +14,7 @@ def provider(client, tmp_path):
     p = LocalGitProvider(tmp_path / "changelogs.git")
     client.app.state.git = p
     yield p
-    # O runner (próxima etapa do test.sh) lê a v0 pelo banco do hub: nada registrado pode sobrar.
+    # O checker (próxima etapa do test.sh) lê a v0 pelo banco do hub: nada registrado pode sobrar.
     sql(client, "DELETE FROM baselines")
     sql(client, "DELETE FROM scopes WHERE name LIKE 'bl\\_%%'")
 

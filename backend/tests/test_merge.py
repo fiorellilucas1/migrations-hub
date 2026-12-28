@@ -20,12 +20,12 @@ def provider(client, tmp_path):
     p = LocalGitProvider(tmp_path / "changelogs.git")
     client.app.state.git = p
     yield p
-    # Desfaz os merges do teste: os outros testes (runner, worker) leem a "main" pelo banco do hub.
+    # Desfaz os merges do teste: os outros testes (checker, publisher) leem a "main" pelo banco do hub.
     undo_releases(client)
 
 
 def check_ok(c, rid, mid):
-    """Um check que passou sobre a base de agora, como o runner grava."""
+    """Um check que passou sobre a base de agora, como o checker grava."""
     sql(c, "INSERT INTO check_runs (migration_id, status, result, started_at, finished_at) "
            "VALUES (%s, 'succeeded', %s, now(), now())",
         (mid, Jsonb({"steps": [], "warnings": [], "base": base(c, rid)})))
@@ -50,7 +50,7 @@ def ready_to_approve(c, provider, title, *, requester=1001, scope="whitelabel", 
 
 
 def approve(cli, rid, *, fresh=True):
-    """Aprova e devolve o detalhe da requisição. `fresh`: antes, o novo teste que o runner faria se a base mudou."""
+    """Aprova e devolve o detalhe da requisição. `fresh`: antes, o novo teste que o checker faria se a base mudou."""
     [m] = sql(cli, "SELECT max(id) AS id FROM migrations WHERE request_id = %s", (rid,))
     if fresh:
         sql(cli, "DELETE FROM check_runs WHERE migration_id = %s AND status = 'queued'", (m["id"],))
@@ -190,7 +190,7 @@ def test_trocar_de_demanda_nao_testa_de_novo(client, provider, monkeypatch):
 
 
 def test_rodar_checks_depois_do_merge_e_recusado(client, provider):
-    # O arquivo já está na main: o runner incluiria o changeset duas vezes ("duplicate identifiers").
+    # O arquivo já está na main: o checker incluiria o changeset duas vezes ("duplicate identifiers").
     rid, mig = ready_to_approve(client, provider, "C")
     v = approve(client_as(client, 1002), rid).json()["migrations"][0]["release_label"]
     r = client_as(client, 1002).post(f"{API}/migrations/{mig}/check-runs")

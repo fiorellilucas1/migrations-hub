@@ -21,7 +21,7 @@ from app.deployer import targets
 from app.deployer.run import DeployerConfig, deploy_one, labels_for, recover_interrupted
 from app.generation import generate
 from app.git.local import LocalGitProvider
-from app.runner.liquibase import Liquibase
+from app.checker.liquibase import Liquibase
 from app.versions import CHANGELOG_PATH, changelog_yaml
 
 pytestmark = pytest.mark.skipif(shutil.which("liquibase") is None or not os.environ.get("HUB_TARGET_CLIENTEA_DEV_PASSWORD"),

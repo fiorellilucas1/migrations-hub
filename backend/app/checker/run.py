@@ -1,4 +1,4 @@
-"""Runner de checks: pega um `check_run` em `queued` e roda o fluxo do checker.
+"""Checker: pega um `check_run` em `queued` e roda os checks dele.
 
 Fluxo (quadro "Fluxo do checker"): banco de teste copiado do modelo do escopo (baseline + `main` até a vN) →
 aplica o que falta da `main` → foto S0 →
@@ -10,7 +10,7 @@ Todos os passos rodam, mesmo se um falhar; o passo que depende de outro que falh
 - `error`: problema do hub (baseline, banco de teste, Git, `main`) → sem decisão; requisição continua.
 Só o commit mais recente da requisição muda o status dela.
 
-O runner só conhece o Postgres dos checks (HUB_CHECK_DB_*). Nunca recebe credencial de banco real.
+O checker só conhece o Postgres dos checks (HUB_CHECK_DB_*). Nunca recebe credencial de banco real.
 """
 from __future__ import annotations
 
@@ -39,14 +39,14 @@ from . import lint as lint_mod
 from . import schema
 from .liquibase import Liquibase, changeset_rollback_sql, changeset_sql
 
-log = logging.getLogger("hub.runner")
+log = logging.getLogger("hub.checker")
 
 PASSED, FAILED, SKIPPED = "passed", "failed", "skipped"
 LOG_LIMIT = 100_000
 
 
 @dataclass(frozen=True)
-class RunnerConfig:
+class CheckerConfig:
     check_host: str
     check_port: int
     check_user: str
@@ -56,7 +56,7 @@ class RunnerConfig:
     baselines_dir: Path | None = None  # uma baseline por escopo: whitelabel.* e client-<nome>.* (.sql ou .dump)
 
     @classmethod
-    def from_env(cls) -> "RunnerConfig":
+    def from_env(cls) -> "CheckerConfig":
         baseline = os.environ.get("HUB_BASELINE_PATH")
         return cls(
             check_host=os.environ.get("HUB_CHECK_DB_HOST", "check-db"),
@@ -133,7 +133,7 @@ def _local_source(path: Path | None, name: str) -> BaselineSource:
     return BaselineSource(name=name, digest=hashlib.sha256(path.read_bytes()).hexdigest(), path=path)
 
 
-def choose_baseline(cfg: RunnerConfig, hub: Connection | None, scope: str) -> BaselineSource:
+def choose_baseline(cfg: CheckerConfig, hub: Connection | None, scope: str) -> BaselineSource:
     """A v0 do escopo (`whitelabel` ou `<cliente>`), nesta ordem:
 
     1. a registrada no repositório de changelogs (hub.baselines): o dump que o DBA subiu;
@@ -158,7 +158,7 @@ def _drop(admin: Connection, name: str) -> None:
     admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
-def _baseline_template(cfg: RunnerConfig, provider: GitProvider, src: BaselineSource) -> str:
+def _baseline_template(cfg: CheckerConfig, provider: GitProvider, src: BaselineSource) -> str:
     """Restaura a baseline uma vez num banco modelo `baseline_<sha256>`; o modelo da `main` parte dele."""
     if src.commit is None and (src.path is None or not src.path.is_file()):
         raise InfraError(f"baseline não encontrada: {src.path}")
@@ -194,7 +194,7 @@ def main_version(hub: Connection) -> int:
     return hub.execute("SELECT coalesce(max(version_number), 0) AS v FROM migrations").fetchone()["v"]
 
 
-def main_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, scope: str,
+def main_template(cfg: CheckerConfig, hub: Connection, provider: GitProvider, scope: str,
                   src: BaselineSource) -> tuple[str, int]:
     """O cache do escopo: um banco modelo com a baseline + a `main` até a versão atual (vN), já aplicada.
 
@@ -209,7 +209,7 @@ def main_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sco
     return name, version
 
 
-def build_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, scope: str, src: BaselineSource,
+def build_template(cfg: CheckerConfig, hub: Connection, provider: GitProvider, scope: str, src: BaselineSource,
                    prefix: str, name: str, upto: int | None = None, versions: list[int] | None = None) -> str:
     """Monta o banco modelo `name` (baseline + versões da `main`: até `upto`, ou só as de `versions`) se ele ainda
     não existe, e apaga os outros modelos com o mesmo `prefix`."""
@@ -246,17 +246,17 @@ def build_template(cfg: RunnerConfig, hub: Connection, provider: GitProvider, sc
     return name
 
 
-def cleanup_leftovers(cfg: RunnerConfig, hub: Connection | None = None) -> None:
+def cleanup_leftovers(cfg: CheckerConfig, hub: Connection | None = None) -> None:
     """Apaga bancos run_*, state_* (versões antigas do hub) e modelos pela metade de execuções interrompidas.
 
-    Com `hub`, não apaga o `run_<id>` de um check que outro runner está rodando agora (lock do check preso)."""
+    Com `hub`, não apaga o `run_<id>` de um check que outro checker está rodando agora (lock do check preso)."""
     with cfg.admin_conn() as admin:
         for (db,) in admin.execute("""SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%'
                                       OR datname LIKE 'state\\_%' OR datname LIKE 'main\\_%\\_b'""").fetchall():
             check_id = db[len("run_"):] if db.startswith("run_") else ""
             if hub is not None and check_id.isdigit():
                 if not hub.execute(LOCK, (int(check_id),)).fetchone()["ok"]:
-                    continue  # outro runner está rodando este check
+                    continue  # outro checker está rodando este check
                 try:
                     admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
                 finally:
@@ -310,12 +310,12 @@ def _save_progress(hub: Connection, check_run_id: int, steps: list[dict[str, Any
         log.warning("não gravei o andamento do check %s: %s", check_run_id, e)
 
 
-def execute(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
+def execute(cfg: CheckerConfig, hub: Connection, provider: GitProvider, job: dict) -> Outcome:
     """O check da migration no escopo dela: parte da v0 do escopo e das versões que valem para ele."""
     return _execute_one(cfg, hub, provider, job, job["scope"], f"run_{job['check_run_id']}")
 
 
-def _execute_one(cfg: RunnerConfig, hub: Connection, provider: GitProvider, job: dict, scope: str,
+def _execute_one(cfg: CheckerConfig, hub: Connection, provider: GitProvider, job: dict, scope: str,
                  database: str) -> Outcome:
     """O check num banco: copia o modelo dele (baseline + main até a vN), aplica, desfaz e reaplica."""
     out = Outcome(on_step=lambda steps: _save_progress(hub, job["check_run_id"], steps))
@@ -499,7 +499,7 @@ SEQUENCES_QUERY = f"""
 """
 
 
-def read_schema(cfg: RunnerConfig, database: str) -> tuple[dict[str, dict[str, Any]], dict[str, list]]:
+def read_schema(cfg: CheckerConfig, database: str) -> tuple[dict[str, dict[str, Any]], dict[str, list]]:
     """(colunas, objetos) do banco montado.
 
     colunas: {"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}} (a geração usa default e
@@ -532,7 +532,7 @@ REFRESH_RETRY_SECONDS = 60.0
 _REFRESH_FAILED: dict[str, float] = {}  # escopo → quando falhou; tenta de novo depois de REFRESH_RETRY_SECONDS
 
 
-def refresh_scope_schema(cfg: RunnerConfig, hub: Connection, provider: GitProvider) -> bool:
+def refresh_scope_schema(cfg: CheckerConfig, hub: Connection, provider: GitProvider) -> bool:
     """Com a fila vazia: monta (ou reaproveita) o modelo de um escopo desatualizado (v0 + versões que valem para ele)
     e lê o schema dele. Devolve False se não havia nada para refazer agora. Erros ficam no log; a próxima volta tenta
     de novo. Se a v0 do escopo mudar durante a leitura, a leitura é descartada e o escopo fica para a próxima volta."""
@@ -592,19 +592,19 @@ def _reason(runs: list[dict]) -> str:
     return "Checks reprovaram. " + " | ".join(parts)
 
 
-# Advisory lock por check, de sessão: o runner que pega um check segura o lock dele até gravar o resultado. Se o
+# Advisory lock por check, de sessão: o checker que pega um check segura o lock dele até gravar o resultado. Se o
 # processo cai, a conexão fecha e o Postgres solta o lock; assim, um check `running` sem ninguém segurando o lock
-# ficou órfão, e um com o lock preso está sendo rodado agora por outro runner. Não depende de relógio nem de
+# ficou órfão, e um com o lock preso está sendo rodado agora por outro checker. Não depende de relógio nem de
 # heartbeat (um check lento não é confundido com um morto). O id é bigint e a chave dupla do Postgres é int: o
 # resto da divisão só faria dois checks (com ids a 2^31 de distância) dividirem a chave, nunca soltar uma trava.
 LOCK = "SELECT pg_try_advisory_lock(hashtext('hub-check'), (%s::bigint %% 2147483648)::int) AS ok"
 UNLOCK = "SELECT pg_advisory_unlock(hashtext('hub-check'), (%s::bigint %% 2147483648)::int)"
 
-INTERRUPTED = ("O runner parou no meio deste check (o processo caiu ou foi reiniciado) e ele não terminou. "
+INTERRUPTED = ("O checker parou no meio deste check (o processo caiu ou foi reiniciado) e ele não terminou. "
                "Não é um problema da migration: rode de novo com o \"testar agora\".")
 
 
-def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
+def run_check_one(hub: Connection, provider: GitProvider, cfg: CheckerConfig,
                   only_check_run_id: int | None = None) -> bool:
     """Roda o próximo check da fila. Devolve False se a fila está vazia. `hub` em autocommit."""
     with hub.transaction():
@@ -612,13 +612,13 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
         job = hub.execute(PICK.format(only=only), (only_check_run_id,) if only else ()).fetchone()
         if job is None:
             return False
-        # O lock entra antes do `running` ficar visível: nenhum outro runner vê o check rodando sem o lock preso.
+        # O lock entra antes do `running` ficar visível: nenhum outro checker vê o check rodando sem o lock preso.
         if not hub.execute(LOCK, (job["check_run_id"],)).fetchone()["ok"]:
             return False
         try:
             hub.execute("UPDATE check_runs SET status = 'running', started_at = now(), progress = '[]' WHERE id = %s",
                         (job["check_run_id"],))
-            # O runner pegou: a requisição sai de awaiting_checks para checking (só se é o commit mais recente).
+            # O checker pegou: a requisição sai de awaiting_checks para checking (só se é o commit mais recente).
             hub.execute("""UPDATE requests SET status = 'checking', updated_at = now()
                            WHERE id = %s AND status = 'awaiting_checks'
                              AND %s = (SELECT max(id) FROM migrations WHERE request_id = %s)""",
@@ -644,11 +644,11 @@ def run_check_one(hub: Connection, provider: GitProvider, cfg: RunnerConfig,
 
 def _finish(hub: Connection, job: dict, outcome: Outcome) -> bool:
     """Grava o resultado do check e, se ele fecha a rodada, decide a requisição. Só mexe num check `running`;
-    devolve False se ele já não estava (outro runner gravou antes). `job`: check_run_id, batch, migration_id,
+    devolve False se ele já não estava (outro checker gravou antes). `job`: check_run_id, batch, migration_id,
     request_id. Quem chama segura o lock do check."""
     status = outcome.status()
     with hub.transaction():
-        # Trava a migration: dois runners terminando checks da mesma rodada decidem um depois do outro.
+        # Trava a migration: dois checkers terminando checks da mesma rodada decidem um depois do outro.
         hub.execute("SELECT 1 FROM migrations WHERE id = %s FOR UPDATE", (job["migration_id"],))
         if not hub.execute(
                 """UPDATE check_runs SET status = %s, result = %s, progress = NULL, log = %s, finished_at = now()
@@ -686,21 +686,21 @@ def _finish(hub: Connection, job: dict, outcome: Outcome) -> bool:
 
 
 def recover_interrupted(hub: Connection) -> int:
-    """Na subida: checks `running` sem runner segurando o lock deles ficaram órfãos (o processo morreu no meio).
+    """Na subida: checks `running` sem checker segurando o lock deles ficaram órfãos (o processo morreu no meio).
     Viram `error` com o motivo, e a rodada fecha pelas mesmas regras do fim normal: se aquele é o commit e a rodada
     mais recentes e não falta check, a requisição volta a `awaiting_checks` (ou é reprovada, se outro banco da
-    rodada já reprovou). O check que outro runner está rodando agora fica como está. Devolve quantos recuperou."""
+    rodada já reprovou). O check que outro checker está rodando agora fica como está. Devolve quantos recuperou."""
     count = 0
     for job in hub.execute("""SELECT cr.id AS check_run_id, cr.batch, cr.migration_id, m.request_id
                               FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
                               WHERE cr.status = 'running' ORDER BY cr.id""").fetchall():
         if not hub.execute(LOCK, (job["check_run_id"],)).fetchone()["ok"]:
-            continue  # outro runner está neste check
+            continue  # outro checker está neste check
         try:
             # Entre o SELECT e o lock o dono pode ter terminado: _finish só mexe se ainda está `running`.
             if _finish(hub, job, Outcome(error=INTERRUPTED)):
                 count += 1
-                log.warning("check %s (requisição %s) estava running sem runner: marcado como error",
+                log.warning("check %s (requisição %s) estava running sem checker: marcado como error",
                             job["check_run_id"], job["request_id"])
         finally:
             hub.execute(UNLOCK, (job["check_run_id"],))
