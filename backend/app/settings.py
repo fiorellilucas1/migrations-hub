@@ -42,7 +42,7 @@ class Settings:
     jira_client_secret: str = ""
     jira_redirect_uri: str = ""
     # Ambientes locais: a imagem do agente que cada pessoa roda no PC (pasta agent/) e a do Postgres que ele sobe.
-    local_agent_image: str = "hub-agente:latest"
+    local_agent_image: str = "ghcr.io/fiorellilucas1/hub-agente:latest"
     local_pg_image: str = "postgres:16"
 
 
@@ -103,6 +103,6 @@ def load_settings() -> Settings:
         jira_client_id=os.environ.get("HUB_JIRA_CLIENT_ID", "").strip(),
         jira_client_secret=os.environ.get("HUB_JIRA_CLIENT_SECRET", "").strip(),
         jira_redirect_uri=os.environ.get("HUB_JIRA_REDIRECT_URI", "").strip(),
-        local_agent_image=os.environ.get("HUB_LOCAL_AGENT_IMAGE", "").strip() or "hub-agente:latest",
+        local_agent_image=os.environ.get("HUB_LOCAL_AGENT_IMAGE", "").strip() or "ghcr.io/fiorellilucas1/hub-agente:latest",
         local_pg_image=os.environ.get("HUB_LOCAL_PG_IMAGE", "").strip() or "postgres:16",
     )

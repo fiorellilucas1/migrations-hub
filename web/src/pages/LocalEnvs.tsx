@@ -33,7 +33,9 @@ export function agentCommand(k: LocalKey, origin: string, linux: boolean): strin
   const url = new URL(k.hub_url ?? origin);
   const local = ["localhost", "127.0.0.1"].includes(url.hostname);
   if (local && !linux) url.hostname = "host.docker.internal";
-  return ["docker run -d --name hub-agente --restart unless-stopped", local && linux && "--network host",
+  // Imagem de registro: sem o --pull, o Docker reaproveitaria para sempre a primeira que baixou.
+  const pull = k.image.includes("/") && "--pull always";
+  return ["docker run -d --name hub-agente --restart unless-stopped", pull, local && linux && "--network host",
     "-v /var/run/docker.sock:/var/run/docker.sock", `-e HUB_URL=${url.href.replace(/\/$/, "")}`, `-e HUB_TOKEN=${k.key}`, k.image]
     .filter(Boolean).join(" ");
 }

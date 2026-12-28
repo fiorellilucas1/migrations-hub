@@ -48,7 +48,7 @@ As montagens (volumes e pastas do host):
 | `hub-deployer` | Aplica e desfaz versões nos bancos de destino (fila em `deployments`), com o Liquibase. | `backend/runner.Dockerfile` |
 | `hub-notifier` | Alertas no Discord pelas regras da Gestão > Alertas: cruza os eventos (`alert_events`) com as regras (`alert_rules`), grava e manda as entregas (`notifications`, canal e DM) e os lembretes periódicos da Fila do DBA. Sem `HUB_DISCORD_BOT_TOKEN`, fica parado. | `backend/Dockerfile` |
 
-O `hub-agente` ([`agent/`](../agent/)) também está no compose, mas só para montar a imagem: quem roda é cada pessoa, no PC dela. Ver [Ambientes locais](arquitetura/ambientes-locais.md).
+O `hub-agente` ([`agent/`](../agent/)) também está no compose, mas só para montar uma imagem em teste: a publicada sai do GitHub Actions, e quem roda é cada pessoa, no PC dela. Ver [Ambientes locais](arquitetura/ambientes-locais.md).
 
 Não há banco de destino no compose: o gestor cadastra os bancos na tela de Gestão (aba Bancos), com a senha cifrada no banco do hub (`HUB_SECRETS_KEY`). Os testes sobem um Postgres de destino fictício (`target-db`, com `clientea_dev` e `clientea_prod`) pelo `docker-compose.test.yaml`.
 

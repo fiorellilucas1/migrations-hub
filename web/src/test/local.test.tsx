@@ -14,7 +14,7 @@ const OPTIONS = { items: [
   { scope: "whitelabel", versions: [{ mirrors: "latest", version: "43.0" }] },
   { scope: "flamengo", versions: [{ mirrors: "latest", version: "43.9" }, { mirrors: "stg", version: "42.8" }] },
 ] };
-const KEY = { key: "hublocal_abc", image: "hub-agente:latest", hub_url: "https://hub.test" };
+const KEY = { key: "hublocal_abc", image: "ghcr.io/fiorellilucas1/hub-agente:latest", hub_url: "https://hub.test" };
 
 function open(local: Local, more: Route[] = []) {
   const calls = fakeApi([{ path: "/me", body: ANA }, { path: "/local", body: local }, { path: "/local/options", body: OPTIONS }, ...more,
@@ -30,7 +30,8 @@ describe("Ambientes locais", () => {
   it("sem PC conectado, gera o comando já com a chave", async () => {
     open({ agent: agent({ connected: false, last_seen_at: null }), envs: [] }, [{ method: "POST", path: "/local/key", status: 201, body: KEY }]);
     fireEvent.click(await screen.findByRole("button", { name: "Gerar o comando" }));
-    expect(await screen.findByText(/^docker run -d --name hub-agente/)).toHaveTextContent("-e HUB_URL=https://hub.test -e HUB_TOKEN=hublocal_abc hub-agente:latest");
+    expect(await screen.findByText(/^docker run -d --name hub-agente/)).toHaveTextContent("-e HUB_URL=https://hub.test -e HUB_TOKEN=hublocal_abc ghcr.io/fiorellilucas1/hub-agente:latest");
+    expect(screen.getByText(/^docker run/)).toHaveTextContent("--pull always");
     expect(screen.getByText(/Aguardando o agente/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Criar container" })).toBeNull();
   });

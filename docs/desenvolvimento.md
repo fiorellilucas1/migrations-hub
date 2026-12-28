@@ -90,7 +90,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | Só nos testes (`docker-compose.test.yaml`): a conexão dos bancos fictícios pelo `connection_ref` (`secret/clientea-dev` → `HUB_TARGET_CLIENTEA_DEV_*`) | — |
 | `HUB_WORKER_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 | `HUB_PUBLIC_URL` | Endereço público do hub: links que o MCP devolve e botões das mensagens no Discord (sem ele, sem botão) | vazio |
-| `HUB_LOCAL_AGENT_IMAGE` | Imagem do agente dos ambientes locais, no comando que a tela mostra | `hub-agente:latest` |
+| `HUB_LOCAL_AGENT_IMAGE` | Imagem do agente dos ambientes locais, no comando que a tela mostra | `ghcr.io/fiorellilucas1/hub-agente:latest` |
 | `HUB_LOCAL_PG_IMAGE` | Imagem do Postgres que o agente sobe. Só `postgres:<tag>`: o agente recusa outra | `postgres:16` |
 | `HUB_DISCORD_CLIENT_ID`, `HUB_DISCORD_CLIENT_SECRET` | Do app do Discord (OAuth2), para o vínculo da conta. Sem eles, a aba Discord diz que não está configurado | — |
 | `HUB_DISCORD_REDIRECT_URI` | Callback cadastrado nos Redirects do app: `<hub>/api/v1/me/discord/callback`, no mesmo host do `HUB_GITHUB_REDIRECT_URI` | — |
