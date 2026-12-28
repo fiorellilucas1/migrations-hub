@@ -89,7 +89,7 @@ def _load(conn: Connection, request_id: int) -> dict[str, Any]:
 
 def _apply_generation(conn: Connection, row: dict[str, Any], event: str, actor_id: int) -> dict[str, Any]:
     """Lê o estado das colunas que a geração precisa, guarda na requisição e gera (criar e corrigir).
-    O worker e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo daqui.
+    O publisher e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo daqui.
     `event`: request.created ou request.edited, para os alertas."""
     facts, version = facts_for(conn, row["scope"], row["mode"], row["input"])
     conn.execute("UPDATE requests SET schema_facts = %s, schema_version = %s WHERE id = %s",
@@ -244,7 +244,7 @@ def update(conn: Connection, user: dict[str, Any], request_id: int, body: Reques
     Só trocar ou tirar a demanda não gera nem testa de novo: o arquivo e a base do check não mudam."""
     if body.jira_issue and not jira_issue:
         raise ValueError("jira_issue sem a demanda conferida no Jira")
-    # A migration antes da requisição, na mesma ordem do runner quando termina um check.
+    # A migration antes da requisição, na mesma ordem do checker quando termina um check.
     conn.execute("SELECT 1 FROM migrations WHERE request_id = %s ORDER BY id FOR UPDATE", (request_id,))
     row = conn.execute(REQUEST_SELECT + " WHERE r.id = %s FOR UPDATE OF r", (request_id,)).fetchone()
     if row is None:

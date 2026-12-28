@@ -18,7 +18,7 @@ import fnmatch
 import re
 from dataclasses import dataclass, field, replace
 
-from .runner.schema import canonical, normalize
+from .checker.schema import canonical, normalize
 
 _HEADER = re.compile(r"^-- Name: (?P<name>.+?); Type: (?P<type>[A-Z ]+?); Schema: (?P<schema>[^;]+?); Owner: .*$")
 _CONTROL = ("databasechangelog", "databasechangeloglock")

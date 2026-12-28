@@ -154,7 +154,7 @@ export function RequestDetail() {
             <div className="alert warn">Check desatualizado: entrou versão nova depois dele. Use "Rodar checks" para poder aprovar.</div>
           )}
           <LiveCheck run={run} runs={allRuns} />
-          {inProgress(req) && run?.status !== "running" && run?.status !== "queued" && <p className="muted small">Atualizando sozinho enquanto o worker e o runner trabalham…</p>}
+          {inProgress(req) && run?.status !== "running" && run?.status !== "queued" && <p className="muted small">Atualizando sozinho enquanto o publisher e o checker trabalham…</p>}
           <div className="req-center">
             <section className="panel"><Tabs label="Conteúdo da requisição" tabs={tabs} panelClassName="req-tab-body" /></section>
             <StepsLog run={run} />

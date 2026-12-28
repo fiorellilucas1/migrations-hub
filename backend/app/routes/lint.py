@@ -21,7 +21,7 @@ from psycopg.types.json import Jsonb
 from .. import lint_guided, lint_rules, standards
 from ..auth import current_user, require_manager
 from ..db import get_conn
-from ..runner import house
+from ..checker import house
 from ..schemas import HouseRuleExample, HouseRuleIn, HouseRuleTest, LintLevelsPatch, LintReview
 from .users import _cargo_key as slug_key
 

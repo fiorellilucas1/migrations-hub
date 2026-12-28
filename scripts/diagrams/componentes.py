@@ -35,9 +35,9 @@ EXTERNALS = [
 SERVICES = [
     (70, 176, 240, 64, "hub-api", "FastAPI · API e MCP", False),
     (420, 176, 220, 64, "hub-web", "front · React no nginx", False),
-    (70, 316, 240, 64, "hub-worker", "publica no Git", False),
+    (70, 316, 240, 64, "hub-publisher", "publica no Git", False),
     (980, 316, 220, 64, "hub-notifier", "alertas no Discord", False),
-    (70, 486, 240, 64, "hub-runner", "checks · nas duas redes", False),
+    (70, 486, 240, 64, "hub-checker", "checks · nas duas redes", False),
     (540, 486, 170, 64, "hub-migrate", "schema do hub", True),
     (740, 486, 170, 64, "hub-seed", "seed de dev", True),
     (980, 486, 220, 64, "hub-deployer", "deploy e drift", False),

@@ -106,4 +106,4 @@ def diff_summary(text: str, max_objects: int = 5) -> str:
         more = f" e mais {len(objects) - max_objects}" if len(objects) > max_objects else ""
         where = f", em {', '.join(objects[:max_objects])}{more}"
     return (f"o rollback não voltou o schema ao estado anterior ({len(changed)} linha(s) diferentes{where}). "
-            "O diff completo está no log do runner, na seção desfazer (diff).")
+            "O diff completo está no log do checker, na seção desfazer (diff).")

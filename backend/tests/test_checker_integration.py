@@ -1,7 +1,7 @@
-"""Runner de ponta a ponta, com Liquibase e o Postgres dos checks de verdade.
+"""Checker de ponta a ponta, com Liquibase e o Postgres dos checks de verdade.
 
-Só roda dentro do container do runner (precisa do binário `liquibase`, do pg_dump e do check-db):
-    docker compose run --rm hub-runner pytest tests/test_runner_integration.py
+Só roda dentro do container do checker (precisa do binário `liquibase`, do pg_dump e do check-db):
+    docker compose run --rm hub-checker pytest tests/test_checker_integration.py
 """
 import os
 import shutil
@@ -15,13 +15,13 @@ from psycopg.types.json import Jsonb
 
 from app.git.local import LocalGitProvider
 from app.generation import fact_keys
-from app.runner.run import RunnerConfig, refresh_scope_schema, run_check_one
+from app.checker.run import CheckerConfig, refresh_scope_schema, run_check_one
 from app import releases
 from app.schema_state import facts_for
-from app.worker import publish_one
+from app.publisher import publish_one
 
 pytestmark = pytest.mark.skipif(shutil.which("liquibase") is None or not os.environ.get("HUB_CHECK_DB_PASSWORD"),
-                                reason="só no container do runner")
+                                reason="só no container do checker")
 
 
 @pytest.fixture()
@@ -38,11 +38,11 @@ def provider(tmp_path):
 
 @pytest.fixture()
 def cfg():
-    return RunnerConfig.from_env()
+    return CheckerConfig.from_env()
 
 
 def checked(hub, provider, cfg, *, mode, inp, scope="clientea", title="Migration de teste", jira=None):
-    """Cria a requisição, publica no Git (worker) e roda o check. Devolve (requisição, check_run, decisões)."""
+    """Cria a requisição, publica no Git (publisher) e roda o check. Devolve (requisição, check_run, decisões)."""
     dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
     facts, version = {}, None
     if mode == "guided" and fact_keys(inp["operations"]):  # como a API: lê o estado do escopo e guarda
@@ -90,7 +90,7 @@ def test_migration_boa_vai_para_o_dba(hub, provider, cfg):
 
 
 def test_grava_o_andamento_enquanto_roda_e_limpa_no_fim(hub, provider, cfg, monkeypatch):
-    from app.runner import run as rr
+    from app.checker import run as rr
     seen, real = [], rr._save_progress
 
     def spy(conn, check_run_id, steps):
@@ -104,7 +104,7 @@ def test_grava_o_andamento_enquanto_roda_e_limpa_no_fim(hub, provider, cfg, monk
 
 
 def test_o_andamento_do_lint_ja_traz_os_achados(hub, provider, cfg, monkeypatch):
-    from app.runner import run as rr
+    from app.checker import run as rr
     seen, real = [], rr._save_progress
 
     def spy(conn, check_run_id, steps):
@@ -133,14 +133,14 @@ def test_not_null_sem_default_e_reprovado_pelo_lint(hub, provider, cfg):
 
 def test_regra_da_casa_em_erro_reprova(hub, provider, cfg):
     hub.execute("""INSERT INTO lint_house_rules (key, name, target, kind, pattern, message, level)
-                   VALUES ('casa-teste-runner', 'Coluna de teste', 'column', 'name', 'zz_.+', 'Use zz_.', 'error')""")
+                   VALUES ('casa-teste-checker', 'Coluna de teste', 'column', 'name', 'zz_.+', 'Use zz_.', 'error')""")
     try:
         req, run, [d] = checked(hub, provider, cfg, mode="guided", inp=add_column())
     finally:
-        hub.execute("DELETE FROM lint_house_rules WHERE key = 'casa-teste-runner'")
+        hub.execute("DELETE FROM lint_house_rules WHERE key = 'casa-teste-checker'")
     assert steps(run)["lint"] == "failed" and req["status"] == "rejected"
     assert "Coluna de teste (coluna email): Use zz_." in d["reason"]
-    assert "[error] casa-teste-runner:" in run["log"]
+    assert "[error] casa-teste-checker:" in run["log"]
 
 
 def test_padrao_lento_e_erro_do_hub_e_nao_reprova(hub, provider, cfg):
@@ -232,8 +232,8 @@ def test_changelog_yaml_da_main_roda_no_liquibase_sem_o_hub(hub, provider, cfg, 
 
     from psycopg import sql as q
 
-    from app.runner.liquibase import Liquibase
-    from app.runner.run import _baseline_template, choose_baseline
+    from app.checker.liquibase import Liquibase
+    from app.checker.run import _baseline_template, choose_baseline
     from app.versions import CHANGELOG_PATH, changelog_yaml
 
     whitelabel, _, _ = checked(hub, provider, cfg, mode="sql", title="Tabela whitelabel", scope="whitelabel",
@@ -272,9 +272,9 @@ def test_changelog_yaml_da_main_roda_no_liquibase_sem_o_hub(hub, provider, cfg, 
     assert results == {"lbmain_clientea": {"cl_core", "cl_cliente"}, "lbmain_outro": {"cl_core"}}
 
 
-def test_status_checking_so_enquanto_o_runner_roda(hub, provider, cfg, monkeypatch):
-    """awaiting_checks (na fila) → checking (o runner pegou) → resultado. Com erro do hub, volta a awaiting_checks."""
-    import app.runner.run as rr
+def test_status_checking_so_enquanto_o_checker_roda(hub, provider, cfg, monkeypatch):
+    """awaiting_checks (na fila) → checking (o checker pegou) → resultado. Com erro do hub, volta a awaiting_checks."""
+    import app.checker.run as rr
     req, run, _ = checked(hub, provider, cfg, mode="guided", inp=add_column(name="st", data_type="text"))
     cr = hub.execute("INSERT INTO check_runs (migration_id) VALUES (%s) RETURNING id", (run["migration_id"],)).fetchone()["id"]
     hub.execute("UPDATE requests SET status = 'awaiting_checks' WHERE id = %s", (req["id"],))
@@ -326,14 +326,14 @@ def test_migration_do_banco_usa_a_baseline_dele(hub, provider, baselines):
 
 
 def test_banco_sem_baseline_propria_usa_a_padrao(hub, provider, baselines):
-    from app.runner.run import DEFAULT_BASELINE
+    from app.checker.run import DEFAULT_BASELINE
     _, run, _ = checked(hub, provider, baselines, mode="sql", inp=ONLY_X, scope="y")
     assert run["result"]["baseline"] == DEFAULT_BASELINE
     assert run["status"] == "failed"                      # iam.only_x só existe na v0 do x
 
 
 def test_sem_pasta_de_baselines_usa_a_baseline_unica(hub, provider, cfg, tmp_path):
-    from app.runner.run import DEFAULT_BASELINE, choose_baseline
+    from app.checker.run import DEFAULT_BASELINE, choose_baseline
     src = choose_baseline(replace(cfg, baselines_dir=None), hub, "x")
     assert (src.path, src.name, src.commit) == (cfg.baseline_path, DEFAULT_BASELINE, None)
     empty = tmp_path / "vazia"
@@ -541,8 +541,8 @@ def test_set_default_sobre_default_existente_desfaz(hub, provider, cfg):
 
 
 def test_escopo_cadastrado_tem_o_schema_lido(hub, provider, cfg):
-    """GET /scopes lista o escopo cadastrado; o runner lê o schema dele mesmo sem nenhuma requisição no escopo."""
-    from app.runner.run import stale_scopes
+    """GET /scopes lista o escopo cadastrado; o checker lê o schema dele mesmo sem nenhuma requisição no escopo."""
+    from app.checker.run import stale_scopes
     hub.execute("INSERT INTO scopes (name) VALUES ('so_escopo')")
     try:
         assert "so_escopo" in stale_scopes(hub)[0]

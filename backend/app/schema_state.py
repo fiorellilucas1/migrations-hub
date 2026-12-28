@@ -1,4 +1,4 @@
-"""Estado das colunas de um escopo (tabela `scope_schema`, escrita pelo runner) para a geração do modo guiado."""
+"""Estado das colunas de um escopo (tabela `scope_schema`, escrita pelo checker) para a geração do modo guiado."""
 from __future__ import annotations
 
 from typing import Any
@@ -9,7 +9,7 @@ from .generation import fact_keys
 
 
 # Os escopos que o hub conhece: os cadastrados (hub.scopes) e os usados em requisições. GET /scopes lista estes, e o
-# runner lê o schema (v0 + versões) de cada um.
+# checker lê o schema (v0 + versões) de cada um.
 KNOWN_SCOPES = """
     SELECT name AS scope FROM scopes
     UNION SELECT DISTINCT scope FROM requests

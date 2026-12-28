@@ -1,4 +1,4 @@
-"""Escopos e o schema de cada um (baseline + `main`), lido pelo runner em `scope_schema`.
+"""Escopos e o schema de cada um (baseline + `main`), lido pelo checker em `scope_schema`.
 
 O modo guiado do front navega por esse schema para escolher tabela e coluna, e a geração usa as mesmas colunas
 como fatos (default e nulabilidade anteriores).
@@ -66,10 +66,10 @@ def schema_tree(columns: dict[str, dict[str, Any]], objects: dict[str, Any]) -> 
 @router.get("/scopes/{scope}/schema")
 def get_scope_schema(scope: str = Path(pattern=SCOPE.pattern), user=Depends(current_user),
                      conn: Connection = Depends(get_conn, scope="function")) -> dict[str, Any]:
-    """O schema do escopo na versão atual da `main`. 404 enquanto o runner ainda não leu o escopo."""
+    """O schema do escopo na versão atual da `main`. 404 enquanto o checker ainda não leu o escopo."""
     row = conn.execute("SELECT * FROM scope_schema WHERE scope = %s", (scope,)).fetchone()
     if row is None:
-        raise HTTPException(404, f"O schema do escopo {scope} ainda não foi lido. O runner lê com a fila de checks "
+        raise HTTPException(404, f"O schema do escopo {scope} ainda não foi lido. O checker lê com a fila de checks "
                                  "vazia; tente de novo em instantes.")
     return {"scope": scope, "main_version": row["main_version"], "baseline": row["baseline"],
             "taken_at": row["taken_at"], "schemas": schema_tree(row["columns"], row["objects"])}

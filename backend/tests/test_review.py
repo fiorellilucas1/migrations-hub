@@ -32,7 +32,7 @@ def client(tmp_path):
 
 
 def undo_releases(c):
-    """Desfaz as versões do teste: os outros testes (runner, worker, deploy) leem a "main" pelo banco do hub."""
+    """Desfaz as versões do teste: os outros testes (checker, publisher, deploy) leem a "main" pelo banco do hub."""
     sql(c, "UPDATE migrations SET version_number = NULL, merged_at = NULL, merge_commit_sha = NULL, release_id = NULL "
            "WHERE release_id IS NOT NULL")
     sql(c, "UPDATE requests SET reverts_release_id = NULL WHERE reverts_release_id IS NOT NULL")
@@ -40,7 +40,7 @@ def undo_releases(c):
 
 
 def base(c, request_id):
-    """A base de agora (a que o runner guardaria no check)."""
+    """A base de agora (a que o checker guardaria no check)."""
     with c.app.state.pool.connection() as conn:
         scope = conn.execute("SELECT scope FROM requests WHERE id = %s", (request_id,)).fetchone()["scope"]
         return releases.check_base(conn, scope)

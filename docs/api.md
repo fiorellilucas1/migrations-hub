@@ -112,7 +112,7 @@ Cria uma requisição e gera o arquivo do changelog na hora.
 }
 ```
 
-As operações vão num changeset só, na ordem da lista. Todas usam um change do Liquibase com rollback automático, então o modo guiado não pede o SQL de desfazer. A exceção é `set_default` sobre coluna que já tinha default: aí o changeset ganha um `rollback` explícito, com o inverso de todas as operações e o default anterior (ver [Estado do schema por escopo](arquitetura/runner.md#estado-do-schema-por-escopo)). `table` é sempre `schema.tabela` em minúsculas; nomes de coluna, índice e restrição seguem a mesma regra (até 63 caracteres).
+As operações vão num changeset só, na ordem da lista. Todas usam um change do Liquibase com rollback automático, então o modo guiado não pede o SQL de desfazer. A exceção é `set_default` sobre coluna que já tinha default: aí o changeset ganha um `rollback` explícito, com o inverso de todas as operações e o default anterior (ver [Estado do schema por escopo](arquitetura/checker.md#estado-do-schema-por-escopo)). `table` é sempre `schema.tabela` em minúsculas; nomes de coluna, índice e restrição seguem a mesma regra (até 63 caracteres).
 
 | `type` | Campos | Change do Liquibase |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 - O nome é obrigatório em índice, FK, unique e PK, porque o rollback automático (o `DROP`) usa ele.
 - `default` (na coluna e em `set_default`) aceita só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou `now()`, `current_date`, `current_time`, `current_timestamp`, `localtime`, `localtimestamp`, `gen_random_uuid()`.
 - `set_not_null` em coluna que já é NOT NULL, ou `drop_not_null` em coluna que já aceita nulo, é erro de geração.
-- `set_default`, `set_not_null` e `drop_not_null` precisam do estado do escopo lido pelo runner (`hub.scope_schema`). Sem ele, a geração falha com "estado do schema do escopo ainda não foi lido"; tente de novo em instantes.
+- `set_default`, `set_not_null` e `drop_not_null` precisam do estado do escopo lido pelo checker (`hub.scope_schema`). Sem ele, a geração falha com "estado do schema do escopo ainda não foi lido"; tente de novo em instantes.
 - Fica fora do modo guiado o que não tem rollback automático (drops, mudar tipo) e o que pede SQL livre (view). Use o modo SQL.
 
 **Modo SQL** (`rollback_sql` é obrigatório):
@@ -235,7 +235,7 @@ Os campos são `title`, `scope`, `input` e `jira_issue`, e é preciso mandar pel
 (com ele, 400). Mandar só `jira_issue` não gera o
 arquivo de novo: o status e a aprovação continuam como estão.
 
-- **200:** a geração rodou de novo. A requisição vai para `awaiting_publish`, e o worker vai fazer um commit novo, que invalida qualquer aprovação anterior. Se a geração falhar, ela fica em `generation_failed`.
+- **200:** a geração rodou de novo. A requisição vai para `awaiting_publish`, e o publisher vai fazer um commit novo, que invalida qualquer aprovação anterior. Se a geração falhar, ela fica em `generation_failed`.
 - **403:** você não é quem pediu.
 - **409:** a requisição está em `awaiting_publish`, `awaiting_checks`, `checking` ou `merged`.
 
@@ -279,7 +279,7 @@ Cada item vem assim:
 O "testar agora": coloca um check novo na fila. Ele roda o mesmo fluxo de sempre, do zero.
 
 - **202:** devolve o check em `queued`, com `requested_by` = o DBA que chamou. Nos checks automáticos, `requested_by` é `null`. Se o commit é o mais recente e ainda não tem decisão de DBA, a requisição volta para `awaiting_checks`, e o resultado do check novo passa a valer para ela.
-- **409:** já existe um check em `queued` ou `running` para esse commit, ou a migration já foi aprovada (os checks valem até aí: o arquivo já está na `main`, e o runner o incluiria duas vezes). Para mudar uma versão, reverta-a (`POST /versions/{n}/revert`) ou crie uma requisição nova.
+- **409:** já existe um check em `queued` ou `running` para esse commit, ou a migration já foi aprovada (os checks valem até aí: o arquivo já está na `main`, e o checker o incluiria duas vezes). Para mudar uma versão, reverta-a (`POST /versions/{n}/revert`) ou crie uma requisição nova.
 
 ## `GET /releases`
 
@@ -327,16 +327,16 @@ As branches são desenhadas uma depois da outra, sem cruzar: uma branch que saiu
 
 ## `GET /scopes`
 
-Os escopos: `whitelabel` primeiro e depois os clientes (com banco ativo, usados em requisições ou com v0). Cada item tem `scope` e `schema_ready` (o runner já leu o schema do escopo: v0 + versões).
+Os escopos: `whitelabel` primeiro e depois os clientes (com banco ativo, usados em requisições ou com v0). Cada item tem `scope` e `schema_ready` (o checker já leu o schema do escopo: v0 + versões).
 
 ## `GET /scopes/{escopo}/schema`
 
-O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem para ele), lido pelo runner em `hub.scope_schema`. O modo guiado do front navega por aqui.
+O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem para ele), lido pelo checker em `hub.scope_schema`. O modo guiado do front navega por aqui.
 
 - `scope`, `main_version`, `baseline`, `taken_at`;
 - `schemas`: em ordem alfabética, cada um com `tables` e `sequences`. Cada tabela tem `columns` (na ordem da tabela, com `type`, `nullable`, `default`, `primary_key`, `identity`), `indexes` (`name`, `columns`, `unique`, `primary`) e `foreign_keys` (`name`, `columns`, `references_table`, `references_columns`).
 
-404 enquanto o runner ainda não leu o escopo (ele lê com a fila de checks vazia). Escopo fora do formato (`<cliente>:<dev|stg|prod>`): 400.
+404 enquanto o checker ainda não leu o escopo (ele lê com a fila de checks vazia). Escopo fora do formato (`<cliente>:<dev|stg|prod>`): 400.
 
 ## Bancos de destino (Gestão, só gestor)
 
@@ -539,12 +539,12 @@ Enquanto um check roda, `progress` no check traz os passos já terminados (`name
 
 ## Status (`/status`, gestor)
 
-- `GET /status`: o que cada processo está fazendo agora, para a tela Status. `processes` traz sempre runner, worker,
+- `GET /status`: o que cada processo está fazendo agora, para a tela Status. `processes` traz sempre checker, publisher,
   deployer e notifier, nessa ordem. Cada um tem `state` (`working`, `idle`, `disabled` para o notifier sem token,
   `down` sem sinal há mais de 30 s, `unknown` se nunca mandou sinal), o trabalho de agora em `now` (com os passos do
   check, da versão ou da publicação, ou o lote do deploy por versão em `deploy`), a fila (`queue`, no máximo 8, com o
   total em `queue_count`), `recent` (os 5 últimos), `history` (os 30 últimos, `ok: false` é erro do hub) e os números
-  do cartão (`avg_seconds`, `last_24h`, `last_hour`). O worker traz também `attention` (as requisições que falharam no
+  do cartão (`avg_seconds`, `last_24h`, `last_hour`). O publisher traz também `attention` (as requisições que falharam no
   Git) e `last_release`. O sinal vem de `hub.process_heartbeats`; o resto, das filas.
 
 ## Linter (`/lint`, gestor)

@@ -1655,7 +1655,7 @@ paths:
       operationId: getStatus
       summary: O que cada processo do hub está fazendo agora (tela Status)
       description: |
-        Só gestor (`can_manage_users`). Um item por processo (runner, worker, deployer, notifier), sempre nessa
+        Só gestor (`can_manage_users`). Um item por processo (checker, publisher, deployer, notifier), sempre nessa
         ordem: o estado pelo sinal de vida (`hub.process_heartbeats`, gravado a cada 5 s por uma thread do próprio
         processo), o que ele está fazendo, a fila dele (no máximo 8; o total em `queue_count`), os últimos (até 5) e
         os últimos 30 trabalhos para a barra. A tela lê a cada 5 s com a aba à vista.
@@ -1697,7 +1697,7 @@ paths:
       summary: Criar uma requisição de migration
       description: |
         Grava a requisição e gera o arquivo do changelog na hora. Se a geração passa, a requisição
-        fica em `awaiting_publish` até o worker fazer branch, commit e PR; aí vai para `awaiting_checks` (check na fila) e `checking` (o runner rodando). Se falha (nome inválido, tipo inválido, coluna
+        fica em `awaiting_publish` até o publisher fazer branch, commit e PR; aí vai para `awaiting_checks` (check na fila) e `checking` (o checker rodando). Se falha (nome inválido, tipo inválido, coluna
         repetida, rollback vazio), fica em `generation_failed` com o motivo em `generation_error`, e o
         solicitante corrige com `PATCH`. JSON mal formado é recusado com 400 e não grava nada.
       requestBody:
@@ -1783,7 +1783,7 @@ paths:
       description: |
         Só o solicitante corrige, em `generation_failed`, `rejected`, `awaiting_dba` ou `approved` (não em
         andamento nem mergeada). Os campos enviados substituem os atuais e a geração roda de novo: se
-        passar, a requisição vai para `awaiting_publish` e o worker faz um commit novo, que invalida qualquer
+        passar, a requisição vai para `awaiting_publish` e o publisher faz um commit novo, que invalida qualquer
         aprovação anterior; se falhar, fica em `generation_failed` com o novo motivo.
       requestBody:
         required: true
@@ -1865,7 +1865,7 @@ paths:
       operationId: rerunChecks
       summary: Rodar os checks de novo ("testar agora")
       description: |
-        Coloca uma nova rodada na fila do runner (um check por banco do escopo), com o mesmo fluxo de sempre, do
+        Coloca uma nova rodada na fila do checker (um check por banco do escopo), com o mesmo fluxo de sempre, do
         zero. Só DBA. Se o commit é o mais recente e não tem decisão de DBA, a requisição volta para
         `awaiting_checks` e o resultado da nova rodada vale para ela.
       responses:
@@ -1920,7 +1920,7 @@ paths:
       summary: Aprovar ou reprovar
       description: |
         Registra uma decisão do DBA (`origin` = `dba`). As decisões automáticas são registradas pelo
-        runner e não passam por aqui. Só DBA com `can_approve`, e quem pediu não aprova a própria
+        checker e não passam por aqui. Só DBA com `can_approve`, e quem pediu não aprova a própria
         requisição (pode reprovar), a não ser com `can_self_approve`. O motivo é obrigatório nos dois casos. Se o último check tem aviso de
         operação irreversível, aprovar exige `acknowledge_irreversible: true`. A decisão fica presa ao
         commit: um commit novo na requisição volta para a fila.
@@ -2225,7 +2225,7 @@ paths:
       summary: Escopos disponíveis
       description: |
         `whitelabel` e os clientes (com banco ativo, usados em requisições ou com v0 registrada).
-        `schema_ready` diz se o runner já leu o schema do escopo (v0 + versões).
+        `schema_ready` diz se o checker já leu o schema do escopo (v0 + versões).
       responses:
         "200":
           description: Os escopos, `whitelabel` primeiro.
@@ -2242,7 +2242,7 @@ paths:
       summary: Schema do escopo (baseline + main)
       description: |
         Schemas, tabelas (colunas, índices e chaves estrangeiras) e sequências do escopo na versão atual da `main`,
-        lidos pelo runner. O modo guiado navega por aqui. 404 enquanto o runner ainda não leu o escopo.
+        lidos pelo checker. O modo guiado navega por aqui. 404 enquanto o checker ainda não leu o escopo.
       parameters:
         - name: scope
           in: path
@@ -2856,14 +2856,14 @@ components:
         generated_at: { type: string, format: date-time }
         processes:
           type: array
-          description: runner, worker, deployer e notifier, nessa ordem.
+          description: checker, publisher, deployer e notifier, nessa ordem.
           items: { $ref: "#/components/schemas/StatusProcess" }
     StatusProcess:
       type: object
       required: [service, state, instance, started_at, seen_at, now, queue_count, queue, recent, history, avg_seconds,
                  last_24h, last_hour, attention, last_release]
       properties:
-        service: { type: string, enum: [runner, worker, deployer, notifier] }
+        service: { type: string, enum: [checker, publisher, deployer, notifier] }
         state:
           type: string
           enum: [working, idle, disabled, down, unknown]
@@ -2890,12 +2890,12 @@ components:
             properties:
               ok: { type: boolean }
               at: { type: string, format: date-time }
-        avg_seconds: { type: [number, "null"], description: "Duração média dos últimos (runner: por check; deployer: por requisição)." }
-        last_24h: { type: [integer, "null"], description: "Worker: publicadas nas últimas 24 h." }
+        avg_seconds: { type: [number, "null"], description: "Duração média dos últimos (checker: por check; deployer: por requisição)." }
+        last_24h: { type: [integer, "null"], description: "Publisher: publicadas nas últimas 24 h." }
         last_hour: { type: [integer, "null"], description: "Notifier: alertas mandados na última hora." }
         attention:
           type: array
-          description: "Worker: requisições que não publicaram (erro de Git ou de geração) e voltaram para o fim da fila."
+          description: "Publisher: requisições que não publicaram (erro de Git ou de geração) e voltaram para o fim da fila."
           items:
             type: object
             required: [request_id, title, error, since]
@@ -2904,7 +2904,7 @@ components:
               title: { type: string }
               error: { type: string }
               since: { type: string, format: date-time }
-        last_release: { type: [string, "null"], description: "Worker: a última versão gravada na main." }
+        last_release: { type: [string, "null"], description: "Publisher: a última versão gravada na main." }
     StatusNow:
       type: object
       required: [kind, since, title, detail, request_id, branch, steps, deploy]
@@ -2917,7 +2917,7 @@ components:
         branch: { type: [string, "null"], description: "publish: a branch da requisição." }
         steps:
           type: array
-          description: "check: os 6 passos do runner; release: aplicar, desfazer, reaplicar; publish: arquivo, commit e push, check na fila."
+          description: "check: os 6 passos do checker; release: aplicar, desfazer, reaplicar; publish: arquivo, commit e push, check na fila."
           items:
             type: object
             required: [name, status, seconds]
@@ -3028,8 +3028,8 @@ components:
       type: string
       enum: [awaiting_publish, generation_failed, awaiting_checks, checking, awaiting_dba, rejected, approved, merged]
       description: |
-        `awaiting_publish`: gerada, esperando o worker publicar no Git. `awaiting_checks`: publicada, check na
-        fila. `checking`: o runner está rodando o check. `awaiting_dba`: checks passaram, esperando o DBA.
+        `awaiting_publish`: gerada, esperando o publisher publicar no Git. `awaiting_checks`: publicada, check na
+        fila. `checking`: o checker está rodando o check. `awaiting_dba`: checks passaram, esperando o DBA.
 
     CheckRunStatus:
       type: string
@@ -4437,7 +4437,7 @@ components:
         result:
           type: [object, "null"]
           description: |
-            Resultado do runner: `steps` (cada um com `name`, `status` passed|failed|skipped, `seconds` e
+            Resultado do checker: `steps` (cada um com `name`, `status` passed|failed|skipped, `seconds` e
             `detail`), `generated_sql` (SQL do dry-run), `rollback_sql` (o SQL que desfaz o changeset, do
             `liquibase rollback-count-sql`; base da reversão da versão), `lint` e `warnings` (achados com `rule`, `level`,
             `message`, `statement`), `schema_diff` (antes → depois de aplicar) e `error` (quando o status é
@@ -4622,7 +4622,7 @@ components:
           type: [array, "null"]
           items: { $ref: "#/components/schemas/LintFinding" }
           description: |
-            Avisos do lint do runner (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
+            Avisos do lint do checker (Squawk) no SQL da correção, sem a regra `irreversible`. A cópia não tem dados:
             é o lint que avisa de lock e reescrita no banco real. Nulo nas correções de antes do lint.
         status: { $ref: "#/components/schemas/DriftFixStatus" }
         reason: { type: [string, "null"], description: "Motivo da recusa, ou por que foi substituída ou falhou." }

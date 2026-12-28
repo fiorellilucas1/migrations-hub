@@ -89,7 +89,7 @@ export type GitCommit = GitBranch["commits"][number];
 
 export type DevUser = { github_id: number; github_login: string; name?: string | null; role: S["Role"]; can_approve: boolean };
 
-/** `CheckRun.result` vem como objeto livre no contrato; este é o formato que o runner grava. */
+/** `CheckRun.result` vem como objeto livre no contrato; este é o formato que o checker grava. */
 export type CheckStep = { findings?: number; name: string; status: "passed" | "failed" | "skipped"; seconds: number; detail: string | null;
   scope?: string };
 export type CheckResult = {

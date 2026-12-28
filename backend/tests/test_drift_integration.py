@@ -6,8 +6,8 @@ Para cada cenário de tests/drift_cases.py:
 3. o SQL roda numa cópia do real;
 4. o catálogo (schema_catalog) diz se a cópia ficou idêntica ao esperado.
 
-Só roda no container do runner (pg_dump, psql e check-db):
-    docker compose run --rm hub-runner pytest tests/test_drift_integration.py
+Só roda no container do checker (pg_dump, psql e check-db):
+    docker compose run --rm hub-checker pytest tests/test_drift_integration.py
 """
 import os
 import shutil
@@ -21,19 +21,19 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from app import drift, schema_catalog
-from app.runner import schema
-from app.runner.run import RunnerConfig
+from app.checker import schema
+from app.checker.run import CheckerConfig
 from tests.drift_cases import VERMELHO, VOLTA
 
 pytestmark = pytest.mark.skipif(shutil.which("pg_dump") is None or not os.environ.get("HUB_CHECK_DB_PASSWORD"),
-                                reason="só no container do runner")
+                                reason="só no container do checker")
 
 BASE_SQL = Path(__file__).parent / "fixtures" / "drift" / "lab_base.sql"
 
 
 @pytest.fixture(scope="module")
 def lab():
-    cfg = RunnerConfig.from_env()
+    cfg = CheckerConfig.from_env()
     tag = uuid.uuid4().hex[:8]
     names = {"base": f"drift_base_{tag}", "esp": f"drift_esp_{tag}"}
     created = []

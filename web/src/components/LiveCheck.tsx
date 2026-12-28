@@ -4,7 +4,7 @@ import type { CheckRun, CheckStep } from "../types";
 import { isLive, lintCount, resultOf, stepTone } from "./CheckRunView";
 import { Icon } from "./Icon";
 
-/** Os passos do runner, na ordem em que rodam (app/runner/run.py). */
+/** Os passos do checker, na ordem em que rodam (app/checker/run.py). */
 export const STEPS = ["preparar", "dry-run", "lint", "aplicar", "desfazer", "reaplicar"];
 
 const HOLD_MS = 900;   // o resultado parado na tela, para dar tempo de ler
@@ -58,7 +58,7 @@ function Panel({ run }: { run: CheckRun }) {
     <section className={`panel live-check ${run.status}`} aria-label="Check ao vivo">
       <div className="row spread">
         <strong>{TITLE[run.status]}</strong>
-        <span className="muted small" role="status">{run.status === "queued" ? "o runner já vai pegar" : `${done.length} de ${STEPS.length} passos`}</span>
+        <span className="muted small" role="status">{run.status === "queued" ? "o checker já vai pegar" : `${done.length} de ${STEPS.length} passos`}</span>
       </div>
       <div className="track"><div style={{ transform: `scaleX(${done.length / STEPS.length})` }} /></div>
       <ol>

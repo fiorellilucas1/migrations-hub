@@ -1,6 +1,6 @@
 """Padrões do time na hora de pedir: as regras da casa ligadas, conferidas no que a pessoa está escrevendo.
 
-É a prévia do que o check vai dizer (o motor é o mesmo, app/runner/house.py), sem o Squawk, que só roda no check. No
+É a prévia do que o check vai dizer (o motor é o mesmo, app/checker/house.py), sem o Squawk, que só roda no check. No
 modo guiado ainda não existe SQL: a conferência é pelo que cada operação cria (nomes, colunas, tipos, chave primária).
 Regra que lê o texto do comando fica para o check (`later`).
 """
@@ -11,7 +11,7 @@ from typing import Any
 from psycopg import Connection
 
 from . import lint_rules
-from .runner import house
+from .checker import house
 
 NAMED = {"create_index": "index", "add_foreign_key": "foreign_key", "add_unique": "unique",
          "add_primary_key": "primary_key"}

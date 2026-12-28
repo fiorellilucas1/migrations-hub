@@ -229,11 +229,11 @@ def test_drop_table_cascade_e_um_item_so_com_o_sql_na_ordem():
 
 
 def test_normalize_nao_mexe_no_corpo_da_funcao():
-    from app.runner.schema import normalize
+    from app.checker.schema import normalize
     dump = "SET x = 1;\nCREATE FUNCTION f() RETURNS int AS $$\nDECLARE   \n\n\n  v int;  \nBEGIN RETURN 1; END $$;   \n"
     kept = normalize(dump, keep_bodies=True)
     assert "DECLARE   \n\n\n  v int;  \n" in kept and "SET x" not in kept
-    assert "DECLARE\n\n  v int;\n" in normalize(dump)            # o runner continua com o jeito antigo
+    assert "DECLARE\n\n  v int;\n" in normalize(dump)            # o checker continua com o jeito antigo
 
 
 def _item(key, type_, kind, revert):

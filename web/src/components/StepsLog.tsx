@@ -5,7 +5,7 @@ import { StepBar } from "./RequestTimeline";
 export type LogSection = { scope: string | null; name: string; header: string; body: string };
 
 /**
- * O log do runner vem em blocos `### <etapa>: <comando e tempo>`. Com mais de um banco, o log de cada um começa com
+ * O log do checker vem em blocos `### <etapa>: <comando e tempo>`. Com mais de um banco, o log de cada um começa com
  * `## banco <escopo> (baseline …)` e os blocos seguintes são dele.
  */
 export function splitLog(log: string): LogSection[] {
@@ -66,7 +66,7 @@ export function StepsLog({ run }: { run: CheckRun | null }) {
       <span className="muted small">{r.baseline && <>baseline {r.baseline}</>}</span>
       {r.error && <div className="alert bad">{r.error}</div>}
       {!steps.length && !r.error && (
-        <p className="muted">{run.status === "queued" ? "Na fila: o runner ainda não pegou este check."
+        <p className="muted">{run.status === "queued" ? "Na fila: o checker ainda não pegou este check."
           : "Rodando: a tela atualiza sozinha."}</p>
       )}
       <div className="steps-log">

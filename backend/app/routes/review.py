@@ -119,7 +119,7 @@ def rerun_checks(migration_id: int, user=Depends(require_dba), conn: Connection 
     DBA, a requisição volta para `awaiting_checks` e o resultado do novo check vale para ela."""
     m = _migration_or_404(conn, migration_id, lock=True)
     if m["merged_at"] is not None:
-        # Depois do merge, o arquivo já está na main: o runner o incluiria duas vezes (changeset duplicado), e o
+        # Depois do merge, o arquivo já está na main: o checker o incluiria duas vezes (changeset duplicado), e o
         # check (pode entrar na main?) não tem mais o que responder.
         raise HTTPException(409, "Esta migration já foi mergeada" + (f" (versão {m['release_label']})" if m.get("release_label") else "") + "; os checks valem até "
                                  "o merge. Para mudar algo, reverta a versão ou crie uma requisição nova.")

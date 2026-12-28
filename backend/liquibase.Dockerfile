@@ -1,4 +1,4 @@
-# Imagem do runner de checks: Liquibase 5.0.4 (Java 21, Ubuntu 24.04) + driver do Postgres
+# Imagem do checker e do deployer: Liquibase 5.0.4 (Java 21, Ubuntu 24.04) + driver do Postgres
 # + Python 3.12, cliente do Postgres 16 (pg_dump, pg_restore, psql), git e o Squawk (lint de migrations).
 # Sem acesso ao Docker.
 FROM liquibase/liquibase:5.0.4
@@ -28,4 +28,4 @@ COPY --chown=liquibase:liquibase tests ./tests
 
 USER liquibase
 ENTRYPOINT []
-CMD ["python", "-m", "app.runner"]
+CMD ["python", "-m", "app.checker"]

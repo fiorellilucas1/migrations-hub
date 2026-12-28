@@ -53,24 +53,24 @@ def test_so_gestor(client):  # noqa: F811
 
 def test_sem_sinal(gestor, hub):  # noqa: F811
     s = status(gestor)
-    assert list(s) == ["runner", "worker", "deployer", "notifier"]
+    assert list(s) == ["checker", "publisher", "deployer", "notifier"]
     assert {p["state"] for p in s.values()} == {"unknown"}
-    beat(hub, "runner", ago=120)
+    beat(hub, "checker", ago=120)
     beat(hub, "notifier", "disabled")
     s = status(gestor)
-    assert (s["runner"]["state"], s["runner"]["instance"]) == ("down", "hub-runner-1")
+    assert (s["checker"]["state"], s["checker"]["instance"]) == ("down", "hub-checker-1")
     assert s["notifier"]["state"] == "disabled"
 
 
-def test_runner_mostra_o_check_e_a_fila(gestor, hub):  # noqa: F811
+def test_checker_mostra_o_check_e_a_fila(gestor, hub):  # noqa: F811
     _, mid = merged(hub)
     [running] = sql(hub, """INSERT INTO check_runs (migration_id, status, started_at, progress)
                             VALUES (%s, 'running', now(), %s) RETURNING id""",
                     (mid, Jsonb([{"name": "preparar", "status": "passed", "seconds": 3.2},
                                  {"name": "dry-run", "status": "passed", "seconds": 1.0}])))
     sql(hub, "INSERT INTO check_runs (migration_id, status) VALUES (%s, 'queued'), (%s, 'queued')", (mid, mid))
-    beat(hub, "runner", "check", check_run_id=running["id"])
-    r = status(gestor)["runner"]
+    beat(hub, "checker", "check", check_run_id=running["id"])
+    r = status(gestor)["checker"]
     assert r["state"] == "working"
     assert [(s["name"], s["status"]) for s in r["now"]["steps"]] == [
         ("preparar", "passed"), ("dry-run", "passed"), ("lint", "running"),
@@ -79,22 +79,22 @@ def test_runner_mostra_o_check_e_a_fila(gestor, hub):  # noqa: F811
     assert r["queue_count"] == 2 and len(r["queue"]) == 2
 
 
-def test_runner_historico_e_ultimos(gestor, hub):  # noqa: F811
+def test_checker_historico_e_ultimos(gestor, hub):  # noqa: F811
     _, mid = merged(hub)
     for st in ("succeeded", "failed", "error"):
         sql(hub, """INSERT INTO check_runs (migration_id, status, result, started_at, finished_at)
                     VALUES (%s, %s, '{}', now() - interval '60 seconds', now())""", (mid, st))
-    r = status(gestor)["runner"]
+    r = status(gestor)["checker"]
     assert [x["ok"] for x in r["history"]][-3:].count(False) == 1     # só o erro do hub é vermelho
     assert {x["outcome"] for x in r["recent"][:3]} == {"ok", "rejected", "error"}
     assert r["avg_seconds"] > 0          # a média é dos últimos 30 (os outros testes também deixam checks)
 
 
-def test_worker_fila_e_erro_de_git(gestor, hub):  # noqa: F811
+def test_publisher_fila_e_erro_de_git(gestor, hub):  # noqa: F811
     ok = new_request(hub, "Publica já")
     ruim = new_request(hub, "Deu ruim no push", publish_error="! [rejected] (non-fast-forward)")
-    beat(hub, "worker", "publish", request_id=ok, step="git")
-    w = status(gestor)["worker"]
+    beat(hub, "publisher", "publish", request_id=ok, step="git")
+    w = status(gestor)["publisher"]
     assert w["now"]["kind"] == "publish" and w["now"]["branch"] == f"migration/{ok}-publica-ja"
     assert [(s["name"], s["status"]) for s in w["now"]["steps"]] == [
         ("arquivo", "passed"), ("commit e push", "running"), ("check na fila", "todo")]
@@ -121,14 +121,14 @@ def test_deployer_mostra_o_lote_por_versao(gestor, hub):  # noqa: F811
 
 def test_sinal_grava_e_conta_o_passo(hub):  # noqa: F811
     sql(hub, "DELETE FROM process_heartbeats")
-    hb = heartbeat.Heartbeat("worker", os.environ["HUB_DATABASE_URL"], interval=0.05).start()
+    hb = heartbeat.Heartbeat("publisher", os.environ["HUB_DATABASE_URL"], interval=0.05).start()
     try:
         hb.doing("publish", request_id=7, step="arquivo")
         since = hb.snapshot()["since"]
         hb.step("git")
         assert hb.snapshot()["since"] == since                         # o passo não reinicia o "desde"
         for _ in range(100):
-            rows = sql(hub, "SELECT activity, ref FROM process_heartbeats WHERE service = 'worker'")
+            rows = sql(hub, "SELECT activity, ref FROM process_heartbeats WHERE service = 'publisher'")
             if rows and rows[0]["ref"].get("step") == "git":
                 break
             time.sleep(0.05)

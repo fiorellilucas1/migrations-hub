@@ -1,4 +1,4 @@
-"""Testes do worker de publicação: fila de `awaiting_publish` → branch, commit, PR, migration e check_run."""
+"""Testes do publisher: fila de `awaiting_publish` → branch, commit, PR, migration e check_run."""
 import os
 import subprocess
 
@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from app.git import GitError, GitProvider
 from app.git.local import LocalGitProvider
-from app.worker import author_email, publish_one, retry_delay
+from app.publisher import author_email, publish_one, retry_delay
 
 GUIDED = {"operations": [{"type": "add_column", "table": "iam.member",
                           "column": {"name": "email", "data_type": "varchar(255)"}}]}
@@ -121,7 +121,7 @@ def test_falha_espera_antes_de_tentar_de_novo(conn, provider):
     wait = conn.execute("SELECT extract(epoch FROM publish_retry_at - now()) AS s FROM requests WHERE id = %s",
                         (rid,)).fetchone()["s"]
     assert 25 < wait <= 30
-    # Dentro da espera, nem com o Git de volta ela é tentada: o laço do worker dorme em vez de girar.
+    # Dentro da espera, nem com o Git de volta ela é tentada: o laço do publisher dorme em vez de girar.
     assert publish_one(conn, provider, only_request_id=rid) is False
     assert req(conn, rid)["status"] == "awaiting_publish"
     # Falhas seguidas dobram a espera.

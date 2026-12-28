@@ -3,7 +3,7 @@
 Nível `error` reprova o check; `warning` só aparece para o DBA. O nível de cada regra vem da configuração
 (app/lint_rules.py, Gestão → Linter).
 
-- Squawk (binário na imagem do runner): roda com `--assume-in-transaction`, porque o Liquibase aplica cada
+- Squawk (binário na imagem do checker): roda com `--assume-in-transaction`, porque o Liquibase aplica cada
   changeset numa transação; assim ele entende a tabela criada na mesma migration. Sem a flag quando o SQL tem
   `CONCURRENTLY`, que o hub roda fora de transação. As regras desligadas nem rodam.
 - `irreversible` (própria): é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
@@ -128,7 +128,7 @@ def squawk_command(sql: str, pg_version: str | None = None, config: LintConfig =
 
 def squawk(sql: str, pg_version: str | None = None, config: LintConfig = FACTORY) -> list[Finding]:
     if shutil.which(SQUAWK_BIN) is None:
-        raise SquawkError("squawk não está instalado na imagem do runner")
+        raise SquawkError("squawk não está instalado na imagem do checker")
     cmd = squawk_command(sql, pg_version, config)
     try:
         # cwd "/": o Squawk procura um .squawk.toml subindo a partir da pasta atual; aqui não deve achar nenhum.

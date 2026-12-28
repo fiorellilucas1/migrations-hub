@@ -1,6 +1,6 @@
 """Provider do GitHub: o repositório de changelogs fica no GitHub, e o bare local (volume `hub-git`) é o espelho.
 
-O runner e o deployer leem só o espelho: não precisam da chave do GitHub e não param se ele cair.
+O checker e o deployer leem só o espelho: não precisam da chave do GitHub e não param se ele cair.
 
 - `main`: vem do GitHub antes de cada escrita e vai primeiro para ele, depois para o espelho.
 - branches das requisições: só vão do hub para o GitHub, nunca voltam. Um push de alguém na branch do PR não entra no
@@ -87,7 +87,7 @@ class GitHubGitProvider(LocalGitProvider):
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        """A API e o worker escrevem no mesmo volume: uma escrita de cada vez."""
+        """A API e o publisher escrevem no mesmo volume: uma escrita de cada vez."""
         self.repo.parent.mkdir(parents=True, exist_ok=True)
         with open(f"{self.repo}.lock", "w") as f:
             fcntl.flock(f, fcntl.LOCK_EX)

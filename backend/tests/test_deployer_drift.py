@@ -16,7 +16,7 @@ from psycopg import sql as psql
 
 from app.deployer import drift_job, targets
 from app.deployer.run import deploy_one
-from app.runner.run import _local_source
+from app.checker.run import _local_source
 from tests.test_deployer_integration import admin_conn, cfg, hub, provider, queue, version  # noqa: F401
 
 pytestmark = pytest.mark.skipif(shutil.which("liquibase") is None or not os.environ.get("HUB_TARGET_CLIENTEA_DEV_PASSWORD")
@@ -27,7 +27,7 @@ BASE_SQL = Path(__file__).parent / "fixtures" / "drift" / "lab_base.sql"
 
 @pytest.fixture()
 def rcfg():
-    return drift_job.runner_config()
+    return drift_job.checker_config()
 
 
 @pytest.fixture()
@@ -230,8 +230,8 @@ def test_enfileira_os_bancos_sem_comparacao_recente(hub, tdb):  # noqa: F811
 
 
 def test_escopo_sem_v0_nao_e_comparado(hub, provider, rcfg, tdb, monkeypatch):  # noqa: F811
-    """Sem v0 o runner cai na baseline padrão de desenvolvimento: comparar daria drift falso."""
-    from app.runner.run import DEFAULT_BASELINE, _local_source as local
+    """Sem v0 o checker cai na baseline padrão de desenvolvimento: comparar daria drift falso."""
+    from app.checker.run import DEFAULT_BASELINE, _local_source as local
     monkeypatch.setattr(drift_job, "choose_baseline", lambda *_: local(BASE_SQL, DEFAULT_BASELINE))
     hub.execute("INSERT INTO drift_checks (target_database_id) VALUES (%s)", (tdb["id"],))
     assert drift_job.check_one(hub, provider, rcfg)

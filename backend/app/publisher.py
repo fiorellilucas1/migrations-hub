@@ -1,4 +1,4 @@
-"""Worker do hub: publica no Git as requisições em `awaiting_publish`.
+"""Publisher do hub: publica no Git as requisições em `awaiting_publish`.
 
 Para cada requisição (fila com FOR UPDATE SKIP LOCKED, a mais antiga sem tentativa recente primeiro):
 gera o arquivo de novo, faz branch, commit e PR, grava a linha em `migrations` com o SHA real,
@@ -7,10 +7,10 @@ cria um `check_run` em `queued` e passa a requisição para `awaiting_checks`. T
 Se o Git falhar, a transação é desfeita, a requisição continua em `awaiting_publish` com o erro em
 `publish_error` e espera antes da próxima tentativa: 30 s depois da primeira falha seguida, e o dobro a cada nova
 falha, até 10 min (`publish_failures`, `publish_retry_at`). Enquanto espera, fica fora da fila e as outras seguem;
-com o GitHub fora, o worker não fica num laço apertado.
+com o GitHub fora, o publisher não fica num laço apertado.
 Publicar de novo o mesmo conteúdo não cria commit novo, então repetir uma tentativa não duplica nada.
 
-    python -m app.worker
+    python -m app.publisher
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from . import alerts, checks, heartbeat
 from .generation import GenerationError, generate, slugify
 from .git import GitError, GitProvider, make_provider
 
-log = logging.getLogger("hub.worker")
+log = logging.getLogger("hub.publisher")
 
 RETRY_BASE_SECONDS = 30      # espera depois da primeira falha seguida
 RETRY_MAX_SECONDS = 600      # teto da espera
@@ -138,17 +138,17 @@ def publish_one(conn: Connection, provider: GitProvider, only_request_id: int | 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    poll = float(os.environ.get("HUB_WORKER_POLL_SECONDS", "2"))
+    poll = float(os.environ.get("HUB_POLL_SECONDS", "2"))
     provider = make_provider()
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
                          options="-c search_path=hub") as conn:
-        log.info("worker iniciado (provider %s)", type(provider).__name__)
-        heartbeat.start("worker")
+        log.info("publisher iniciado (provider %s)", type(provider).__name__)
+        heartbeat.start("publisher")
         while True:
             try:
                 worked = publish_one(conn, provider)
             except Exception:
-                log.exception("erro inesperado no worker")
+                log.exception("erro inesperado no publisher")
                 worked = False
             if not worked:
                 heartbeat.idle()

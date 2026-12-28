@@ -1,7 +1,7 @@
 """Geração do arquivo de changelog do Liquibase a partir de uma requisição.
 
 Função pura: não acessa banco, Git nem HTTP. O mesmo resultado sai sempre da mesma requisição (e dos mesmos
-`facts`), por isso o hub não guarda o arquivo gerado; o worker chama `generate` de novo na hora do commit.
+`facts`), por isso o hub não guarda o arquivo gerado; o publisher chama `generate` de novo na hora do commit.
 
 `facts` é o estado das colunas que algumas operações do modo guiado precisam (lido de `scope_schema` e guardado
 na requisição): {"schema.tabela.coluna": {"default": str | None, "nullable": bool}}.
@@ -177,7 +177,7 @@ def _default(value: Any, where: str, errors: list[str]) -> str:
 # Operações cujo rollback depende do estado anterior da coluna. add_primary_key: o Postgres torna as colunas da
 # PK NOT NULL sozinho, e o rollback automático (DROP CONSTRAINT) não volta a nulabilidade.
 FACT_OPS = {"set_default", "set_not_null", "drop_not_null", "add_primary_key"}
-FACTS_MISSING = ("estado do schema do escopo ainda não foi lido pelo runner (precisa dele para {ops}); "
+FACTS_MISSING = ("estado do schema do escopo ainda não foi lido pelo checker (precisa dele para {ops}); "
                  "tente de novo em instantes")
 
 

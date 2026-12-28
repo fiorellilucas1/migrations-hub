@@ -56,13 +56,13 @@
 <text x="530.0" y="203" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-web</text>
 <text x="530.0" y="223" font-size="12" fill="#9aa4b2" text-anchor="middle" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">front · React no nginx</text>
 <rect x="70" y="316" width="240" height="64" rx="10" fill="#16213a" stroke="#6b8cff" stroke-width="1.6"/>
-<text x="190.0" y="343" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-worker</text>
+<text x="190.0" y="343" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-publisher</text>
 <text x="190.0" y="363" font-size="12" fill="#9aa4b2" text-anchor="middle" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">publica no Git</text>
 <rect x="980" y="316" width="220" height="64" rx="10" fill="#16213a" stroke="#6b8cff" stroke-width="1.6"/>
 <text x="1090.0" y="343" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-notifier</text>
 <text x="1090.0" y="363" font-size="12" fill="#9aa4b2" text-anchor="middle" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">alertas no Discord</text>
 <rect x="70" y="486" width="240" height="64" rx="10" fill="#16213a" stroke="#6b8cff" stroke-width="1.6"/>
-<text x="190.0" y="513" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-runner</text>
+<text x="190.0" y="513" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-checker</text>
 <text x="190.0" y="533" font-size="12" fill="#9aa4b2" text-anchor="middle" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">checks · nas duas redes</text>
 <rect x="540" y="486" width="170" height="64" rx="10" fill="#16213a" stroke="#6b8cff" stroke-width="1.6" stroke-dasharray="6 4"/>
 <text x="625.0" y="513" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-migrate</text>

@@ -1,6 +1,6 @@
 """A tela Status (`GET /status`, só gestor): o que cada processo está fazendo, a fila dele e como foram os últimos.
 
-O sinal de vida vem de `hub.process_heartbeats` (ver app/heartbeat.py); o resto, das próprias filas: `check_runs` (runner), `requests` em `awaiting_publish` (worker), `deployments`, `drift_checks` e `drift_fixes`
+O sinal de vida vem de `hub.process_heartbeats` (ver app/heartbeat.py); o resto, das próprias filas: `check_runs` (checker), `requests` em `awaiting_publish` (publisher), `deployments`, `drift_checks` e `drift_fixes`
 (deployer) e `notifications` (notifier). Os títulos já saem prontos, como no `waiting` da home.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ from psycopg import Connection
 from .alerts.catalog import BY_KEY
 from .generation import slugify
 
-SERVICES = ("runner", "worker", "deployer", "notifier")
+SERVICES = ("checker", "publisher", "deployer", "notifier")
 DOWN_AFTER_SECONDS = 30   # sem sinal há mais que isso: o processo caiu ou travou
 QUEUE_LIMIT = 8
 RECENT_LIMIT = 5
@@ -70,10 +70,10 @@ def _history(rows: list[dict]) -> list[dict[str, Any]]:
     return [{"ok": r["ok"], "at": r["at"]} for r in reversed(rows)]
 
 
-# --- runner ------------------------------------------------------------------
+# --- checker ------------------------------------------------------------------
 
-def _runner(conn: Connection, beat: dict | None) -> dict[str, Any]:
-    out = _base("runner", beat)
+def _checker(conn: Connection, beat: dict | None) -> dict[str, Any]:
+    out = _base("checker", beat)
     activity, ref = (beat["activity"], beat["ref"]) if beat else ("idle", {})
 
     if activity == "check" and ref.get("check_run_id"):
@@ -127,10 +127,10 @@ def _runner(conn: Connection, beat: dict | None) -> dict[str, Any]:
     return out
 
 
-# --- worker ------------------------------------------------------------------
+# --- publisher ------------------------------------------------------------------
 
-def _worker(conn: Connection, beat: dict | None) -> dict[str, Any]:
-    out = _base("worker", beat)
+def _publisher(conn: Connection, beat: dict | None) -> dict[str, Any]:
+    out = _base("publisher", beat)
     activity, ref = (beat["activity"], beat["ref"]) if beat else ("idle", {})
     publishing = ref.get("request_id") if activity == "publish" else None
 
@@ -351,6 +351,6 @@ def build(conn: Connection) -> dict[str, Any]:
         """SELECT DISTINCT ON (service) service, instance, started_at, seen_at, activity, activity_since, ref,
                   extract(epoch FROM now() - seen_at)::float AS age
            FROM process_heartbeats ORDER BY service, seen_at DESC""").fetchall()}
-    build_one = {"runner": _runner, "worker": _worker, "deployer": _deployer, "notifier": _notifier}
+    build_one = {"checker": _checker, "publisher": _publisher, "deployer": _deployer, "notifier": _notifier}
     return {"generated_at": conn.execute("SELECT now() AS n").fetchone()["n"],
             "processes": [build_one[s](conn, beats.get(s)) for s in SERVICES]}
