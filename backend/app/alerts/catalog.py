@@ -2,7 +2,7 @@
 
 Cada evento declara as variáveis (`{{chave}}`) com um valor de exemplo (a prévia da tela e o "Enviar teste" usam),
 os links que viram botões, os filtros que aceita e se tem "quem pediu" e "quem fez". `context` monta os valores de
-verdade a partir de uma linha de `hub.alert_events`.
+verdade a partir de uma linha de `notify.alert_events`.
 
 Alerta novo no futuro: uma entrada em EVENTS (e um loader, se for de um grupo novo) e uma chamada de
 `app.alerts.emit` onde a coisa acontece.
@@ -212,7 +212,7 @@ def _request_vars(r: dict, requester: dict | None) -> dict[str, str]:
 
 
 def context(conn: Connection, ev: dict) -> Context | None:
-    """Os valores de um evento gravado em hub.alert_events. None: o que ele cita não existe mais."""
+    """Os valores de um evento gravado em notify.alert_events. None: o que ele cita não existe mais."""
     group = ev["event"].split(".")[0]
     payload = ev["payload"] or {}
     actor = _user(conn, ev["actor_user_id"])

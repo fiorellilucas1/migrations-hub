@@ -8,7 +8,7 @@ from psycopg import Connection
 from .generation import fact_keys
 
 
-# Os escopos que o hub conhece: os cadastrados (hub.scopes) e os usados em requisições. GET /scopes lista estes, e o
+# Os escopos que o hub conhece: os cadastrados (scope.scopes) e os usados em requisições. GET /scopes lista estes, e o
 # checker lê o schema (v0 + versões) de cada um.
 KNOWN_SCOPES = """
     SELECT name AS scope FROM scopes

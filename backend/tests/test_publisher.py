@@ -7,6 +7,7 @@ import pytest
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.db import CONN_OPTIONS
 from app.git import GitError, GitProvider
 from app.git.local import LocalGitProvider
 from app.publisher import author_email, publish_one, retry_delay
@@ -18,7 +19,7 @@ GUIDED = {"operations": [{"type": "add_column", "table": "iam.member",
 @pytest.fixture()
 def conn():
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                         options="-c search_path=hub") as c:
+                         options=CONN_OPTIONS) as c:
         yield c
 
 

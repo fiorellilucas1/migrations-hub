@@ -40,7 +40,7 @@ As montagens (volumes e pastas do host):
 | `hub-api` | API HTTP e o servidor MCP da integração com IA (`/api/v1/mcp`): login, requisições (e a prévia do arquivo), revisão, versões (a numeração e a reversão), bancos de destino, deploy, rollback de emergência e a matriz de versões. Em `127.0.0.1:${HUB_API_PORT}`. | `backend/Dockerfile` |
 | `hub-publisher` | Publica no Git as requisições em `awaiting_publish`: branch, commit e PR. | `backend/Dockerfile` |
 | `hub-checker` | Roda os checks de cada commit (dry-run, lint com o Squawk, aplicar, desfazer, reaplicar). | `backend/liquibase.Dockerfile` |
-| `hub-db` | Banco do hub (schema `hub`), que também guarda as filas. Em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
+| `hub-db` | Banco do hub (um schema por assunto: ver [Banco do hub](arquitetura/banco.md)), que também guarda as filas. Em `127.0.0.1:${HUB_DB_PORT}`. | `postgres:16` |
 | `check-db` | Postgres só dos checks (um banco `run_<id>` por check), na rede interna `checks`. | `${HUB_CHECK_PG_IMAGE}` |
 | `hub-migrate` | Aplica as migrations do próprio hub (`db/changelog`) e termina. | `db/liquibase/Dockerfile` |
 | `hub-roles` | Cria um usuário de login por serviço ([`db/roles.sql`](../db/roles.sql)), todos no papel `hub_app`, e termina. Só ele, o `hub-migrate` e o `hub-seed` entram como dono do banco. | imagem `postgres:16` |

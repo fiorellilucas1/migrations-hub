@@ -22,13 +22,13 @@ cliente; o ambiente é só a conexão.
 
 ## Escopos cadastrados e v0
 
-O gestor cadastra cada escopo em **Gestão → Escopos** (`POST /admin/scopes`, tabela `hub.scopes`): o nome
+O gestor cadastra cada escopo em **Gestão → Escopos** (`POST /admin/scopes`, tabela `scope.scopes`): o nome
 (`whitelabel` ou o cliente) e a **v0**, num passo só. A v0 é um dump só de schema em SQL puro
 (`pg_dump --schema-only --no-owner --no-privileges -Fp`); a do cliente é o dump de prod dele e vale para os três
 ambientes. **Débito técnico:** na vida real os ambientes de um cliente diferem; isso fica para quando o sistema for
 para o ar.
 
-A v0 vai para `baselines/<escopo>.sql` na `main` do repositório de changelogs, com uma linha em `hub.baselines`
+A v0 vai para `baselines/<escopo>.sql` na `main` do repositório de changelogs, com uma linha em `scope.baselines`
 (`scope` único). As linhas `\restrict`/`\unrestrict` do pg_dump (chave aleatória) saem. **A v0 é fixa:** não há rota
 nem tela para trocar. Nunca é aplicada nem marcada no banco: é o ponto de partida dos checks e do schema do escopo.
 Escopo sem v0 (só os criados pela migration a partir de bancos antigos, ou pelo `scripts/set-baseline.sh`, que registra
@@ -50,7 +50,7 @@ Bancos no `check-db`:
 
 O check copia o modelo e roda `update` das versões mesmo assim: se entrou uma versão depois que o modelo foi montado,
 ela é aplicada ali, e o modelo novo é montado na próxima vez. Depois aplica só o changeset da requisição. O estado do
-schema (`hub.scope_schema`) é lido do mesmo modelo.
+schema (`scope.scope_schema`) é lido do mesmo modelo.
 
 ---
 

@@ -45,7 +45,7 @@ SERVICES = [
 
 # (x, y, w, h, nome, legenda, estilo)
 CYLINDERS = [
-    (560, 296, 260, 116, "hub-db", ["Postgres 16 · schema hub", "estado e filas"], SERVICE),
+    (560, 296, 260, 116, "hub-db", ["Postgres 16 · um schema por assunto", "estado e filas"], SERVICE),
     (90, 650, 200, 84, "check-db", ["run_<id> · modelo por escopo"], SERVICE),
     (560, 660, 260, 84, "hub-git", ["volume · repo bare dos changelogs"], VOLUME),
     (980, 650, 220, 84, "bancos de destino", ["cadastrados em Gestão → Escopos"], SERVICE),

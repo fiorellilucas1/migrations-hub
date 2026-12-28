@@ -76,7 +76,7 @@
 <path d="M560,308 A130.0,12 0 0 1 820,308 V400 A130.0,12 0 0 1 560,400 Z" fill="#16213a" stroke="#6b8cff" stroke-width="1.6"/>
 <path d="M560,308 A130.0,12 0 0 0 820,308" fill="none" stroke="#6b8cff" stroke-width="1.6"/>
 <text x="690.0" y="338" font-size="16" fill="#e6edf3" text-anchor="middle" font-weight="bold" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hub-db</text>
-<text x="690.0" y="358" font-size="12" fill="#9aa4b2" text-anchor="middle" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">Postgres 16 · schema hub</text>
+<text x="690.0" y="358" font-size="12" fill="#9aa4b2" text-anchor="middle" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">Postgres 16 · um schema por assunto</text>
 <text x="690.0" y="375" font-size="12" fill="#9aa4b2" text-anchor="middle" font-weight="normal" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">estado e filas</text>
 <path d="M90,662 A100.0,12 0 0 1 290,662 V722 A100.0,12 0 0 1 90,722 Z" fill="#16213a" stroke="#6b8cff" stroke-width="1.6"/>
 <path d="M90,662 A100.0,12 0 0 0 290,662" fill="none" stroke="#6b8cff" stroke-width="1.6"/>

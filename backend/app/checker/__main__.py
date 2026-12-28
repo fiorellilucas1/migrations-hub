@@ -9,6 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .. import heartbeat
+from ..db import CONN_OPTIONS
 from ..git import make_provider
 from .run import CheckerConfig, cleanup_leftovers, recover_interrupted, refresh_scope_schema, run_check_one
 
@@ -21,7 +22,7 @@ def main() -> None:
     cfg = CheckerConfig.from_env()
     provider = make_provider()
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                         options="-c search_path=hub") as hub:
+                         options=CONN_OPTIONS) as hub:
         # Checks que ficaram `running` porque um checker caiu no meio viram `error`; os de outro checker vivo, não.
         if n := recover_interrupted(hub):
             log.warning("%s check(s) interrompido(s) marcados como error", n)

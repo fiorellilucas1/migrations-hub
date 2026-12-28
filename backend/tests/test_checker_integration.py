@@ -13,6 +13,7 @@ import pytest
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.db import CONN_OPTIONS
 from app.git.local import LocalGitProvider
 from app.generation import fact_keys
 from app.checker.run import CheckerConfig, refresh_scope_schema, run_check_one
@@ -27,7 +28,7 @@ pytestmark = pytest.mark.skipif(shutil.which("liquibase") is None or not os.envi
 @pytest.fixture()
 def hub():
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                         options="-c search_path=hub") as c:
+                         options=CONN_OPTIONS) as c:
         yield c
 
 

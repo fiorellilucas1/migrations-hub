@@ -9,6 +9,13 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
+# Os schemas do banco do hub, um por assunto (docs/arquitetura/banco.md). As consultas citam a tabela sem o schema, e
+# toda conexão com o banco do hub usa estas opções. Schema novo entra aqui: o test_db_schema.py confere, e confere
+# também que nenhum nome de tabela se repete entre eles.
+SCHEMAS = ("hub", "auth", "scope", "flow", "lint", "drift", "notify", "local")
+CONN_OPTIONS = f"-c search_path={','.join(SCHEMAS)}"
+CONN_KWARGS = {"row_factory": dict_row, "options": CONN_OPTIONS}
+
 
 def make_pool(database_url: str) -> ConnectionPool:
     return ConnectionPool(
@@ -20,7 +27,6 @@ def make_pool(database_url: str) -> ConnectionPool:
     )
 
 
-CONN_KWARGS = {"row_factory": dict_row, "options": "-c search_path=hub"}
 
 
 def own_connection(database_url: str) -> Connection:

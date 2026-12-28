@@ -4,7 +4,7 @@ A sessão é um cookie `hub_session` assinado com HMAC (`<user_id>.<expira_em>.<
 Nenhum token do GitHub é guardado.
 
 - `HUB_AUTH_MODE=github`: login pelo GitHub. Entra quem é membro ativo da org `HUB_GITHUB_ORG` **e** existe
-  ativo em `hub.users` (pelo `github_id`). Não há cadastro pelo login nem usuário e senha.
+  ativo em `auth.users` (pelo `github_id`). Não há cadastro pelo login nem usuário e senha.
 - `HUB_AUTH_MODE=dev` (local e testes): o login entra direto com o usuário de `?github_id=` ou de
   `HUB_DEV_USER_GITHUB_ID`, sem GitHub.
 """
@@ -178,7 +178,7 @@ def dev_users(request: Request, conn: Connection = Depends(get_conn, scope="func
 @router.get("/github/callback")
 def finish_login(request: Request, code: str | None = None, state: str | None = None,
                  conn: Connection = Depends(get_conn, scope="function")):
-    """Volta do GitHub: confere o state, a org e o cadastro em hub.users, e grava a sessão.
+    """Volta do GitHub: confere o state, a org e o cadastro em auth.users, e grava a sessão.
 
     Toda recusa volta para `/login?erro=<state|github|fora_da_org|nao_cadastrado|inativo>`.
     """
@@ -256,7 +256,7 @@ def require_deploy(user: dict, environment: str) -> None:
 def bootstrap_login(request: Request, conn: Connection = Depends(get_conn, scope="function")):
     """Entra como o usuário inicial (`hub-inicial`, todas as permissões), sem GitHub e sem senha.
 
-    Só funciona enquanto ele existir e estiver ativo em hub.users: excluir o usuário fecha este caminho. Sem
+    Só funciona enquanto ele existir e estiver ativo em auth.users: excluir o usuário fecha este caminho. Sem
     segredo: enquanto ele existir, quem conhece o caminho entra como ele. Configure o pessoal e exclua.
     """
     s = request.app.state.settings

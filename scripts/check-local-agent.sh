@@ -25,10 +25,11 @@ cat > "$work/seed.py" <<'PY'
 import os, psycopg
 from psycopg.rows import dict_row
 from app import baselines
+from app.db import CONN_OPTIONS
 from app.git import make_provider
 scope, git = os.environ["SCOPE"], make_provider()
 git.ensure_repo()
-with psycopg.connect(os.environ["HUB_DATABASE_URL"], row_factory=dict_row, options="-c search_path=hub") as c:
+with psycopg.connect(os.environ["HUB_DATABASE_URL"], row_factory=dict_row, options=CONN_OPTIONS) as c:
     if os.environ["NEW"] == "1":
         baselines.register(c, git, scope=scope + "b", content="CREATE SCHEMA iam; CREATE TABLE iam.member (id bigint PRIMARY KEY);")
         baselines.register(c, git, scope=scope, content="CREATE SCHEMA iam; CREATE TABLE iam.member (id bigint PRIMARY KEY);")

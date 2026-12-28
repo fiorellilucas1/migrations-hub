@@ -1,8 +1,8 @@
 """Alertas configuráveis do Discord (Gestão > Alertas).
 
 O código do hub só chama `emit` onde a coisa acontece, na mesma transação da mudança: se a mudança é desfeita, o
-evento também é. O hub-notifier (app.notifier) cruza cada evento com as regras ativas (hub.alert_rules), monta a
-mensagem de cada uma (app.alerts.render) e grava as entregas em hub.notifications.
+evento também é. O hub-notifier (app.notifier) cruza cada evento com as regras ativas (notify.alert_rules), monta a
+mensagem de cada uma (app.alerts.render) e grava as entregas em notify.notifications.
 
 - catálogo de eventos, variáveis e links: app.alerts.catalog
 - formato do template e validação: app.alerts.template

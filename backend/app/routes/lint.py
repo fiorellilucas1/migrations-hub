@@ -8,7 +8,7 @@
 - `POST /lint/review`: os padrões do time conferidos no que está sendo pedido (tela de requisição). Qualquer pessoa
   logada: é quem escreve a migration que precisa ver as regras.
 
-Vale para os próximos checks; os já feitos ficam como estão. Toda mudança vai para `hub.lint_rule_changes`.
+Vale para os próximos checks; os já feitos ficam como estão. Toda mudança vai para `lint.lint_rule_changes`.
 """
 from __future__ import annotations
 

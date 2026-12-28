@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
+from app.db import CONN_OPTIONS
 from tests.test_api import API, client, client_as, login, new_request  # noqa: F401 (client é fixture)
 from tests.test_mcp import REQ, call, new_token, state  # noqa: F401 (state é fixture)
 from tests.test_review import sql
@@ -424,7 +425,7 @@ def test_buscas_em_paralelo_nao_travam_o_pool(client, connected):
     client.app.state.jira_http = httpx.Client(transport=httpx.MockTransport(slow))
     original = client.app.state.pool
     small = ConnectionPool(client.app.state.settings.database_url, min_size=1, max_size=2, timeout=3,
-                           kwargs={"row_factory": dict_row, "options": "-c search_path=hub"}, open=True)
+                           kwargs={"row_factory": dict_row, "options": CONN_OPTIONS}, open=True)
     client.app.state.pool = small
     try:
         with ThreadPoolExecutor(6) as ex:

@@ -123,7 +123,7 @@ class BaselineSource:
     name: str                       # o que aparece no resultado do check
     digest: str = ""                # sha256 do conteúdo: o nome do modelo (`baseline_<digest>`)
     path: Path | None = None        # arquivo local (pasta HUB_BASELINES_DIR ou HUB_BASELINE_FILE)
-    commit: str | None = None       # commit da main com `file_path` (tabela hub.baselines)
+    commit: str | None = None       # commit da main com `file_path` (tabela scope.baselines)
     file_path: str | None = None
 
 
@@ -136,7 +136,7 @@ def _local_source(path: Path | None, name: str) -> BaselineSource:
 def choose_baseline(cfg: CheckerConfig, hub: Connection | None, scope: str) -> BaselineSource:
     """A v0 do escopo (`whitelabel` ou `<cliente>`), nesta ordem:
 
-    1. a registrada no repositório de changelogs (hub.baselines): o dump que o DBA subiu;
+    1. a registrada no repositório de changelogs (scope.baselines): o dump que o DBA subiu;
     2. transição, enquanto nada foi registrado: `<escopo>.dump|.sql` na pasta HUB_BASELINES_DIR;
     3. a baseline única de HUB_BASELINE_FILE.
     """

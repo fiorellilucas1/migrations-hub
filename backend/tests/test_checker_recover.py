@@ -12,13 +12,14 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app import checks
+from app.db import CONN_OPTIONS
 from app.checker import run as checker
 from app.checker.run import LOCK, UNLOCK, INTERRUPTED, Outcome, CheckerConfig, recover_interrupted, run_check_one
 
 
 def connect():
     return psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                           options="-c search_path=hub")
+                           options=CONN_OPTIONS)
 
 
 @pytest.fixture()

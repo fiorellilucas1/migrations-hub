@@ -1,6 +1,6 @@
 """Drift: o schema do banco de destino comparado com o que ele deveria ter, e a volta testada numa cópia.
 
-Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quando a fila de deploys está vazia:
+Uma comparação (`drift.drift_checks`, uma linha por vez) roda no deployer, quando a fila de deploys está vazia:
 1. esperado: um banco modelo no check-db com a v0 do escopo do banco + só as versões aplicadas nele
    (`drift_t<banco>_<v0>_<versões>`, montado uma vez e reaproveitado enquanto nada muda);
    Escopo sem v0 (o checker cairia na baseline padrão de desenvolvimento) não é comparado: fica `skipped`.
@@ -9,7 +9,7 @@ Uma comparação (`hub.drift_checks`, uma linha por vez) roda no deployer, quand
 4. `drift.script` → SQL de volta; a foto é restaurada numa cópia descartável no check-db, o SQL roda nela e o
    catálogo da cópia é comparado com o do esperado (`schema_catalog`);
 5. cor: `yellow` se a cópia ficou igual e a volta não perde dados; senão `red`, com os motivos.
-6. no amarelo, abre a correção do banco (`hub.drift_fixes`); um DBA aprova e `fix_one` compara de novo, roda o SQL
+6. no amarelo, abre a correção do banco (`drift.drift_fixes`); um DBA aprova e `fix_one` compara de novo, roda o SQL
    no banco (se ainda for o mesmo) e compara depois.
 
 Perde dados (vermelho): a tabela ou coluna sumiu do banco (a volta recria vazia), a volta apaga uma tabela ou coluna

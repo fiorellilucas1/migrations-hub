@@ -45,11 +45,19 @@ docker compose ps
 
 O `hub-migrate` e o `hub-seed` devem aparecer como `exited (0)`: o primeiro aplica as migrations do hub e o segundo carrega o seed de desenvolvimento ([`db/seed/dev_seed.sql`](../db/seed/dev_seed.sql): os usuários), e os dois terminam. Os outros sete devem estar `running`: `hub-db`, `hub-api`, `hub-web`, `hub-publisher`, `check-db`, `hub-checker` e `hub-deployer`.
 
-**Atualizando um hub que já estava de pé:** o `hub-runner` virou `hub-checker` e o `hub-worker` virou `hub-publisher`. O Compose não tira sozinho o container com o nome antigo, e ele continuaria pegando a fila com o código velho. Suba com `--remove-orphans`, que tira os dois:
+**Atualizando um hub que já estava de pé:** pare os serviços antes, com o `down` (os dados ficam nos volumes), e suba de novo:
 
 ```bash
-docker compose up -d --build --remove-orphans
+docker compose down --remove-orphans
 ```
+
+```bash
+docker compose up -d --build
+```
+
+Antes, confira na tela Status que nenhum deploy está rodando. Nesta atualização, o `down` é obrigatório, por dois motivos:
+- o `hub-runner` virou `hub-checker` e o `hub-worker` virou `hub-publisher`: o Compose não tira sozinho o container com o nome antigo, e ele continuaria de pé com o código velho;
+- as tabelas do banco do hub saíram do schema `hub` e foram cada uma para o schema do assunto dela (`flow`, `auth`, `scope`...): os serviços da versão anterior não acham mais as tabelas depois da migration. Consulta salva com `hub.requests` passa a ser `flow.requests` (ver [Banco do hub](arquitetura/banco.md)).
 
 O `hub-seed` roda a cada `docker compose up`. Para mudar os usuários, edite o `dev_seed.sql` e suba de novo (`docker compose up -d`): o seed atualiza quem já existe (`ON CONFLICT DO UPDATE`), sem zerar o hub. Por isso, o que você muda na tela **Gestão** para esses usuários volta ao que está no seed no próximo `up`. Os testes usam outro arquivo, o `test_seed.sql`.
 
@@ -121,7 +129,7 @@ O Swagger continua em `http://localhost:8000/docs`.
 
 ### Login pelo GitHub
 
-Com `HUB_AUTH_MODE=github`, a tela de login só tem **Entrar com GitHub**. Entra quem é membro ativo da org de `HUB_GITHUB_ORG` **e** está ativo em `hub.users`. Para testar sem o app da FENG, use uma org de teste:
+Com `HUB_AUTH_MODE=github`, a tela de login só tem **Entrar com GitHub**. Entra quem é membro ativo da org de `HUB_GITHUB_ORG` **e** está ativo em `auth.users`. Para testar sem o app da FENG, use uma org de teste:
 
 1. No GitHub, crie uma organização gratuita (ex.: `feng-hub-teste`) com a sua conta. Para testar a recusa, deixe outra conta fora dela.
 2. Na org: **Settings → Developer settings → GitHub Apps → New GitHub App**:
@@ -187,28 +195,28 @@ O hub nasce com o usuário `hub-inicial`, com todas as permissões (DBA que apro
 http://127.0.0.1:8080/api/v1/auth/bootstrap
 ```
 
-Na FENG, é o mesmo caminho no endereço do hub. O caminho só funciona enquanto o `hub-inicial` existir e estiver ativo em `hub.users`, e cada uso vai para o log da `hub-api`.
+Na FENG, é o mesmo caminho no endereço do hub. O caminho só funciona enquanto o `hub-inicial` existir e estiver ativo em `auth.users`, e cada uso vai para o log da `hub-api`.
 
 > **Atenção:** o caminho não tem segredo. Enquanto o `hub-inicial` existir, **qualquer pessoa que alcance o hub e conheça o caminho entra como superusuário**. Configure o pessoal (dê o acesso de gestor a pelo menos uma pessoa de verdade) e **desative** o usuário logo em seguida, pela chave **Ativo** dele na tela Gestão, ou exclua por SQL:
 >
 > ```bash
-> docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM hub.users WHERE is_bootstrap"'
+> docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM auth.users WHERE is_bootstrap"'
 > ```
 >
-> Se ele já fez alguma ação registrada (requisição, decisão, deploy), as chaves estrangeiras recusam o `DELETE`. Nesse caso, desative com `UPDATE hub.users SET is_active = false WHERE is_bootstrap`, que também fecha o caminho. Como ele vem de uma migration, não volta.
+> Se ele já fez alguma ação registrada (requisição, decisão, deploy), as chaves estrangeiras recusam o `DELETE`. Nesse caso, desative com `UPDATE auth.users SET is_active = false WHERE is_bootstrap`, que também fecha o caminho. Como ele vem de uma migration, não volta.
 
 | Na tela de login | Motivo |
 | --- | --- |
 | "não é membro da organização" | A conta não é membro ativo da org (ou o convite não foi aceito), ou o app não está instalado na org |
 | "O usuário inicial não existe mais" | `/auth/bootstrap` depois que o `hub-inicial` foi excluído ou desativado |
-| "Seu acesso ao hub está desativado" | `is_active = false` em `hub.users` |
+| "Seu acesso ao hub está desativado" | `is_active = false` em `auth.users` |
 | "O login expirou ou foi interrompido" | O `state` não bateu: login aberto há mais de 10 min, ou o callback chamado direto |
 | "Não deu para falar com o GitHub" | Client id/secret errado, callback diferente do cadastrado no app, ou o GitHub fora do ar. O motivo fica no log da `hub-api` |
 
 **Entrar como (modo github):** quem tem `can_impersonate` vê no pé do menu o seletor **Entrar como** e usa o hub como outra pessoa, com as permissões dela; uma faixa âmbar mostra "Você está como X" e o botão **Voltar para <você>**. A tela Gestão ainda não mostra essa permissão; para dar ou tirar:
 
 ```bash
-docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE hub.users SET can_impersonate = true WHERE github_login = '"'"'<login>'"'"'"'
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE auth.users SET can_impersonate = true WHERE github_login = '"'"'<login>'"'"'"'
 ```
 
 ### Gestão de usuários
@@ -229,15 +237,15 @@ A aba Usuários lista todos os usuários, 8 por página, com busca por login ou 
 | Gestor | Ver esta tela e mudar as permissões dos outros (`can_manage_users`) |
 | Ativo | Desativado não entra no hub |
 
-As chaves acumulam as mudanças (marcadas em âmbar) e **Salvar alterações** grava tudo de uma vez: se uma mudança é recusada, nenhuma é gravada. Leitor não pode ter permissão de escrita, e a sua própria linha fica travada: você não muda o seu cargo nem as suas permissões (outro gestor muda). Cada mudança fica em `hub.user_permission_changes`, com quem mudou e quando:
+As chaves acumulam as mudanças (marcadas em âmbar) e **Salvar alterações** grava tudo de uma vez: se uma mudança é recusada, nenhuma é gravada. Leitor não pode ter permissão de escrita, e a sua própria linha fica travada: você não muda o seu cargo nem as suas permissões (outro gestor muda). Cada mudança fica em `auth.user_permission_changes`, com quem mudou e quando:
 
 ```bash
-docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT u.github_login, c.field, c.old_value, c.new_value, g.github_login AS por, c.changed_at FROM hub.user_permission_changes c JOIN hub.users u ON u.id = c.user_id JOIN hub.users g ON g.id = c.changed_by ORDER BY c.changed_at DESC LIMIT 20"'
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT u.github_login, c.field, c.old_value, c.new_value, g.github_login AS por, c.changed_at FROM auth.user_permission_changes c JOIN auth.users u ON u.id = c.user_id JOIN auth.users g ON g.id = c.changed_by ORDER BY c.changed_at DESC LIMIT 20"'
 ```
 
 A aba **Cargos** tem os pacotes de permissão. Cada cargo tem um **acesso** (leitor, dev ou dba: o que entra na Fila do DBA e reverte versões é o dba), escolhido ao criar e fixo depois, e as mesmas chaves de Criar a Deploy prod. Os cargos fixos **leitor**, **dev** e **dba** só mudam as permissões; os criados em **Novo cargo** (nome e acesso; começam com as permissões do fixo do mesmo acesso) também mudam de nome e podem ser apagados quando ninguém tem. Mudar as chaves de um cargo e salvar muda as permissões de **todos** que o têm (a barra mostra quantas pessoas), cada campo no histórico de cada uma. O ajuste de uma pessoa só continua na aba Usuários.
 
-Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5): a tela volta para o login com "não é mais membro da organização". Quem é desativado em `hub.users` perde na requisição seguinte.
+Quem sai da org com a sessão aberta perde o acesso em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5): a tela volta para o login com "não é mais membro da organização". Quem é desativado em `auth.users` perde na requisição seguinte.
 
 Para a FENG, troque as variáveis pelas do GitHub App da organização FENG (instalado nela com *Members: read*) e a chave dele em `secrets/`. O que conferir na virada está no [checklist abaixo](#checklist-da-virada-para-a-feng).
 
@@ -269,10 +277,10 @@ O que as regras da casa não veem: o que já existe no banco e a migration não 
 
 **Proteções prontas.** As regras do Squawk, em grupos, com busca: a chave liga e desliga, e ao lado se escolhe Aviso ou Erro. Duas são travadas: `irreversible` não desliga, porque é ela que pede a confirmação do DBA em `DROP` e `TRUNCATE`, e `syntax-error` é sempre erro.
 
-A correção automática de drift usa os níveis do Squawk como aviso, sem as regras da casa. Toda mudança fica em `hub.lint_rule_changes`:
+A correção automática de drift usa os níveis do Squawk como aviso, sem as regras da casa. Toda mudança fica em `lint.lint_rule_changes`:
 
 ```bash
-docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT c.rule_key, c.old, c.new, u.github_login AS por, c.changed_at FROM hub.lint_rule_changes c JOIN hub.users u ON u.id = c.changed_by ORDER BY c.id DESC LIMIT 20"'
+docker compose exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT c.rule_key, c.old, c.new, u.github_login AS por, c.changed_at FROM lint.lint_rule_changes c JOIN auth.users u ON u.id = c.changed_by ORDER BY c.id DESC LIMIT 20"'
 ```
 
 ### Status (o que cada processo está fazendo)
@@ -406,10 +414,10 @@ para montar as regras, mas sem a lista.
 **Testar**: vincular a conta e criar uma requisição; quando os checks passarem, chega a DM "entrou na Fila do DBA".
 Para ver uma regra sem esperar o evento, use **Enviar teste** no editor dela.
 Para ver o lembrete sem esperar 6 horas úteis, deixe uma requisição na fila e, só no ambiente local, adiante a entrada
-dela: `UPDATE hub.requests SET awaiting_dba_since = now() - interval '3 days' WHERE id = <id>;`. O notifier confere a
+dela: `UPDATE flow.requests SET awaiting_dba_since = now() - interval '3 days' WHERE id = <id>;`. O notifier confere a
 fila a cada `HUB_DBA_REMINDER_CHECK_MINUTES` (30) dentro do horário útil. Os avisos ficam em
-`SELECT id, rule_id, kind, channel_id, recipient_user_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;`
-e os eventos em `SELECT id, event, request_id, processed_at FROM hub.alert_events ORDER BY id DESC;`.
+`SELECT id, rule_id, kind, channel_id, recipient_user_id, status, attempts, last_error FROM notify.notifications ORDER BY id DESC;`
+e os eventos em `SELECT id, event, request_id, processed_at FROM notify.alert_events ORDER BY id DESC;`.
 
 ### Demanda do Jira
 
@@ -873,11 +881,11 @@ O alerta para o time (amarelo e vermelho) fica para depois.
 | O quê | Como |
 | --- | --- |
 | Logs | `docker compose logs -f hub-api hub-publisher hub-checker hub-deployer hub-notifier` |
-| Avisos no Discord | `SELECT id, event, request_id, status, attempts, last_error FROM hub.notifications ORDER BY id DESC;` |
-| Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM hub.requests ORDER BY id;` |
-| Checks | `SELECT id, migration_id, status, result->'steps' FROM hub.check_runs ORDER BY id DESC LIMIT 5;` |
-| Decisões | `SELECT migration_id, decision, origin, reason FROM hub.decisions ORDER BY id DESC;` |
-| Deploys e rollbacks | `SELECT id, kind, migration_id, target_database_id, status, liquibase_deployment_id FROM hub.deployments ORDER BY id DESC;` |
+| Avisos no Discord | `SELECT id, event, request_id, status, attempts, last_error FROM notify.notifications ORDER BY id DESC;` |
+| Banco do hub | `docker compose exec hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` e depois, por exemplo, `SELECT id, status, branch, publish_error FROM flow.requests ORDER BY id;` |
+| Checks | `SELECT id, migration_id, status, result->'steps' FROM flow.check_runs ORDER BY id DESC LIMIT 5;` |
+| Decisões | `SELECT migration_id, decision, origin, reason FROM flow.decisions ORDER BY id DESC;` |
+| Deploys e rollbacks | `SELECT id, kind, migration_id, target_database_id, status, liquibase_deployment_id FROM flow.deployments ORDER BY id DESC;` |
 | Banco de destino | O `psql` (ou o DBeaver) do banco que você cadastrou |
 | Repositório de changelogs | `docker compose exec hub-publisher git --git-dir=/var/lib/hub-git/changelogs.git log --all --stat` |
 | Arquivo de um commit | `docker compose exec hub-publisher git --git-dir=/var/lib/hub-git/changelogs.git show <sha>` |
@@ -931,11 +939,11 @@ Se falhar, `npx playwright show-report` abre o relatório com o trace e o print 
 | --- | --- |
 | 404 depois do login | Esperado: o login redireciona para `/`, que ainda não existe. O cookie foi gravado. |
 | 401 em tudo | Faltou o cookie (`-b arquivo.txt`) ou a sessão expirou (8 h). Faça login de novo. |
-| 403 em `/me` | O usuário de `HUB_DEV_USER_GITHUB_ID` não está em `hub.users`. Confira o `dev_seed.sql` e suba de novo (`docker compose up -d`), que o `hub-seed` aplica. |
+| 403 em `/me` | O usuário de `HUB_DEV_USER_GITHUB_ID` não está em `auth.users`. Confira o `dev_seed.sql` e suba de novo (`docker compose up -d`), que o `hub-seed` aplica. |
 | Requisição parada em `awaiting_publish` | Olhe o `publish_error` da requisição e o log do `hub-publisher`. Depois de uma falha de Git, o publisher espera antes de tentar de novo (30 s, dobrando a cada falha seguida, até 10 min): `publish_failures` e `publish_retry_at` dizem quantas falhas e quando é a próxima tentativa. |
 | Requisição parada em `awaiting_checks` | O checker não está pegando a fila: veja se o `hub-checker` está de pé e o log dele. Se o último check deu `error`, o problema é do hub (baseline, `check-db`): corrija e use "Rodar checks" (o "testar agora" da API). |
 | Requisição parada em `checking` | O checker está no meio do check (uns poucos segundos), ou parou no meio dele. Olhe o log do `hub-checker`. Se ele caiu, ao subir de novo marca o check interrompido como `error` e a requisição volta a `awaiting_checks`: use "Rodar checks". |
-| `hub-runner` ou `hub-worker` no `docker ps` | Sobraram de antes da troca de nome (hoje `hub-checker` e `hub-publisher`) e disputam a fila com os novos. Suba com `docker compose up -d --build --remove-orphans`. |
+| `hub-runner` ou `hub-worker` no `docker ps` | Sobraram de antes da troca de nome (hoje `hub-checker` e `hub-publisher`) e não funcionam com o banco atual. Tire com `docker compose down --remove-orphans` e suba de novo. |
 | Deploy parado em `queued` | O `hub-deployer` não está de pé, ou há outro deploy `running` no mesmo banco. Olhe o log do `hub-deployer`. |
 | Deploy `failed` com "lock timeout" | Outra sessão segurava a tabela no banco de destino por mais que `HUB_DEPLOY_LOCK_TIMEOUT` (padrão `10s`). O comando foi cancelado e nada ficou aplicado; faça o deploy de novo quando a tabela estiver livre. |
 | Deploy `failed` com TIMEOUT | O `liquibase update` passou de `HUB_DEPLOY_TIMEOUT`. Se o banco ficou com a `databasechangeloglock` presa, confira que nada está rodando nele e libere com `liquibase release-locks`. |
