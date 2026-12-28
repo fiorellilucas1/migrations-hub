@@ -6,7 +6,7 @@
 -- Os testes usam outro seed: test_seed.sql.
 BEGIN;
 
-INSERT INTO hub.users (github_id, github_login, name, role, can_approve, can_create, can_merge,
+INSERT INTO auth.users (github_id, github_login, name, role, can_approve, can_create, can_merge,
                        can_deploy_dev, can_deploy_stg, can_deploy_prod, can_manage_users) VALUES
     (1001, 'dba-miguel-goncalves', 'Miguel Gonçalves', 'dba', false, true, true, true, true, true, false),
     (1002, 'dba-matheus-alves', 'Matheus Alves', 'dba', true, true, true, true, true, true, false),

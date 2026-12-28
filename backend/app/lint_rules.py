@@ -1,8 +1,8 @@
 """Configuração do linter (Gestão → Linter): o catálogo das regras prontas e o que o gestor mudou.
 
 - Regras prontas: as do Squawk (a versão fixa em `liquibase.Dockerfile`) e a `irreversible`, com o nível de fábrica. O
-  banco (`hub.lint_levels`) só guarda os níveis mudados.
-- Regras da casa: `hub.lint_house_rules` (ver app/checker/house.py).
+  banco (`lint.lint_levels`) só guarda os níveis mudados.
+- Regras da casa: `lint.lint_house_rules` (ver app/checker/house.py).
 
 O checker e o deployer leem a configuração a cada check (`load`): a mudança vale para o próximo, sem reiniciar nada.
 """

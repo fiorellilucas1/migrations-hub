@@ -1,6 +1,6 @@
 """O formato de uma regra de alerta e a validação ao salvar (a tela mostra os erros campo a campo).
 
-Template (hub.alert_rules.template):
+Template (notify.alert_rules.template):
 - layout: `v2` (layout novo do Discord, Components V2) ou `embed` (layout antigo);
 - color: a barra de cor (0xRRGGBB) ou null; emoji: `{unicode}` ou `{id, name, animated}` (do servidor) ou null;
 - content: texto acima do card (é onde as menções notificam no layout antigo);

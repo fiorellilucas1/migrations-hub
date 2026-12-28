@@ -76,20 +76,20 @@ run "deployer (Liquibase, bancos de destino de verdade e drift)" \
 publisher_e2e() {
   # Tira da fila o que os testes de antes deixaram: são dezenas de checks de ~4 s, que iam na frente e estouravam a espera.
   "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' <<'SQL' || return 1
-DELETE FROM hub.check_runs WHERE status = 'queued';
-UPDATE hub.requests SET status = 'rejected' WHERE status = 'awaiting_publish';
+DELETE FROM flow.check_runs WHERE status = 'queued';
+UPDATE flow.requests SET status = 'rejected' WHERE status = 'awaiting_publish';
 SQL
   "${C[@]}" up -d hub-publisher hub-checker > /dev/null 2>&1 || return 1
   local rid
   rid=$("${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL'
-INSERT INTO hub.requests (requester_id, title, mode, scope, input)
+INSERT INTO flow.requests (requester_id, title, mode, scope, input)
 SELECT id, 'E2E do publisher', 'sql', 'clientea', '{"sql": "CREATE TABLE iam.e2e (id int);", "rollback_sql": "DROP TABLE iam.e2e;"}'
-FROM hub.users WHERE github_id = 1001 RETURNING id;
+FROM auth.users WHERE github_id = 1001 RETURNING id;
 SQL
 )
   echo "requisição $rid em awaiting_publish; esperando o publisher publicar e o checker rodar os checks"
   for _ in $(seq 1 90); do
-    status=$(echo "SELECT status || ' ' || coalesce(branch, '-') FROM hub.requests WHERE id = $rid" |
+    status=$(echo "SELECT status || ' ' || coalesce(branch, '-') FROM flow.requests WHERE id = $rid" |
       "${C[@]}" exec -T hub-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq')
     case $status in awaiting_dba*) echo "publicada e checada: $status"; return 0;; esac
     sleep 1
@@ -105,8 +105,8 @@ seed_again() {
   local psql='psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1'
   "${C[@]}" exec -T hub-db sh -c "$psql" < db/seed/dev_seed.sql || return 1
   "${C[@]}" exec -T hub-db sh -c "$psql" <<'SQL' || return 1
-UPDATE hub.users SET can_approve = true, can_self_approve = true WHERE github_id = 1004;
-UPDATE hub.users SET role = 'dba', cargo = 'dba' WHERE github_id = 1008;
+UPDATE auth.users SET can_approve = true, can_self_approve = true WHERE github_id = 1004;
+UPDATE auth.users SET role = 'dba', cargo = 'dba' WHERE github_id = 1008;
 SQL
   "${C[@]}" exec -T hub-db sh -c "$psql" < db/seed/dev_seed.sql && echo "o seed passa de novo depois da Gestão"
 }

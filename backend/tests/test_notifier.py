@@ -16,6 +16,7 @@ from app import discord_oauth
 from app.alerts import emit, engine
 from app.alerts.catalog import Context
 from app.alerts.render import COMPONENTS_V2, CONTAINER, ROW, SECTION, TEXT
+from app.db import CONN_OPTIONS
 from app.notifier.business_hours import BusinessHours
 from app.notifier.discord_api import Discord
 from app.notifier.run import NotifierConfig, adopt_env, fan_out, remind, send_one, stale_items
@@ -162,7 +163,7 @@ def do_emit(c, event, **kw):
 def own_conn():
     """Conexão própria em autocommit, como a do hub-notifier (as do pool da API não são)."""
     return psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                           options="-c search_path=hub")
+                           options=CONN_OPTIONS)
 
 
 def fan(**over):

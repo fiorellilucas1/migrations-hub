@@ -3,7 +3,7 @@
 O gestor cadastra o escopo (`whitelabel` ou um cliente) com a v0 dele: um dump só de schema, em SQL puro
 (`pg_dump --schema-only -Fp`). A do cliente vale para os três ambientes (débito técnico: na vida real cada ambiente
 difere). A v0 **não muda mais**: registrar de novo é recusado. Fica no repositório de changelogs, na `main`, em
-`baselines/<escopo>.sql`, e em `hub.baselines`. Nunca é aplicada no banco: é só o ponto de partida do schema do
+`baselines/<escopo>.sql`, e em `scope.baselines`. Nunca é aplicada no banco: é só o ponto de partida do schema do
 escopo e dos checks.
 
 Pelo terminal, para um escopo ainda sem v0 (dentro do container da API):
@@ -105,6 +105,7 @@ def main() -> None:
     import psycopg
     from psycopg.rows import dict_row
 
+    from .db import CONN_OPTIONS
     from .git import make_provider
 
     if len(sys.argv) != 3:
@@ -112,7 +113,7 @@ def main() -> None:
     scope, path = sys.argv[1], sys.argv[2]
     content = sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], row_factory=dict_row,
-                         options="-c search_path=hub") as conn:
+                         options=CONN_OPTIONS) as conn:
         try:
             row = register(conn, make_provider(), scope=scope, content=content)
         except BaselineError as e:

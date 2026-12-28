@@ -6,6 +6,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .. import heartbeat
+from ..db import CONN_OPTIONS
 from .discord_api import Discord
 from .run import NotifierConfig, adopt_env, fan_out, remind, send_one
 
@@ -24,7 +25,7 @@ def main() -> None:
     discord = Discord(cfg.bot_token)
     last_reminder_check = float("-inf")  # o 1º lembrete sai já na subida (monotonic() é o uptime da máquina, não zero)
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                         options="-c search_path=hub") as conn:
+                         options=CONN_OPTIONS) as conn:
         adopt_env(conn, cfg)
         log.info("notifier iniciado (canal do sistema %s)", cfg.channel_id or "-")
         while True:

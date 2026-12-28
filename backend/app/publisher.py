@@ -23,6 +23,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 
 from . import alerts, checks, heartbeat
+from .db import CONN_OPTIONS
 from .generation import GenerationError, generate, slugify
 from .git import GitError, GitProvider, make_provider
 
@@ -141,7 +142,7 @@ def main() -> None:
     poll = float(os.environ.get("HUB_POLL_SECONDS", "2"))
     provider = make_provider()
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                         options="-c search_path=hub") as conn:
+                         options=CONN_OPTIONS) as conn:
         log.info("publisher iniciado (provider %s)", type(provider).__name__)
         heartbeat.start("publisher")
         while True:

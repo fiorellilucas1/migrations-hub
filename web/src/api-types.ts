@@ -79,10 +79,10 @@ export interface paths {
          * @description Só em `HUB_AUTH_MODE=github`. Confere o `state` contra o cookie `hub_oauth_state`, troca o `code`
          *     pelo token do GitHub, lê a identidade da pessoa (`GET /user`) e confere se ela é membro ativo da
          *     org `HUB_GITHUB_ORG` (`GET /user/memberships/orgs/{org}`). O token é descartado. Procura o
-         *     usuário por `github_id` em `hub.users` e atualiza `github_login` e `name` se mudaram. Se tudo
+         *     usuário por `github_id` em `auth.users` e atualiza `github_login` e `name` se mudaram. Se tudo
          *     confere, cria a sessão e redireciona para o front. Senão, redireciona para
          *     `/login?erro=<motivo>`: `state` (state ausente ou diferente), `github` (o GitHub recusou ou não
-         *     respondeu), `fora_da_org` ou `inativo`. Quem é membro da org e ainda não está em `hub.users` é
+         *     respondeu), `fora_da_org` ou `inativo`. Quem é membro da org e ainda não está em `auth.users` é
          *     criado como leitor (`role: viewer`) e entra.
          *
          */
@@ -105,7 +105,7 @@ export interface paths {
         /**
          * Entrar como o usuário inicial
          * @description O usuário inicial (`hub-inicial`, todas as permissões) não tem conta no GitHub nem senha: entra por este
-         *     caminho, que só funciona enquanto ele existir e estiver ativo em `hub.users`. Não tem segredo: enquanto
+         *     caminho, que só funciona enquanto ele existir e estiver ativo em `auth.users`. Não tem segredo: enquanto
          *     ele existir, quem conhece o caminho entra como ele. Serve para configurar o pessoal numa instalação nova;
          *     depois, exclua o usuário. Sem ele (ou desativado): redireciona para `/login?erro=inicial`. Cada uso vai
          *     para o log da API. Funciona nos dois modos de login.
@@ -573,7 +573,7 @@ export interface paths {
          * Retorno do Discord depois do vínculo
          * @description Confere o `state` contra o cookie `hub_discord_state` (é ele que diz quem está vinculando: o cookie de
          *     sessão, Strict, não volta numa navegação vinda do Discord), troca o `code`, lê o ID da conta
-         *     (`GET /users/@me`) e grava em `hub.users`. O token do Discord é descartado. Sempre redireciona para
+         *     (`GET /users/@me`) e grava em `auth.users`. O token do Discord é descartado. Sempre redireciona para
          *     `/integrar?discord=<ok|cancelado|state|erro|em_uso>` (`em_uso`: a conta já está vinculada a outra pessoa).
          *
          */
@@ -619,7 +619,7 @@ export interface paths {
         /**
          * Retorno da Atlassian depois de conectar o Jira
          * @description Confere o `state` contra o cookie `hub_jira_state`, troca o `code`, acha o site do Jira da FENG entre os
-         *     autorizados e grava a conta em `hub.jira_accounts` (tokens cifrados). Sempre redireciona para
+         *     autorizados e grava a conta em `auth.jira_accounts` (tokens cifrados). Sempre redireciona para
          *     `/integrar?aba=jira&jira=<ok|cancelado|state|sem_acesso|erro>` (`sem_acesso`: a conta não tem o Jira da FENG).
          *
          */
@@ -706,7 +706,7 @@ export interface paths {
         /**
          * Mudar permissões de vários usuários
          * @description Só gestor. Tudo numa transação: se uma mudança é recusada, nenhuma é gravada. Cada campo que mudou fica
-         *     no histórico (`hub.user_permission_changes`). Recusa (400): leitor com permissão de escrita, aprovar sem
+         *     no histórico (`auth.user_permission_changes`). Recusa (400): leitor com permissão de escrita, aprovar sem
          *     ser DBA, o gestor tirando o próprio acesso de gestor ou se desativando, o mesmo usuário duas vezes.
          *
          */
@@ -761,7 +761,7 @@ export interface paths {
         /**
          * Mudar cargo
          * @description Só gestor. Muda o nome (só dos criados) e as permissões. As permissões novas valem na hora para todo mundo
-         *     que tem o cargo, cada campo no histórico de cada pessoa (`hub.user_permission_changes`).
+         *     que tem o cargo, cada campo no histórico de cada pessoa (`auth.user_permission_changes`).
          *
          */
         patch: operations["patchCargo"];
@@ -788,7 +788,7 @@ export interface paths {
          * Mudar o nível de várias regras
          * @description Só gestor. Tudo ou nada. Vale para os próximos checks; os já feitos não mudam. `irreversible` não aceita `off`
          *     (é ela que pede a confirmação do DBA) e `syntax-error` só aceita `error` (400). Cada mudança fica em
-         *     `hub.lint_rule_changes`.
+         *     `lint.lint_rule_changes`.
          *
          */
         patch: operations["patchLintLevels"];
@@ -834,7 +834,7 @@ export interface paths {
         post?: never;
         /**
          * Apagar regra da casa
-         * @description Só gestor. O histórico da regra continua em `hub.lint_rule_changes`.
+         * @description Só gestor. O histórico da regra continua em `lint.lint_rule_changes`.
          */
         delete: operations["deleteHouseRule"];
         options?: never;
@@ -1755,7 +1755,7 @@ export interface paths {
         };
         /**
          * Migrations aplicadas num banco
-         * @description Vem da view `hub.applied_migrations`.
+         * @description Vem da view `flow.applied_migrations`.
          */
         get: operations["listAppliedMigrations"];
         put?: never;
@@ -2261,7 +2261,7 @@ export interface components {
             /** Format: int64 */
             github_id: number;
             role: components["schemas"]["Role"];
-            /** @description Chave do cargo (`hub.cargos`). */
+            /** @description Chave do cargo (`auth.cargos`). */
             cargo: string;
             can_create: boolean;
             can_merge: boolean;
@@ -3873,7 +3873,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Modo dev: o usuário configurado não está cadastrado em `hub.users` ou está inativo. */
+            /** @description Modo dev: o usuário configurado não está cadastrado em `auth.users` ou está inativo. */
             403: {
                 headers: {
                     [name: string]: unknown;

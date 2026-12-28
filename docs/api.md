@@ -14,7 +14,7 @@ A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse co
 | --- | --- |
 | `GET /auth/config` | Público: `{ "mode": "dev" \| "github", "org": "<HUB_GITHUB_ORG>" \| null }`. O front usa para montar a tela de login. |
 | `GET /auth/github/login` | Em `HUB_AUTH_MODE=github`, redireciona para a autorização do GitHub com um `state` aleatório (cookie `hub_oauth_state`, HttpOnly, SameSite=Lax, 10 min); o `?github_id=` é ignorado. Em `HUB_AUTH_MODE=dev`, entra direto como o usuário de `?github_id=` (ou de `HUB_DEV_USER_GITHUB_ID`), grava o cookie e redireciona para `HUB_FRONT_URL`. |
-| `GET /auth/github/callback` | Só no modo github. Confere o `state`, troca o `code` pelo token, lê `GET /user` e confere se a pessoa é membro ativo da org (`GET /user/memberships/orgs/{org}`). O token é descartado. Procura a pessoa por `github_id` em `hub.users` (e atualiza `github_login` e `name` se mudaram); quem é da org e não está lá é **criado como leitor** (`role: viewer`). Sucesso: cookie de sessão e 302 para o front. Recusa: 302 para `/login?erro=<motivo>`, com `state`, `github`, `fora_da_org` ou `inativo`. No modo dev, 404. |
+| `GET /auth/github/callback` | Só no modo github. Confere o `state`, troca o `code` pelo token, lê `GET /user` e confere se a pessoa é membro ativo da org (`GET /user/memberships/orgs/{org}`). O token é descartado. Procura a pessoa por `github_id` em `auth.users` (e atualiza `github_login` e `name` se mudaram); quem é da org e não está lá é **criado como leitor** (`role: viewer`). Sucesso: cookie de sessão e 302 para o front. Recusa: 302 para `/login?erro=<motivo>`, com `state`, `github`, `fora_da_org` ou `inativo`. No modo dev, 404. |
 | `GET /auth/bootstrap` | Login do **usuário inicial** (`hub-inicial`), sem GitHub e sem senha. Só funciona enquanto ele existir e estiver ativo; senão, `/login?erro=inicial`. **Sem segredo**: enquanto ele existir, quem conhece o caminho entra como ele. Cada uso vai para o log. |
 | `GET /auth/dev-users` | Só em `HUB_AUTH_MODE=dev`: os usuários ativos, para o seletor do front. Fora do modo dev, 404. |
 | `GET /auth/impersonate/users` | Só para quem tem `can_impersonate`: os usuários ativos, para o seletor "Entrar como" do topo. Sem a permissão, 403. |
@@ -22,12 +22,12 @@ A sessão é o cookie `hub_session`. Toda rota, menos as de login, exige esse co
 | `POST /auth/impersonate/stop` | Apaga o `hub_as`: volta a ser você. |
 | `POST /auth/logout` | Apaga os cookies `hub_session` e `hub_as`. Responde 204. |
 
-**Quem entra:** no modo github, quem é **membro ativo da org** `HUB_GITHUB_ORG` e não está desativado em `hub.users`. No primeiro login a pessoa é criada como **leitor** (`viewer`): vê tudo, mas criar ou corrigir requisição responde 403 ("acesso só de leitura") e o resto já pede DBA. Permissão a mais é dada por um gestor (`can_manage_users`) na tela Gestão (`GET`/`PATCH /users` e os cargos em `/cargos`). Não há usuário e senha. A sessão dura 8 h.
+**Quem entra:** no modo github, quem é **membro ativo da org** `HUB_GITHUB_ORG` e não está desativado em `auth.users`. No primeiro login a pessoa é criada como **leitor** (`viewer`): vê tudo, mas criar ou corrigir requisição responde 403 ("acesso só de leitura") e o resto já pede DBA. Permissão a mais é dada por um gestor (`can_manage_users`) na tela Gestão (`GET`/`PATCH /users` e os cargos em `/cargos`). Não há usuário e senha. A sessão dura 8 h.
 
 **Usuário inicial:** `hub-inicial` (`is_bootstrap`, todas as permissões), criado pela migration `0015`, para configurar o pessoal numa instalação nova. Não tem conta no GitHub: entra por `GET /auth/bootstrap` e não passa pela checagem da org. Enquanto existir, quem conhece o caminho entra como ele: depois de configurar o pessoal, **exclua**.
 
 **Quem perde o acesso no meio da sessão** recebe 403 em toda rota, com o motivo no `detail`, e o front volta para a tela de login mostrando esse texto:
-- desativado em `hub.users`: na requisição seguinte;
+- desativado em `auth.users`: na requisição seguinte;
 - fora da org (modo github): em até `HUB_GITHUB_ORG_RECHECK_MINUTES` (padrão 5). A API reconfere a filiação com a credencial do próprio GitHub App (JWT da chave privada → token da instalação na org → `GET /orgs/{org}/members/{login}`), sem guardar token de ninguém. Se o GitHub não responder, a sessão segue e a API tenta de novo em 1 minuto.
 
 ## Papéis
@@ -90,7 +90,7 @@ A tela Gestão. Só quem tem `can_manage_users`; os outros recebem 403.
 {"changes": [{"id": 12, "role": "dba", "can_deploy_prod": false}, {"id": 15, "is_active": false}]}
 ```
 
-Só os campos enviados mudam. Trocar `role` aplica as permissões padrão do papel (leitor: nenhuma; dev: `can_create`; dba: `can_create`, `can_merge`, `can_approve` e deploy nos três ambientes) e os campos enviados junto valem por cima. Responde 400 se um leitor ficaria com permissão de escrita, se alguém que não é dba ficaria com `can_approve`, se o gestor tira o próprio `can_manage_users` ou se desativa, ou se o mesmo `id` vem duas vezes. Cada campo que mudou vai para `hub.user_permission_changes` (de/para, quem mudou e quando).
+Só os campos enviados mudam. Trocar `role` aplica as permissões padrão do papel (leitor: nenhuma; dev: `can_create`; dba: `can_create`, `can_merge`, `can_approve` e deploy nos três ambientes) e os campos enviados junto valem por cima. Responde 400 se um leitor ficaria com permissão de escrita, se alguém que não é dba ficaria com `can_approve`, se o gestor tira o próprio `can_manage_users` ou se desativa, ou se o mesmo `id` vem duas vezes. Cada campo que mudou vai para `auth.user_permission_changes` (de/para, quem mudou e quando).
 
 ## `POST /requests`
 
@@ -133,7 +133,7 @@ As operações vão num changeset só, na ordem da lista. Todas usam um change d
 - O nome é obrigatório em índice, FK, unique e PK, porque o rollback automático (o `DROP`) usa ele.
 - `default` (na coluna e em `set_default`) aceita só literal (número, texto entre aspas simples, `true`, `false`, `null`) ou `now()`, `current_date`, `current_time`, `current_timestamp`, `localtime`, `localtimestamp`, `gen_random_uuid()`.
 - `set_not_null` em coluna que já é NOT NULL, ou `drop_not_null` em coluna que já aceita nulo, é erro de geração.
-- `set_default`, `set_not_null` e `drop_not_null` precisam do estado do escopo lido pelo checker (`hub.scope_schema`). Sem ele, a geração falha com "estado do schema do escopo ainda não foi lido"; tente de novo em instantes.
+- `set_default`, `set_not_null` e `drop_not_null` precisam do estado do escopo lido pelo checker (`scope.scope_schema`). Sem ele, a geração falha com "estado do schema do escopo ainda não foi lido"; tente de novo em instantes.
 - Fica fora do modo guiado o que não tem rollback automático (drops, mudar tipo) e o que pede SQL livre (view). Use o modo SQL.
 
 **Modo SQL** (`rollback_sql` é obrigatório):
@@ -309,7 +309,7 @@ Todas as versões (da maior para a menor) e todos os bancos ativos (com os campo
 | --- | --- |
 | `not_applicable` | A versão é de outro banco ou de outro ambiente |
 | `running` | O último deploy da versão no banco está `queued` ou `running` |
-| `applied` | Aplicada (view `hub.applied_migrations`) |
+| `applied` | Aplicada (view `flow.applied_migrations`) |
 | `failed` | O último deploy da versão no banco falhou e ela não está aplicada |
 | `pending` | Vale para o banco e não está aplicada |
 
@@ -317,7 +317,7 @@ Sem paginação no protótipo.
 
 ## `GET /git-tree`
 
-A árvore do Git (a página de uma versão usa para mostrar as reversões), lida do banco do hub (cada commit e cada merge que o hub faz fica em `hub.migrations`), não do `git log`. Funciona igual com o Git local e com o GitHub.
+A árvore do Git (a página de uma versão usa para mostrar as reversões), lida do banco do hub (cada commit e cada merge que o hub faz fica em `flow.migrations`), não do `git log`. Funciona igual com o Git local e com o GitHub.
 
 - `main_version`: a maior versão mergeada (ou `null`).
 - `targets`: os bancos ativos, com os campos de `GET /target-databases`.
@@ -331,7 +331,7 @@ Os escopos: `whitelabel` primeiro e depois os clientes (com banco ativo, usados 
 
 ## `GET /scopes/{escopo}/schema`
 
-O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem para ele), lido pelo checker em `hub.scope_schema`. O modo guiado do front navega por aqui.
+O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem para ele), lido pelo checker em `scope.scope_schema`. O modo guiado do front navega por aqui.
 
 - `scope`, `main_version`, `baseline`, `taken_at`;
 - `schemas`: em ordem alfabética, cada um com `tables` e `sequences`. Cada tabela tem `columns` (na ordem da tabela, com `type`, `nullable`, `default`, `primary_key`, `identity`), `indexes` (`name`, `columns`, `unique`, `primary`) e `foreign_keys` (`name`, `columns`, `references_table`, `references_columns`).
@@ -352,7 +352,7 @@ O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem
 
 ## `GET /target-databases/{id}/applied-migrations`
 
-As versões aplicadas no banco, da maior para a menor, pela view `hub.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`). Cada uma traz `request_id` e `title`, `reverted_by` (a versão que a reverteu, já mergeada) e `revert_request_id` (a requisição de reversão aberta ou mergeada).
+As versões aplicadas no banco, da maior para a menor, pela view `flow.applied_migrations` (o último deploy `succeeded` de cada migration foi um `apply`). Cada uma traz `request_id` e `title`, `reverted_by` (a versão que a reverteu, já mergeada) e `revert_request_id` (a requisição de reversão aberta ou mergeada).
 
 ## `GET /target-databases/{id}/pending`
 
@@ -463,9 +463,9 @@ com a chave dele em `Authorization: Bearer`.
 - `DELETE /me/discord`: desvincula.
 
 Os alertas saem pelas regras de **Gestão → Alertas** (abaixo). Cada etapa do fluxo grava o evento em
-`hub.alert_events` na mesma transação da mudança, e só se existe regra ativa para ele. Quem manda é o serviço
+`notify.alert_events` na mesma transação da mudança, e só se existe regra ativa para ele. Quem manda é o serviço
 `hub-notifier` (`python -m app.notifier`): cruza o evento com as regras, grava as entregas (canal e DM) em
-`hub.notifications` e manda; se a pessoa fechou as DMs, só um aviso no canal do sistema, sem o conteúdo, no máximo um
+`notify.notifications` e manda; se a pessoa fechou as DMs, só um aviso no canal do sistema, sem o conteúdo, no máximo um
 por dia. As regras `queue.dba_stale` lembram, no horário útil (padrão seg a sex, 9h às 18h, `America/Sao_Paulo`), das
 requisições paradas na Fila do DBA há mais de `params.stale_hours` horas úteis; cada uma só volta ao lembrete depois de
 mais esse tanto de horas úteis.
@@ -530,7 +530,7 @@ Tudo pede `can_manage_users` (403 para os outros).
   `deploy`; no máximo 12, com o total em `waiting_total`), `mine` (as últimas requisições dele), `targets` (como em
   `GET /target-databases`) e `events` (os 6 últimos). Reprovada há mais de 30 dias sai do `waiting`.
 - `GET /requests/counts?mine=`: `{counts: {status: n}}`. Status sem requisição não aparece. `awaiting_dba` é a Fila do
-  DBA (a view `hub.dba_queue`, a mesma do `GET /review-queue`): a requisição em `awaiting_dba` que está sendo testada de
+  DBA (a view `flow.dba_queue`, a mesma do `GET /review-queue`): a requisição em `awaiting_dba` que está sendo testada de
   novo (`retesting: true` na requisição) conta em `checking`, e o filtro `GET /requests?status=` segue a mesma regra.
   Assim o menu, a home, a lista e a fila dão o mesmo número.
 

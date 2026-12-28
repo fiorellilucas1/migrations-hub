@@ -51,7 +51,7 @@ def test_schema_do_escopo(client):
 
 
 def test_lista_de_escopos(client):
-    """whitelabel primeiro e depois os escopos cadastrados (hub.scopes)."""
+    """whitelabel primeiro e depois os escopos cadastrados (scope.scopes)."""
     sql(client, "INSERT INTO scopes (name) VALUES ('listado') ON CONFLICT DO NOTHING")
     sql(client, "INSERT INTO scope_schema (scope, main_version, baseline, columns) VALUES ('listado', 1, 'b', '{}') "
                 "ON CONFLICT DO NOTHING")

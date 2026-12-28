@@ -213,7 +213,7 @@ services:
       - ${HUB_BASELINES_DIR:-./db/seed/baselines}:/baselines:ro
     networks: [default, checks]
 
-  # Aplica as versões nos bancos de destino (fila em hub.deployments) e tira o schema dos bancos cadastrados (a v0,
+  # Aplica as versões nos bancos de destino (fila em flow.deployments) e tira o schema dos bancos cadastrados (a v0,
   # que o publisher registra no repositório de changelogs).
   # Mesma imagem do checker (Liquibase). Os bancos são cadastrados na tela de Gestão (aba Bancos), com a senha cifrada
   # no banco do hub (HUB_SECRETS_KEY); banco na máquina ou em outro compose é alcançado por host.docker.internal. A

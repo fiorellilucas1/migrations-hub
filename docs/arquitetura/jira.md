@@ -5,7 +5,7 @@ o Jira, pela API REST v3 (`app/jira_api.py`).
 
 - **Conta de cada pessoa:** Integrações → Jira faz o OAuth 2.0 da Atlassian (3LO, `read:jira-work`,
   `read:jira-user`, `offline_access`; `app/jira_oauth.py`). O hub acha o site da FENG entre os autorizados e guarda
-  em `hub.jira_accounts` o `cloud_id` e os tokens, cifrados com `HUB_SECRETS_KEY`. As chamadas vão para
+  em `auth.jira_accounts` o `cloud_id` e os tokens, cifrados com `HUB_SECRETS_KEY`. As chamadas vão para
   `api.atlassian.com/ex/jira/<cloud_id>` com o token da pessoa: ela só vê o que já enxerga no Jira. O access token
   vale 1 hora; a renovação trava a linha (`FOR UPDATE`) e grava o refresh token novo numa conexão própria, com commit
   na hora, porque ele gira. Refresh recusado apaga a conta e pede para conectar de novo (409).

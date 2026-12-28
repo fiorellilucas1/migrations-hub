@@ -32,9 +32,10 @@ scripts/test.sh
 ```
 - jean 
 
-Reconstruir e subir tudo após atualização (o `--remove-orphans` tira os containers de serviços que mudaram de nome, como o `hub-runner` e o `hub-worker`, que hoje são `hub-checker` e `hub-publisher`): 
+Reconstruir e subir tudo após atualização (o `down` mantém os dados e tira os containers de serviços que mudaram de nome, como o `hub-runner` e o `hub-worker`, que hoje são `hub-checker` e `hub-publisher`): 
 
-docker compose up -d --build --remove-orphans
+docker compose down --remove-orphans
+docker compose up -d --build
 
 conferir: 
 

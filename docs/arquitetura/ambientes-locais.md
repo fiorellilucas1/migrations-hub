@@ -5,7 +5,7 @@ cliente. Uma página não alcança o Docker de quem a abre, então quem faz o tr
 ([`agent/`](../../agent/)): um container que a pessoa liga uma vez, no PC dela.
 
 ```
-tela → hub-api → hub.local_jobs ← agente (no PC) → Docker do PC → Postgres em 127.0.0.1
+tela → hub-api → local.local_jobs ← agente (no PC) → Docker do PC → Postgres em 127.0.0.1
 ```
 
 É sempre o agente que chama o hub, a cada 2 s. O hub nunca conecta no PC, e nenhuma porta é aberta para fora.

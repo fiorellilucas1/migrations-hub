@@ -143,3 +143,6 @@ databaseChangeLog:
   - include:
       file: changes/0047_checker_e_publisher.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0048_schemas.sql
+      relativeToChangelogFile: true

@@ -139,7 +139,8 @@ docker compose exec -e HUB_COOKIE_SECURE=false hub-api pytest
 2. Escreva em SQL formatado do Liquibase, com `--changeset hub:0006-<slug>` e `--rollback`.
 3. Inclua o arquivo no fim de [`db.changelog-master.yaml`](../db/changelog/db.changelog-master.yaml).
 4. Nunca edite um changeset já aplicado. O Liquibase recusa por checksum, e o `scripts/check-hub-changelog.sh` testa isso.
-5. Tabela nova ganha um `COMMENT ON TABLE` na mesma migration. Depois, gere de novo o ERD em [Banco do hub](arquitetura/banco.md) (tabela nova também entra num domínio do `scripts/diagrams/erd.py`).
+5. Tabela nova ganha um `COMMENT ON TABLE` na mesma migration. Depois, gere de novo o ERD em [Banco do hub](arquitetura/banco.md) (tabela nova também entra em `SCHEMAS`, no `scripts/diagrams/erd.py`).
+6. Tabela nova vai no schema do assunto dela ([Banco do hub](arquitetura/banco.md)), com nome que não existe em nenhum outro, e com `GRANT` para o `hub_app`. Schema novo precisa de `GRANT USAGE` e entra em `SCHEMAS`, no [`db.py`](../backend/app/db.py). O corpo de função cita o schema das tabelas (`flow.releases`): o texto não acompanha o `search_path`.
 
 **Convenções:**
 - nomes em inglês, tabelas em `snake_case` e no plural;
@@ -165,10 +166,10 @@ npx @redocly/cli@1.25.0 lint api/openapi.yaml
 O lint fica em [`backend/app/checker/lint.py`](../backend/app/checker/lint.py). O nível de cada regra é lido do banco a cada check ([`lint_rules.py`](../backend/app/lint_rules.py)) e muda em Gestão → Linter. São três partes:
 
 - **[Squawk](https://squawkhq.com)**, um linter de migrations do Postgres. O binário entra na imagem do checker ([`liquibase.Dockerfile`](../backend/liquibase.Dockerfile)) com versão fixa (`SQUAWK_VERSION`) e o sha256 do release conferido no build. Roda pela entrada padrão, com saída JSON, `--pg-version` do `check-db` e `--assume-in-transaction` (o Liquibase aplica cada changeset numa transação, então o Squawk entende a tabela criada na mesma migration). Sem essa flag quando o SQL tem `CONCURRENTLY`, que roda fora de transação.
-  - `GROUPS`, em `lint_rules.py`: o catálogo, com o grupo, o texto da tela e o nível de fábrica de cada regra. `hub.lint_levels` só guarda o que foi mudado.
+  - `GROUPS`, em `lint_rules.py`: o catálogo, com o grupo, o texto da tela e o nível de fábrica de cada regra. `lint.lint_levels` só guarda o que foi mudado.
   - `ALLOWED`: os níveis das regras travadas (`irreversible` e `syntax-error`).
 - **`irreversible`**, regra própria por regex. Fica porque é ela que liga a confirmação na aprovação (`acknowledge_irreversible`).
-- **Regras da casa** (`hub.lint_house_rules`), no motor [`house.py`](../backend/app/checker/house.py): lê os objetos do SQL (com tipo de coluna, chave primária, comentário e restrição sem nome) e confere as regras montadas na tela (`params`) e as de expressão regular (`pattern`). Para uma conferência nova: `KINDS` e `guided_problem` em `house.py`, a frase e o exemplo em [`lint_guided.py`](../backend/app/lint_guided.py), `CHECKS` em `web/src/lint.ts`, o `kind` em `schemas.py`, no contrato e no CHECK da tabela. Um teste confere que o exemplo de cada uma passa e acusa de verdade. Roda num processo à parte, com 2 s por regra, porque a expressão regular é escrita por uma pessoa. A tela de requisição e a prévia do MCP usam o mesmo motor ([`standards.py`](../backend/app/standards.py)); o nome sugerido no guiado sai do padrão em `web/src/standards.ts`.
+- **Regras da casa** (`lint.lint_house_rules`), no motor [`house.py`](../backend/app/checker/house.py): lê os objetos do SQL (com tipo de coluna, chave primária, comentário e restrição sem nome) e confere as regras montadas na tela (`params`) e as de expressão regular (`pattern`). Para uma conferência nova: `KINDS` e `guided_problem` em `house.py`, a frase e o exemplo em [`lint_guided.py`](../backend/app/lint_guided.py), `CHECKS` em `web/src/lint.ts`, o `kind` em `schemas.py`, no contrato e no CHECK da tabela. Um teste confere que o exemplo de cada uma passa e acusa de verdade. Roda num processo à parte, com 2 s por regra, porque a expressão regular é escrita por uma pessoa. A tela de requisição e a prévia do MCP usam o mesmo motor ([`standards.py`](../backend/app/standards.py)); o nome sugerido no guiado sai do padrão em `web/src/standards.ts`.
 
 Se o Squawk ou uma regra da casa não rodar, o check termina em `error` (problema do hub, não reprova), no passo lint, com o nome da regra no log.
 

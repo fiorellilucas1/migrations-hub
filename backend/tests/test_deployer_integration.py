@@ -17,6 +17,7 @@ from psycopg import sql as psql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.db import CONN_OPTIONS
 from app.deployer import targets
 from app.deployer.run import DeployerConfig, deploy_one, labels_for, recover_interrupted
 from app.generation import generate
@@ -39,7 +40,7 @@ def admin_conn():
 @pytest.fixture()
 def hub():
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                         options="-c search_path=hub") as c:
+                         options=CONN_OPTIONS) as c:
         yield c
 
 

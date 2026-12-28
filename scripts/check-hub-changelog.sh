@@ -22,7 +22,7 @@ lb() {  # $1 = pasta do changelog; resto = comando do Liquibase
     -e LIQUIBASE_COMMAND_USERNAME=postgres -e LIQUIBASE_COMMAND_PASSWORD="$pass" \
     hub-migrate "$@" --url=jdbc:postgresql://$pg:5432/$DB
 }
-schema_exists() { echo "SELECT count(*) FROM pg_namespace WHERE nspname = 'hub';" | psql_db $DB; }
+schemas() { echo "SELECT count(*) FROM pg_namespace WHERE nspname IN ('hub', 'auth', 'scope', 'flow', 'lint', 'drift', 'notify', 'local');" | psql_db $DB; }
 
 cp -r db/changelog "$work/original"
 chmod -R a+rX "$work"
@@ -43,13 +43,13 @@ grep -q 'Run:  *0' "$work/u2.log" || { cat "$work/u2.log"; fail "segundo update 
 
 echo "== rollback de tudo"
 lb "$work/original" rollback-count --count="$n" > "$work/rb.log" 2>&1 || { cat "$work/rb.log"; fail "rollback"; }
-[ "$(schema_exists)" = "0" ] || fail "schema hub continua existindo depois do rollback"
+[ "$(schemas)" = "0" ] || fail "sobrou schema do hub depois do rollback"
 roles=$(echo "SELECT count(*) FROM pg_roles WHERE rolname = 'hub_app';" | psql_db $DB)
 [ "$roles" = "0" ] || fail "papel hub_app continua depois do rollback"
 
 echo "== reaplica depois do rollback"
 lb "$work/original" update > "$work/u3.log" 2>&1 || { cat "$work/u3.log"; fail "reaplicar"; }
-[ "$(schema_exists)" = "1" ] || fail "schema hub não voltou"
+[ "$(schemas)" = "8" ] || fail "os 8 schemas do hub não voltaram"
 
 echo "== editar changeset já aplicado é recusado"
 cp -r "$work/original" "$work/edited"

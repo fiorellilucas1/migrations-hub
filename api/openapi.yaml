@@ -5,13 +5,13 @@ info:
   description: |
     API do hub de migrations, usada pelo front. Contrato escrito antes da implementação.
 
-    - JSON em snake_case, com os mesmos nomes das tabelas do schema `hub`.
+    - JSON em snake_case, com os mesmos nomes das colunas do banco do hub.
     - Erros no formato `application/problem+json` (RFC 9457).
     - Listas paginadas por cursor: `limit` e `cursor`, resposta com `items` e `next_cursor`.
     - Autenticação: login com GitHub (GitHub App), só para saber quem é a pessoa. O hub
       não guarda token do GitHub de ninguém. Depois do login, o hub emite a própria sessão num cookie
       `hub_session` (HttpOnly, Secure, SameSite=Strict, 8 h). Só entra quem é membro ativo da org do
-      GitHub (`HUB_GITHUB_ORG`) e está ativo em `hub.users`: o cadastro é feito pelo DBA. Durante a
+      GitHub (`HUB_GITHUB_ORG`) e está ativo em `auth.users`: o cadastro é feito pelo DBA. Durante a
       sessão, a filiação é reconferida a cada poucos minutos com a credencial do próprio GitHub App;
       quem sai da org ou é desativado passa a receber 403. Não há
       usuário e senha nem cadastro pelo login. Em `HUB_AUTH_MODE=dev` (local e testes), o login entra
@@ -117,7 +117,7 @@ paths:
             Location:
               schema: { type: string, format: uri }
         "403":
-          description: "Modo dev: o usuário configurado não está cadastrado em `hub.users` ou está inativo."
+          description: "Modo dev: o usuário configurado não está cadastrado em `auth.users` ou está inativo."
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -160,10 +160,10 @@ paths:
         Só em `HUB_AUTH_MODE=github`. Confere o `state` contra o cookie `hub_oauth_state`, troca o `code`
         pelo token do GitHub, lê a identidade da pessoa (`GET /user`) e confere se ela é membro ativo da
         org `HUB_GITHUB_ORG` (`GET /user/memberships/orgs/{org}`). O token é descartado. Procura o
-        usuário por `github_id` em `hub.users` e atualiza `github_login` e `name` se mudaram. Se tudo
+        usuário por `github_id` em `auth.users` e atualiza `github_login` e `name` se mudaram. Se tudo
         confere, cria a sessão e redireciona para o front. Senão, redireciona para
         `/login?erro=<motivo>`: `state` (state ausente ou diferente), `github` (o GitHub recusou ou não
-        respondeu), `fora_da_org` ou `inativo`. Quem é membro da org e ainda não está em `hub.users` é
+        respondeu), `fora_da_org` ou `inativo`. Quem é membro da org e ainda não está em `auth.users` é
         criado como leitor (`role: viewer`) e entra.
       security: []
       parameters:
@@ -193,7 +193,7 @@ paths:
       summary: Entrar como o usuário inicial
       description: |
         O usuário inicial (`hub-inicial`, todas as permissões) não tem conta no GitHub nem senha: entra por este
-        caminho, que só funciona enquanto ele existir e estiver ativo em `hub.users`. Não tem segredo: enquanto
+        caminho, que só funciona enquanto ele existir e estiver ativo em `auth.users`. Não tem segredo: enquanto
         ele existir, quem conhece o caminho entra como ele. Serve para configurar o pessoal numa instalação nova;
         depois, exclua o usuário. Sem ele (ou desativado): redireciona para `/login?erro=inicial`. Cada uso vai
         para o log da API. Funciona nos dois modos de login.
@@ -712,7 +712,7 @@ paths:
       description: |
         Confere o `state` contra o cookie `hub_discord_state` (é ele que diz quem está vinculando: o cookie de
         sessão, Strict, não volta numa navegação vinda do Discord), troca o `code`, lê o ID da conta
-        (`GET /users/@me`) e grava em `hub.users`. O token do Discord é descartado. Sempre redireciona para
+        (`GET /users/@me`) e grava em `auth.users`. O token do Discord é descartado. Sempre redireciona para
         `/integrar?discord=<ok|cancelado|state|erro|em_uso>` (`em_uso`: a conta já está vinculada a outra pessoa).
       security: []
       parameters:
@@ -753,7 +753,7 @@ paths:
       summary: Retorno da Atlassian depois de conectar o Jira
       description: |
         Confere o `state` contra o cookie `hub_jira_state`, troca o `code`, acha o site do Jira da FENG entre os
-        autorizados e grava a conta em `hub.jira_accounts` (tokens cifrados). Sempre redireciona para
+        autorizados e grava a conta em `auth.jira_accounts` (tokens cifrados). Sempre redireciona para
         `/integrar?aba=jira&jira=<ok|cancelado|state|sem_acesso|erro>` (`sem_acesso`: a conta não tem o Jira da FENG).
       security: []
       parameters:
@@ -851,7 +851,7 @@ paths:
       summary: Mudar permissões de vários usuários
       description: |
         Só gestor. Tudo numa transação: se uma mudança é recusada, nenhuma é gravada. Cada campo que mudou fica
-        no histórico (`hub.user_permission_changes`). Recusa (400): leitor com permissão de escrita, aprovar sem
+        no histórico (`auth.user_permission_changes`). Recusa (400): leitor com permissão de escrita, aprovar sem
         ser DBA, o gestor tirando o próprio acesso de gestor ou se desativando, o mesmo usuário duas vezes.
       requestBody:
         required: true
@@ -936,7 +936,7 @@ paths:
       summary: Mudar cargo
       description: |
         Só gestor. Muda o nome (só dos criados) e as permissões. As permissões novas valem na hora para todo mundo
-        que tem o cargo, cada campo no histórico de cada pessoa (`hub.user_permission_changes`).
+        que tem o cargo, cada campo no histórico de cada pessoa (`auth.user_permission_changes`).
       requestBody:
         required: true
         content:
@@ -987,7 +987,7 @@ paths:
       description: |
         Só gestor. Tudo ou nada. Vale para os próximos checks; os já feitos não mudam. `irreversible` não aceita `off`
         (é ela que pede a confirmação do DBA) e `syntax-error` só aceita `error` (400). Cada mudança fica em
-        `hub.lint_rule_changes`.
+        `lint.lint_rule_changes`.
       requestBody:
         required: true
         content:
@@ -1071,7 +1071,7 @@ paths:
       tags: [lint]
       operationId: deleteHouseRule
       summary: Apagar regra da casa
-      description: Só gestor. O histórico da regra continua em `hub.lint_rule_changes`.
+      description: Só gestor. O histórico da regra continua em `lint.lint_rule_changes`.
       responses:
         "204": { description: Apagada. }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2323,7 +2323,7 @@ paths:
       tags: [versions]
       operationId: listAppliedMigrations
       summary: Migrations aplicadas num banco
-      description: Vem da view `hub.applied_migrations`.
+      description: Vem da view `flow.applied_migrations`.
       responses:
         "200":
           description: Migrations aplicadas, da maior versão para a menor.
@@ -3089,7 +3089,7 @@ components:
           properties:
             github_id: { type: integer, format: int64 }
             role: { $ref: "#/components/schemas/Role" }
-            cargo: { type: string, description: Chave do cargo (`hub.cargos`). }
+            cargo: { type: string, description: Chave do cargo (`auth.cargos`). }
             can_create: { type: boolean }
             can_merge: { type: boolean }
             can_approve: { type: boolean }

@@ -11,11 +11,13 @@ import pytest
 from psycopg import errors
 from psycopg.rows import dict_row
 
+from app.db import CONN_OPTIONS, SCHEMAS
+
 
 @pytest.fixture()
 def db():
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], row_factory=dict_row,
-                         options="-c search_path=hub") as conn:
+                         options=CONN_OPTIONS) as conn:
         yield conn
         conn.rollback()
 
@@ -202,11 +204,42 @@ def test_deployments_e_applied_migrations(db, base):
 # --- permissões dos serviços (hub_app) -------------------------------------
 
 def test_hub_app_enxerga_tudo(db):
-    """Os serviços entram como membros do hub_app: tabela, view ou sequência nova sem GRANT quebraria em produção.
-    Sequências de coluna identity não precisam de permissão própria."""
-    sem_leitura = db.execute("""SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'hub'::regnamespace
-                                AND c.relkind IN ('r', 'v') AND NOT has_table_privilege('hub_app', c.oid, 'SELECT')""").fetchall()
-    sem_nextval = db.execute("""SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'hub'::regnamespace
+    """Os serviços entram como membros do hub_app: schema, tabela, view ou sequência nova sem GRANT quebraria em
+    produção. Sequências de coluna identity não precisam de permissão própria."""
+    schemas = list(SCHEMAS)
+    sem_uso = [s for s in schemas if not one(db, "SELECT has_schema_privilege('hub_app', %s, 'USAGE') AS ok", (s,))["ok"]]
+    sem_leitura = db.execute("""SELECT c.oid::regclass::text AS name FROM pg_class c
+                                WHERE c.relnamespace::regnamespace::text = ANY(%s) AND c.relkind IN ('r', 'v')
+                                AND NOT has_table_privilege('hub_app', c.oid, 'SELECT')""", (schemas,)).fetchall()
+    sem_nextval = db.execute("""SELECT c.oid::regclass::text AS name FROM pg_class c
+                                WHERE c.relnamespace::regnamespace::text = ANY(%s)
                                 AND c.relkind = 'S' AND CASE WHEN c.relkind = 'S' THEN NOT has_sequence_privilege('hub_app', c.oid, 'USAGE') END
-                                AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'i')""").fetchall()
-    assert sem_leitura == [] and sem_nextval == []
+                                AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'i')""",
+                             (schemas,)).fetchall()
+    assert sem_uso == [] and sem_leitura == [] and sem_nextval == []
+
+
+# --- schemas (um por assunto) ----------------------------------------------
+
+def test_search_path_tem_todos_os_schemas(db):
+    """As consultas citam a tabela sem o schema: um schema fora do SCHEMAS (app/db.py) deixaria as tabelas dele
+    invisíveis para os serviços. O public é só do Liquibase (databasechangelog)."""
+    no_banco = {r["s"] for r in db.execute("""SELECT nspname AS s FROM pg_namespace
+                                             WHERE nspname NOT LIKE 'pg\\_%' AND nspname NOT IN ('information_schema', 'public')""")}
+    assert no_banco == set(SCHEMAS)
+
+
+def test_nome_de_tabela_nao_se_repete_entre_schemas(db):
+    """Com o mesmo nome em dois schemas, a consulta pegaria o primeiro do search_path, sem avisar."""
+    repetidos = db.execute("""SELECT relname, count(*) FROM pg_class
+                              WHERE relnamespace::regnamespace::text = ANY(%s) AND relkind IN ('r', 'v', 'S')
+                              GROUP BY relname HAVING count(*) > 1""", (list(SCHEMAS),)).fetchall()
+    assert repetidos == []
+
+
+def test_funcoes_acham_as_tabelas_sem_search_path(db, base):
+    """O corpo das funções é texto e não acompanha uma tabela que muda de schema: tem que citar o schema dela."""
+    db.execute("SET LOCAL search_path = ''")
+    r = one(db, "SELECT flow.check_batch_status(%s) AS c, flow.release_label(-1) AS r, flow.target_version(%s) AS t",
+            (base["mig"], base["tdb"]))
+    assert r == {"c": None, "r": None, "t": None}

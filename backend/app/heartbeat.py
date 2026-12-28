@@ -19,6 +19,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from .db import CONN_OPTIONS
+
 log = logging.getLogger("hub.heartbeat")
 
 UPSERT = """
@@ -88,7 +90,7 @@ class Heartbeat:
         while not self._stop.is_set():
             try:
                 if conn is None or conn.closed:
-                    conn = psycopg.connect(self.dsn, autocommit=True, options="-c search_path=hub")
+                    conn = psycopg.connect(self.dsn, autocommit=True, options=CONN_OPTIONS)
                 self._write(conn)
                 if not forgot:
                     conn.execute(FORGET_OLD, (self.service, self.instance))

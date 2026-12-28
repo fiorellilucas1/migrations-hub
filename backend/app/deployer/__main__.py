@@ -9,6 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .. import heartbeat
+from ..db import CONN_OPTIONS
 from ..git import make_provider
 from . import drift_job
 from .run import DeployerConfig, deploy_one, recover_interrupted
@@ -22,7 +23,7 @@ def main() -> None:
     cfg = DeployerConfig.from_env()
     provider = make_provider()
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
-                         options="-c search_path=hub") as hub:
+                         options=CONN_OPTIONS) as hub:
         if n := recover_interrupted(hub):
             log.warning("%s deploy(s) interrompido(s) marcados como failed", n)
         rcfg = drift_job.checker_config()
