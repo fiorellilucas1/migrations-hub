@@ -255,8 +255,8 @@ services:
       - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro
       - ${HUB_BASELINES_DIR:-./db/seed/baselines}:/baselines:ro
 
-  # Só para montar a imagem do agente dos ambientes locais: `docker compose build hub-agente`. Quem roda é cada pessoa,
-  # no PC dela, com o comando da tela Ambientes locais.
+  # Só para montar no seu PC uma imagem do agente em teste: `docker compose build hub-agente`. A que as pessoas rodam é a
+  # publicada pelo GitHub Actions (.github/workflows/agente.yml).
   hub-agente:
     build: agent
     image: ${HUB_LOCAL_AGENT_IMAGE:-hub-agente:latest}
