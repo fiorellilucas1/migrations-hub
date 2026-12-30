@@ -15,9 +15,9 @@ Algumas operações do modo guiado precisam saber como a coluna está antes da m
 Com a fila de checks vazia, o checker pega cada escopo (os cadastrados em `scope.scopes` e os de requisições) sem estado em dia, monta ou reaproveita o modelo do escopo (v0 + versões até a vN, ver [Escopos cadastrados e v0](escopos-e-versoes.md#escopos-cadastrados-e-v0)), lê o `pg_catalog` dele e grava em `scope.scope_schema`, com a versão da `main`:
 
 - `columns`: `{"schema.tabela.coluna": {type, default, nullable, identity, pk, pos}}`;
-- `objects`: `{indexes, foreign_keys, sequences}`.
+- `objects`: `{indexes, foreign_keys, sequences, schema_order}`.
 
-Refaz quando a `main` muda, quando a baseline do escopo é trocada e uma vez por dia (`HUB_DIAGRAM_INTERVAL_HOURS`); se falhar, tenta de novo em 60 s. O mesmo estado alimenta o modo guiado do front (`GET /scopes/{escopo}/schema`), que navega por schemas, tabelas e colunas e aplica por cima as operações da própria requisição, e a tela Diagramas, que não tem coletor nem processo próprio.
+Refaz quando a `main` muda, quando a baseline do escopo é trocada e uma vez por dia (`HUB_DIAGRAM_INTERVAL_HOURS`); se falhar, tenta de novo em 60 s. O mesmo estado alimenta o modo guiado do front (`GET /scopes/{escopo}/schema`), que navega por schemas, tabelas e colunas e aplica por cima as operações da própria requisição, e a tela [Diagramas](diagramas.md), que não tem coletor nem processo próprio.
 
 Na criação e na correção, a API pega desse estado só as colunas que as operações citam e guarda em `requests.schema_facts` (com `schema_version`). A geração continua pura: recebe os fatos. O publisher e o detalhe geram com os fatos guardados, então o arquivo publicado é o mesmo da criação.
 

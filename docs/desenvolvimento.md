@@ -46,6 +46,7 @@ web/                        front (React + Vite + TypeScript)
   src/api.ts                chamadas à API, erros problem+json viram mensagem
   src/pages/                Requisições, Nova, Corrigir, Detalhe, Fila do DBA, Versões, Uma versão, Bancos, Detalhe do banco (linha do tempo)
   src/components/guided/    construtor da requisição: catálogo das operações do modo guiado e a tela em 3 colunas
+  src/diagram/              tela Diagramas: modelo, posições e cores (funções puras) e o palco em SVG
   src/components/           HoldButton (segurar para confirmar), Tabs, Code (SQL e diff com cores), CheckerLog, CheckRunView, DecisionForm
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api

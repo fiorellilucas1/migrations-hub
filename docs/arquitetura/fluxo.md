@@ -62,11 +62,12 @@ sequenceDiagram
     end
     rect rgba(232, 89, 12, 0.12)
         Note over P,DC: 4b. Estado do schema por escopo (checker com a fila vazia)
-        CHK->>DB: escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova
+        CHK->>DB: escopos (cadastrados e de requisições) sem estado, com a main mudada, com v0 nova ou lidos há mais de 24 h (rotina diária dos Diagramas)
         CHK->>GIT: git show main:baselines/#lt;escopo#gt;.sql (a v0) e os arquivos das versões
         CHK->>CDB: baseline_#lt;sha#gt; (a v0) → main_#lt;escopo#gt;_#lt;v0#gt;_v#lt;N#gt;: liquibase update (whitelabel or #lt;cliente#gt;)
         CHK->>CDB: lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências
         CHK->>DB: UPSERT scope_schema (columns, objects, main_version)
+        P->>API: tela Diagramas: GET /scopes/#123;escopo#125;/schema (tabelas e FKs)
     end
     rect rgba(156, 54, 181, 0.12)
         Note over P,DC: 5. Revisão do DBA

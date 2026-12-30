@@ -135,7 +135,7 @@ reaproveitam o que ficou pronto.
 
 - **Não é uma tabela de fila:** só com a fila de checks vazia, o checker procura escopos (os cadastrados e os de
   requisições) sem linha em `scope_schema` ou com `main_version` diferente da `main` atual (`stale_scopes`).
-- **Rotina diária (Diagramas):** entram também, por último, os escopos lidos há mais de `HUB_DIAGRAM_INTERVAL_HOURS`
+- **Rotina diária ([Diagramas](diagramas.md)):** entram também, por último, os escopos lidos há mais de `HUB_DIAGRAM_INTERVAL_HOURS`
   (padrão 24; 0 desliga), mesmo sem versão nova.
 - **Trabalho:** um escopo por volta: monta ou reaproveita o modelo (v0 + versões), lê o `pg_catalog` e faz o `UPSERT`
   em `scope_schema`. Guarda também a ordem em que cada schema apareceu (`objects.schema_order`): é dela que sai a cor

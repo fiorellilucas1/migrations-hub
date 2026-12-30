@@ -158,12 +158,12 @@
 <line class="arrow" x1="1215" y1="474" x2="1215" y2="478" marker-end="url(#h)"/>
 <text class="note" x="20" y="590">Se a requisição já tem um commit mais novo, o resultado é gravado, mas não muda o status. O check_run guarda os passos, o SQL, o lint, os avisos, o diff, o log e quem disparou (requested_by).</text>
 <text class="ht" x="20" y="636">Com a fila vazia: estado do schema por escopo</text>
-<text class="note" x="380" y="636">(um escopo por volta; refaz quando a main muda ou o escopo ganha a v0; se falhar, tenta de novo em 60 s)</text>
+<text class="note" x="380" y="636">(um escopo por volta; refaz quando a main muda, o escopo ganha a v0 e uma vez por dia; se falhar, tenta de novo em 60 s)</text>
 <rect class="box" x="20" y="652" width="330" height="96" rx="12"/>
 <text class="num" x="36" y="676">1</text><text class="ht" x="52" y="676">Escopos desatualizados</text>
 <text class="ln" x="36" y="700">escopos cadastrados + os das requisições</text>
 <text class="ln" x="36" y="718">sem linha em <tspan class="mono">scope_schema</tspan> ou com</text>
-<text class="ln" x="36" y="736">outra versão da <tspan class="mono">main</tspan></text>
+<text class="ln" x="36" y="736">outra <tspan class="mono">main</tspan>, ou lidos há mais de 24 h</text>
 <rect class="box" x="380" y="652" width="330" height="96" rx="12"/>
 <text class="num" x="396" y="676">2</text><text class="ht" x="412" y="676">Modelo do escopo</text>
 <text class="ln mono" x="396" y="700" font-size="11">main_&lt;escopo&gt;_&lt;v0&gt;_v&lt;N&gt;</text>
@@ -177,9 +177,9 @@
 <text class="num" x="1116" y="676">4</text><text class="ht" x="1132" y="676">Gravar</text>
 <text class="ln" x="1116" y="700">UPSERT <tspan class="mono">scope_schema</tspan> (columns, objects,</text>
 <text class="ln" x="1116" y="718">main_version); o modelo fica para os checks</text>
-<text class="muted" x="1116" y="736">é o schema do editor e do MCP</text>
+<text class="muted" x="1116" y="736">é o schema do editor, do MCP e dos Diagramas</text>
 <line class="arrow" x1="350" y1="700" x2="376" y2="700" marker-end="url(#h)"/>
 <line class="arrow" x1="710" y1="700" x2="736" y2="700" marker-end="url(#h)"/>
 <line class="arrow" x1="1070" y1="700" x2="1096" y2="700" marker-end="url(#h)"/>
-<text class="note" x="20" y="780">Esse estado dá os fatos das colunas para a geração (default anterior, nulabilidade antes da PK) e o schema que o modo guiado e o MCP mostram (GET /scopes/{escopo}/schema).</text>
+<text class="note" x="20" y="780">Esse estado dá os fatos das colunas para a geração (default anterior, nulabilidade antes da PK) e o schema que o modo guiado, o MCP e os Diagramas mostram (GET /scopes/{escopo}/schema).</text>
 </svg>
