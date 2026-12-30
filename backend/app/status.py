@@ -53,13 +53,28 @@ def _state(beat: dict | None) -> str:
     return "working"
 
 
-def _base(service: str, beat: dict | None) -> dict[str, Any]:
+def _main(beats: list[dict]) -> dict | None:
+    """A instância que representa o serviço no cartão: a primeira trabalhando, ou a mais antiga."""
+    return next((b for b in beats if _state(b) == "working"), beats[0] if beats else None)
+
+
+def _refs(beats: list[dict], activity: str, key: str) -> list[int]:
+    """O que as instâncias estão fazendo agora: os ids em `ref[key]` das que estão em `activity`."""
+    return [b["ref"][key] for b in beats if b["activity"] == activity and b["ref"].get(key)]
+
+
+def _base(service: str, conn: Connection, beats: list[dict]) -> dict[str, Any]:
+    beat = _main(beats)
+    instances = [{"instance": b["instance"], "state": _state(b), "started_at": b["started_at"],
+                  "seen_at": b["seen_at"], "now": NOW[service](conn, b)} for b in beats]
     return {
         "service": service, "state": _state(beat),
+        "instances": instances,
         "instance": beat["instance"] if beat else None,
         "started_at": beat["started_at"] if beat else None,
         "seen_at": beat["seen_at"] if beat else None,
-        "now": None, "queue_count": 0, "queue": [], "recent": [], "history": [],
+        "now": next((i["now"] for i, b in zip(instances, beats) if b is beat), None),
+        "queue_count": 0, "queue": [], "recent": [], "history": [],
         "avg_seconds": None, "last_24h": None, "last_hour": None, "attention": [], "last_release": None,
     }
 
@@ -72,10 +87,8 @@ def _history(rows: list[dict]) -> list[dict[str, Any]]:
 
 # --- checker ------------------------------------------------------------------
 
-def _checker(conn: Connection, beat: dict | None) -> dict[str, Any]:
-    out = _base("checker", beat)
-    activity, ref = (beat["activity"], beat["ref"]) if beat else ("idle", {})
-
+def _checker_now(conn: Connection, beat: dict) -> dict[str, Any] | None:
+    activity, ref = beat["activity"], beat["ref"]
     if activity == "check" and ref.get("check_run_id"):
         c = conn.execute(
             """SELECT cr.status, cr.progress, cr.result, cr.started_at, cr.scope, m.commit_sha,
@@ -86,7 +99,7 @@ def _checker(conn: Connection, beat: dict | None) -> dict[str, Any]:
         if c:
             steps = c["progress"] if c["status"] == "running" else (c["result"] or {}).get("steps") or []
             done = {s["name"]: s for s in steps}
-            out["now"] = {
+            return {
                 "kind": "check", "since": c["started_at"] or beat["activity_since"],
                 "title": f"#{c['request_id']} {c['title']}",
                 "detail": _who(c["scope"] or c["request_scope"], c["github_login"], f"commit {c['commit_sha'][:7]}"),
@@ -95,11 +108,14 @@ def _checker(conn: Connection, beat: dict | None) -> dict[str, Any]:
                                 None if c["status"] == "running" else "-"),
             }
     elif activity == "schema" and ref.get("scope"):
-        out["now"] = {"kind": "schema", "since": beat["activity_since"],
-                      "title": f"Estado do schema de {ref['scope']}",
-                      "detail": "a fila de checks está vazia: monta o modelo do escopo e lê o schema",
-                      "request_id": None, "branch": None, "deploy": None, "steps": []}
+        return {"kind": "schema", "since": beat["activity_since"], "title": f"Estado do schema de {ref['scope']}",
+                "detail": "a fila de checks está vazia: monta o modelo do escopo e lê o schema",
+                "request_id": None, "branch": None, "deploy": None, "steps": []}
+    return None
 
+
+def _checker(conn: Connection, beats: list[dict]) -> dict[str, Any]:
+    out = _base("checker", conn, beats)
     checks = conn.execute(
         """SELECT cr.created_at, cr.scope, r.id AS request_id, r.title, r.scope AS request_scope, r.status,
                   u.github_login, count(*) OVER () AS total
@@ -129,11 +145,9 @@ def _checker(conn: Connection, beat: dict | None) -> dict[str, Any]:
 
 # --- publisher ------------------------------------------------------------------
 
-def _publisher(conn: Connection, beat: dict | None) -> dict[str, Any]:
-    out = _base("publisher", beat)
-    activity, ref = (beat["activity"], beat["ref"]) if beat else ("idle", {})
-    publishing = ref.get("request_id") if activity == "publish" else None
-
+def _publisher_now(conn: Connection, beat: dict) -> dict[str, Any] | None:
+    ref = beat["ref"]
+    publishing = ref.get("request_id") if beat["activity"] == "publish" else None
     if publishing:
         r = conn.execute("""SELECT r.id, r.title, r.scope, r.branch, u.github_login FROM requests r
                             JOIN users u ON u.id = r.requester_id WHERE r.id = %s""", (publishing,)).fetchone()
@@ -141,17 +155,23 @@ def _publisher(conn: Connection, beat: dict | None) -> dict[str, Any]:
             step = ref.get("step")
             keys = [k for k, _ in PUBLISH_STEPS]
             done = {k: {"status": "passed"} for k in keys[:keys.index(step)]} if step in keys else {}
-            out["now"] = {
+            return {
                 "kind": "publish", "since": beat["activity_since"], "title": f"#{r['id']} {r['title']}",
                 "detail": _who(r["scope"], f"commit no nome de {r['github_login']}"),
                 "request_id": r["id"], "deploy": None,
                 "branch": r["branch"] or f"migration/{r['id']}-{slugify(r['title'])}",
                 "steps": _steps(PUBLISH_STEPS, done, step if step in keys else "-"),
             }
+    return None
+
+
+def _publisher(conn: Connection, beats: list[dict]) -> dict[str, Any]:
+    out = _base("publisher", conn, beats)
+    publishing = _refs(beats, "publish", "request_id")
     rows = conn.execute(
         """SELECT r.id, r.title, r.scope, r.updated_at, r.publish_error, u.github_login, count(*) OVER () AS total
            FROM requests r JOIN users u ON u.id = r.requester_id
-           WHERE r.status = 'awaiting_publish' AND r.id IS DISTINCT FROM %s
+           WHERE r.status = 'awaiting_publish' AND r.id <> ALL(%s::bigint[])
            ORDER BY r.updated_at, r.id LIMIT %s""", (publishing, QUEUE_LIMIT)).fetchall()
     out["queue_count"] = rows[0]["total"] if rows else 0
     out["queue"] = [{"kind": "publish", "title": f"#{r['id']} {r['title']}",
@@ -215,24 +235,27 @@ def _deploy_now(conn: Connection, beat: dict, deployment_id: int) -> dict[str, A
     }
 
 
-def _deployer(conn: Connection, beat: dict | None) -> dict[str, Any]:
-    out = _base("deployer", beat)
-    activity, ref = (beat["activity"], beat["ref"]) if beat else ("idle", {})
-    current_batch = None
+def _deployer_now(conn: Connection, beat: dict) -> dict[str, Any] | None:
+    activity, ref = beat["activity"], beat["ref"]
     if activity == "deploy" and ref.get("deployment_id"):
-        out["now"] = _deploy_now(conn, beat, ref["deployment_id"])
-        current_batch = conn.execute(f"SELECT {BATCH} FROM deployments d WHERE d.id = %s",
-                                     (ref["deployment_id"],)).fetchone()
-    elif activity in ("drift_check", "drift_fix") and ref.get("target_database_id"):
+        return _deploy_now(conn, beat, ref["deployment_id"])
+    if activity in ("drift_check", "drift_fix") and ref.get("target_database_id"):
         t = conn.execute("SELECT client, environment FROM target_databases WHERE id = %s",
                          (ref["target_database_id"],)).fetchone()
         if t:
             fixing = activity == "drift_fix"
-            out["now"] = {"kind": activity, "since": beat["activity_since"],
-                          "title": f"{'Corrigindo' if fixing else 'Comparando'} o drift de {_target(t)}",
-                          "detail": ("a correção aprovada pelo DBA, testada na cópia antes" if fixing
-                                     else "o schema do banco contra o esperado (a v0 e as versões aplicadas)"),
-                          "request_id": None, "branch": None, "deploy": None, "steps": []}
+            return {"kind": activity, "since": beat["activity_since"],
+                    "title": f"{'Corrigindo' if fixing else 'Comparando'} o drift de {_target(t)}",
+                    "detail": ("a correção aprovada pelo DBA, testada na cópia antes" if fixing
+                               else "o schema do banco contra o esperado (a v0 e as versões aplicadas)"),
+                    "request_id": None, "branch": None, "deploy": None, "steps": []}
+    return None
+
+
+def _deployer(conn: Connection, beats: list[dict]) -> dict[str, Any]:
+    out = _base("deployer", conn, beats)
+    current = conn.execute(f"SELECT {BATCH} FROM deployments d WHERE d.id = ANY(%s::bigint[])",
+                           (_refs(beats, "deploy", "deployment_id"),)).fetchall()
 
     batches = conn.execute(
         f"""SELECT {BATCH}, t.client, t.environment, u.github_login, count(*) AS n,
@@ -243,7 +266,8 @@ def _deployer(conn: Connection, beat: dict | None) -> dict[str, Any]:
             WHERE d.status = 'queued'
             GROUP BY {BATCH}, t.client, t.environment, u.github_login ORDER BY min(d.id)""").fetchall()
     key = (lambda b: (b["target_database_id"], b["created_at"], b["executed_by"], b["kind"]))
-    batches = [b for b in batches if current_batch is None or key(b) != key(current_batch)]
+    running = {key(b) for b in current}   # o resto do lote que está rodando não é fila
+    batches = [b for b in batches if key(b) not in running]
     drift = conn.execute(
         """SELECT 'drift_check' AS kind, c.created_at, t.client, t.environment FROM drift_checks c
            JOIN target_databases t ON t.id = c.target_database_id WHERE c.status = 'queued'
@@ -310,11 +334,15 @@ def _event(key: str) -> str:
     return ev.label if ev else key
 
 
-def _notifier(conn: Connection, beat: dict | None) -> dict[str, Any]:
-    out = _base("notifier", beat)
-    if beat and beat["activity"] == "notify":
-        out["now"] = {"kind": "notify", "since": beat["activity_since"], "title": "Mandando alertas no Discord",
-                      "detail": None, "request_id": None, "branch": None, "deploy": None, "steps": []}
+def _notifier_now(conn: Connection, beat: dict) -> dict[str, Any] | None:
+    if beat["activity"] != "notify":
+        return None
+    return {"kind": "notify", "since": beat["activity_since"], "title": "Mandando alertas no Discord",
+            "detail": None, "request_id": None, "branch": None, "deploy": None, "steps": []}
+
+
+def _notifier(conn: Connection, beats: list[dict]) -> dict[str, Any]:
+    out = _base("notifier", conn, beats)
     where = {"dm": "DM", "channel": "canal"}
     pending = conn.execute(
         """SELECT n.event, n.kind, n.created_at, n.request_id, n.attempts, n.last_error, u.github_login,
@@ -346,11 +374,23 @@ def _notifier(conn: Connection, beat: dict | None) -> dict[str, Any]:
     return out
 
 
+NOW = {"checker": _checker_now, "publisher": _publisher_now, "deployer": _deployer_now, "notifier": _notifier_now}
+
+
+def _instances(rows: list[dict]) -> list[dict]:
+    """As instâncias que contam: as com sinal, da mais antiga para a mais nova. Se nenhuma tem, só a do último sinal (o
+    serviço caiu). A sem sinal ao lado de outra viva é de um contêiner recriado ou de uma extra que já foi recuperada."""
+    live = [b for b in rows if b["age"] <= DOWN_AFTER_SECONDS]
+    return sorted(live, key=lambda b: (b["started_at"], b["instance"])) if live else rows[:1]
+
+
 def build(conn: Connection) -> dict[str, Any]:
-    beats = {b["service"]: b for b in conn.execute(
-        """SELECT DISTINCT ON (service) service, instance, started_at, seen_at, activity, activity_since, ref,
-                  extract(epoch FROM now() - seen_at)::float AS age
-           FROM process_heartbeats ORDER BY service, seen_at DESC""").fetchall()}
+    beats: dict[str, list[dict]] = {}
+    for b in conn.execute(
+            """SELECT service, instance, started_at, seen_at, activity, activity_since, ref,
+                      extract(epoch FROM now() - seen_at)::float AS age
+               FROM process_heartbeats ORDER BY service, seen_at DESC""").fetchall():
+        beats.setdefault(b["service"], []).append(b)
     build_one = {"checker": _checker, "publisher": _publisher, "deployer": _deployer, "notifier": _notifier}
     return {"generated_at": conn.execute("SELECT now() AS n").fetchone()["n"],
-            "processes": [build_one[s](conn, beats.get(s)) for s in SERVICES]}
+            "processes": [build_one[s](conn, _instances(beats.get(s, []))) for s in SERVICES]}

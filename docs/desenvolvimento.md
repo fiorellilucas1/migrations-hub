@@ -17,6 +17,7 @@ backend/
                             deployments (bancos, deploy, rollback de emergência, matriz)
     git/                    GitProvider e os providers: local (volume) e github (GitHub, com o volume de espelho)
     publisher.py            fila de publicação (hub-publisher)
+    scaler.py               fila atrasada: sobe instâncias extras do checker e do deployer
     checker/                checks (hub-checker): lint (Squawk + irreversible), house (regras da casa), liquibase, schema, run
     deployer/               fila de deploy (hub-deployer): targets (conexão cadastrada ou variável de ambiente), run,
                             baseline (v0 dos bancos cadastrados), drift_job (comparação de drift com a fila vazia)
@@ -88,6 +89,8 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_TARGET_ALLOWED` | Os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432). Sem nada, nenhum | vazio |
 | `HUB_SECRETS_KEY` | Chave (Fernet, 32 bytes em base64 urlsafe) que cifra as senhas dos bancos cadastrados na Gestão. Só a API e o deployer têm. Trocar obriga a cadastrar as senhas de novo | — |
 | `HUB_TARGET_<REF>_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` | Só nos testes (`docker-compose.test.yaml`): a conexão dos bancos fictícios pelo `connection_ref` (`secret/clientea-dev` → `HUB_TARGET_CLIENTEA_DEV_*`) | — |
+| `HUB_CHECKER_MAX`, `HUB_DEPLOYER_MAX` | Até quantas instâncias o checker e o deployer chegam com a fila atrasada, contando a principal (ver [Scaling](arquitetura/filas.md#scaling-fila-atrasada-sobe-mais-instâncias)). `1` desliga | `4`, `1` |
+| `HUB_SCALE_WAIT_SECONDS`, `HUB_SCALE_IDLE_SECONDS` | Quanto um trabalho espera na fila antes de subir uma instância extra, e quanto a extra fica sem nada para fazer antes de sair, em segundos | `10`, `60` |
 | `HUB_POLL_SECONDS` | Intervalo de leitura das filas, em segundos | `2` |
 | `HUB_PUBLIC_URL` | Endereço público do hub: links que o MCP devolve e botões das mensagens no Discord (sem ele, sem botão) | vazio |
 | `HUB_LOCAL_AGENT_IMAGE` | Imagem do agente dos ambientes locais, no comando que a tela mostra | `ghcr.io/fiorellilucas1/hub-agente:latest` |
@@ -117,6 +120,7 @@ O script sobe uma stack descartável, com `.env` e portas gerados na hora, entã
 | pytest | Geração (todas as operações do modo guiado), prévia, sessão, schema do banco (cada constraint pelo nome), API, revisão, versões, deploy, reversão e matriz. Toda resposta da API é conferida contra o `openapi.yaml` ([`tests/contract.py`](../backend/tests/contract.py)). Inclui também o provider Git, o publisher (com a espera entre tentativas), a recuperação de checks interrompidos do checker, o lint e a comparação de schema do checker, e mostra a cobertura. |
 | checker | Integração do checker dentro do container dele, com Liquibase, Squawk e `check-db` de verdade: o fluxo completo, as reprovações, a baseline por escopo (registrada no Git e em arquivo), o modelo da `main` reaproveitado e refeito, o SQL de rollback guardado e um check com todas as operações do modo guiado. Também a volta de drift ([`tests/test_drift_integration.py`](../backend/tests/test_drift_integration.py)): para cada cenário de [`tests/drift_cases.py`](../backend/tests/drift_cases.py) (DDL rodado fora do hub), o `drift.py` gera o SQL de volta, ele roda numa cópia e o catálogo confere que ficou idêntico ao esperado; os cenários sem volta (tabela apagada com dados, valor novo de enum) têm que falhar |
 | deployer | Deploy e rollback dentro do container do deployer, com Liquibase e o `target-db` de verdade: ordem, versão já aplicada (ou já desfeita) fora do hub, falha que cancela as seguintes, timeout, label de outro cliente, secret faltando, deploy interrompido, reaplicar depois do rollback, aviso de irreversível e de emergência no log, `lock_timeout`, e o `changelog.yaml` da `main` vendo como pendente exatamente o que não está aplicado. Também o drift ([`tests/test_deployer_drift.py`](../backend/tests/test_deployer_drift.py)): banco sem drift fica `ok`, coluna nova vazia fica amarela com o SQL de volta, coluna nova com dados, coluna apagada e tabela apagada ficam vermelhas, a auditoria de DDL (schema `auditoria` e event trigger) não conta, o esperado leva as versões aplicadas, a comparação espera o deploy do banco e a fila diária não duplica |
+| scaling do checker | Põe 16 requisições de uma vez: o checker sobe até o limite, todas chegam a `awaiting_dba` e as extras saem quando a fila esvazia |
 | ponta a ponta | Sobe o `hub-publisher` e o `hub-checker` e leva uma requisição de `awaiting_publish` até `awaiting_dba` |
 | seed de dev de novo | O `dev_seed.sql` passa outra vez depois de mudanças na Gestão (auto-aprovar ligado, cargo trocado): ele roda a cada `up`, e se falha a API não sobe |
 | changelog do hub | Aplica do zero, não reaplica, desfaz tudo, reaplica e recusa um changeset editado |

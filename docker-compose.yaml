@@ -207,6 +207,10 @@ services:
       HUB_BASELINE_PATH: /baseline/baseline
       # Uma baseline por escopo (whitelabel.*, client-<nome>.*), escolhida pelo escopo da migration. Ver db/seed/baselines/.
       HUB_BASELINES_PATH: /baselines
+      # Fila atrasada: sobe checkers extras no mesmo contêiner (app/scaler.py), até este total. 1 desliga.
+      HUB_CHECKER_MAX: ${HUB_CHECKER_MAX:-4}
+      HUB_SCALE_WAIT_SECONDS: ${HUB_SCALE_WAIT_SECONDS:-10}
+      HUB_SCALE_IDLE_SECONDS: ${HUB_SCALE_IDLE_SECONDS:-60}
     volumes:
       - hub-git:/var/lib/hub-git:ro
       - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro
@@ -247,6 +251,10 @@ services:
       HUB_BASELINES_PATH: /baselines
       # De quanto em quanto tempo cada banco é comparado sozinho (horas; 0 desliga a comparação automática).
       HUB_DRIFT_INTERVAL_HOURS: ${HUB_DRIFT_INTERVAL_HOURS:-24}
+      # Fila atrasada: sobe deployers extras no mesmo contêiner (app/scaler.py), até este total. 1 desliga.
+      HUB_DEPLOYER_MAX: ${HUB_DEPLOYER_MAX:-1}
+      HUB_SCALE_WAIT_SECONDS: ${HUB_SCALE_WAIT_SECONDS:-10}
+      HUB_SCALE_IDLE_SECONDS: ${HUB_SCALE_IDLE_SECONDS:-60}
     networks:
       - default
       - checks

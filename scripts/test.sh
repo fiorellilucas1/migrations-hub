@@ -36,6 +36,8 @@ HUB_SEED_FILE=./db/seed/test_seed.sql
 HUB_COOKIE_SECURE=false
 HUB_CHECK_DB_PASSWORD=$(openssl rand -hex 16)
 HUB_BASELINES_DIR=$work/baselines
+HUB_SCALE_WAIT_SECONDS=2
+HUB_SCALE_IDLE_SECONDS=5
 HUB_TARGET_DB_PASSWORD=$(openssl rand -hex 16)
 HUB_SECRETS_KEY=$(python3 -I -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')
 EOF
@@ -97,6 +99,27 @@ SQL
   "${C[@]}" logs hub-publisher hub-checker | tail -30; echo "a requisição não chegou a awaiting_dba: $status"; return 1
 }
 run "publisher e checker no compose (requisição de ponta a ponta até awaiting_dba)" publisher_e2e
+scaling_e2e() {
+  # Enche a fila de uma vez: o checker sobe extras, a fila anda sem erro do hub e as extras saem depois.
+  local psql='psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' n most=0 left
+  "${C[@]}" exec -T hub-db sh -c "$psql" <<'SQL' || return 1
+INSERT INTO flow.requests (requester_id, title, mode, scope, input)
+SELECT id, 'E2E do scaling', 'sql', (ARRAY['clientea', 'whitelabel'])[1 + g % 2],
+       jsonb_build_object('sql', format('CREATE TABLE iam.s%s (id int);', g), 'rollback_sql', format('DROP TABLE iam.s%s;', g))
+FROM auth.users, generate_series(1, 16) g WHERE github_id = 1001;
+SQL
+  for _ in $(seq 1 180); do
+    IFS='|' read -r n left <<< "$(echo "SELECT (SELECT count(*) FROM hub.process_heartbeats WHERE service = 'checker' AND seen_at > now() - interval '30 seconds'),
+      (SELECT count(*) FROM flow.requests WHERE title = 'E2E do scaling' AND status <> 'awaiting_dba')" | "${C[@]}" exec -T hub-db sh -c "$psql")"
+    [ "$n" -gt "$most" ] && most=$n && echo "$n checkers, $left requisições por checar"
+    [ "$left" = 0 ] && [ "$n" = 1 ] && break
+    sleep 1
+  done
+  echo "no pico, $most checkers; no fim, $n, com $left requisições por checar"
+  [ "$most" = 4 ] && [ "$n" = 1 ] && [ "$left" = 0 ] && return 0
+  "${C[@]}" logs hub-checker | tail -60; return 1
+}
+run "scaling do checker (fila cheia sobe extras, fila vazia desce)" scaling_e2e
 run "changelog do hub no Liquibase" scripts/check-hub-changelog.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
 run "arquivos gerados no Liquibase" scripts/check-generated-with-liquibase.sh -p "$project" -f docker-compose.yaml -f docker-compose.test.yaml --env-file "$env_file"
 seed_again() {

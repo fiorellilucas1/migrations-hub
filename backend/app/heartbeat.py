@@ -35,14 +35,17 @@ FORGET_OLD = "DELETE FROM process_heartbeats WHERE service = %s AND instance <> 
 
 
 class Heartbeat:
-    def __init__(self, service: str, dsn: str, interval: float = 5.0) -> None:
+    def __init__(self, service: str, dsn: str, interval: float = 5.0, slot: int | None = None) -> None:
         self.service, self.dsn, self.interval = service, dsn, interval
-        self.instance = socket.gethostname()
+        # Uma instância extra (app/scaler.py) roda no mesmo contêiner: `<hostname>/2`, `<hostname>/3`...
+        self.instance = socket.gethostname() + (f"/{slot}" if slot else "")
         self.pid = os.getpid()
         self.started_at = datetime.now(timezone.utc)
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
+        self._leaving = False
+        self._thread: threading.Thread | None = None
         self._state: dict[str, Any] = {"activity": "idle", "since": self.started_at, "ref": {}}
 
     def doing(self, activity: str, **ref: Any) -> None:
@@ -71,7 +74,8 @@ class Heartbeat:
             return {"activity": self._state["activity"], "since": self._state["since"], "ref": dict(self._state["ref"])}
 
     def start(self) -> "Heartbeat":
-        threading.Thread(target=self._run, name=f"heartbeat-{self.service}", daemon=True).start()
+        self._thread = threading.Thread(target=self._run, name=f"heartbeat-{self.service}", daemon=True)
+        self._thread.start()
         return self
 
     def _write(self, conn: psycopg.Connection) -> None:
@@ -83,6 +87,13 @@ class Heartbeat:
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
+
+    def leave(self) -> None:
+        """A instância extra terminou porque a fila esvaziou: apaga o sinal dela, para não parecer que caiu."""
+        self._leaving = True
+        self.stop()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
 
     def _run(self) -> None:
         conn: psycopg.Connection | None = None
@@ -106,17 +117,23 @@ class Heartbeat:
             self._wake.wait(self.interval)
             self._wake.clear()
         if conn is not None:
+            if self._leaving:
+                try:
+                    conn.execute("DELETE FROM process_heartbeats WHERE service = %s AND instance = %s",
+                                 (self.service, self.instance))
+                except Exception as e:
+                    log.warning("sinal de vida não apagado: %s", e)
             conn.close()
 
 
 _current: Heartbeat | None = None
 
 
-def start(service: str, dsn: str | None = None) -> Heartbeat:
+def start(service: str, dsn: str | None = None, slot: int | None = None) -> Heartbeat:
     """Liga o sinal do processo. Chamado uma vez, no `main` de cada serviço."""
     global _current
     interval = float(os.environ.get("HUB_HEARTBEAT_SECONDS", "5"))
-    _current = Heartbeat(service, dsn or os.environ["HUB_DATABASE_URL"], interval).start()
+    _current = Heartbeat(service, dsn or os.environ["HUB_DATABASE_URL"], interval, slot).start()
     return _current
 
 
@@ -129,6 +146,11 @@ def doing(activity: str, **ref: Any) -> None:
 def step(name: str) -> None:
     if _current is not None:
         _current.step(name)
+
+
+def leave() -> None:
+    if _current is not None:
+        _current.leave()
 
 
 def idle() -> None:

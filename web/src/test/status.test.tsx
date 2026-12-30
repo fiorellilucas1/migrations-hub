@@ -9,7 +9,7 @@ const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
 const GESTOR = { ...BIA, can_manage_users: true };
 
 const proc = (o: Partial<StatusProcess> & Pick<StatusProcess, "service">): StatusProcess => ({
-  state: "idle", instance: `hub-${o.service}-1`, started_at: ago(3600), seen_at: ago(2), now: null, queue_count: 0, queue: [],
+  state: "idle", instance: `hub-${o.service}-1`, instances: [], started_at: ago(3600), seen_at: ago(2), now: null, queue_count: 0, queue: [],
   recent: [], history: [], avg_seconds: null, last_24h: null, last_hour: null, attention: [], last_release: null, ...o,
 });
 
@@ -75,6 +75,25 @@ describe("status", () => {
     fakeApi(routes(GESTOR, { ...DATA, processes: DATA.processes.map((p) => (p.service === "notifier" ? { ...p, state: "idle" } : p)) }));
     renderAt("/status");
     expect((await screen.findByText("O hub está funcionando")).closest(".st-banner")?.textContent).toContain("2 processos trabalhando, 2 em dia · 4 itens nas filas");
+  });
+
+  it("com a fila atrasada, mostra as instâncias extras do checker", async () => {
+    const [checker, ...rest] = DATA.processes;
+    const beat = { started_at: ago(60), seen_at: ago(1) };
+    const now = { ...checker.now!, title: "#1290 Índice em pedidos", request_id: 1290 };
+    const scaled: StatusProcess = { ...checker, instances: [
+      { ...beat, instance: checker.instance!, state: "working", now: checker.now },
+      { ...beat, instance: `${checker.instance}/2`, state: "working", now },
+      { ...beat, instance: `${checker.instance}/3`, state: "idle", now: null },
+    ] };
+    fakeApi(routes(GESTOR, { ...DATA, processes: [scaled, ...rest] }));
+    renderAt("/status?p=checker");
+    const panel = await screen.findByRole("region", { name: "Detalhes do Checker" });
+    expect(screen.getByText("2 trabalhando")).toBeTruthy();
+    expect(within(panel).getByText("Outras instâncias · 2")).toBeTruthy();
+    expect(within(panel).getAllByRole("link", { name: "#1290 Índice em pedidos" })).toHaveLength(2);   // a extra e a fila
+    expect(within(panel).getByText(/no passo lint/)).toBeTruthy();
+    expect(within(panel).getByText("Parada")).toBeTruthy();
   });
 
   it("o checker abre embaixo com os passos do check e a fila", async () => {

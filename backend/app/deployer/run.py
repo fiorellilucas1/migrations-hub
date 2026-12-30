@@ -226,6 +226,21 @@ PICK = """
 """
 
 
+# Um banco roda um deploy por vez: conta os bancos parados, não os deploys, senão um lote num banco só subiria
+# instâncias que não teriam o que fazer.
+WAITING = """
+    SELECT count(DISTINCT d.target_database_id) AS n FROM deployments d
+    WHERE d.status = 'queued' AND d.created_at <= now() - make_interval(secs => %s)
+      AND NOT EXISTS (SELECT 1 FROM deployments r
+                      WHERE r.target_database_id = d.target_database_id AND r.status = 'running')
+"""
+
+
+def waiting(hub: Connection, seconds: float) -> int:
+    """Quantos bancos têm deploy na fila há mais de `seconds` e nenhum rodando (para o app/scaler.py)."""
+    return hub.execute(WAITING, (seconds,)).fetchone()["n"]
+
+
 def _cancel_rest(hub: Connection, target_database_id: int, reason: str) -> None:
     ids = [r["id"] for r in hub.execute("""UPDATE deployments SET status = 'canceled', finished_at = now(), log = %s
                                           WHERE target_database_id = %s AND status = 'queued' RETURNING id""",
@@ -283,7 +298,7 @@ def deploy_one(hub: Connection, provider: GitProvider, cfg: DeployerConfig,
 
 
 def recover_interrupted(hub: Connection) -> int:
-    """Na subida: deployments `running` sem deployer segurando o lock do banco ficaram órfãos (o processo
+    """Na subida e quando um deployer extra cai: deployments `running` sem deployer segurando o lock do banco ficaram órfãos (o processo
     morreu no meio). Viram `failed`, e o resto da fila daquele banco vira `canceled`."""
     count = 0
     for r in hub.execute("SELECT id, target_database_id FROM deployments WHERE status = 'running'").fetchall():
@@ -291,11 +306,14 @@ def recover_interrupted(hub: Connection) -> int:
             continue
         try:
             with hub.transaction():
-                hub.execute("""UPDATE deployments SET status = 'failed', finished_at = now(),
-                                      log = coalesce(log || E'\n\n', '') || %s
-                               WHERE id = %s AND status = 'running'""",
-                            ("O deployer parou no meio deste deploy. Confira na databasechangelog do banco se a "
-                             "versão entrou; um deploy novo detecta isso sozinho. " + HINT_LOCK, r["id"]))
+                # Entre o SELECT e o lock o dono pode ter terminado: só mexe (e só avisa) se ainda está `running`.
+                if not hub.execute(
+                        """UPDATE deployments SET status = 'failed', finished_at = now(),
+                                  log = coalesce(log || E'\n\n', '') || %s
+                           WHERE id = %s AND status = 'running' RETURNING id""",
+                        ("O deployer parou no meio deste deploy. Confira na databasechangelog do banco se a "
+                         "versão entrou; um deploy novo detecta isso sozinho. " + HINT_LOCK, r["id"])).fetchone():
+                    continue
                 alerts.emit(hub, "deploy.failed", deployment_id=r["id"], target_database_id=r["target_database_id"])
                 _cancel_rest(hub, r["target_database_id"], f"Não rodou: o deploy #{r['id']} foi interrompido.")
             count += 1

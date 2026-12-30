@@ -501,7 +501,7 @@ erDiagram
 
 | Tabela | O que é |
 | --- | --- |
-| `process_heartbeats` | Último sinal de cada processo, um por contêiner (instance = hostname). Gravado por uma thread do próprio processo; o sinal de um contêiner que sumiu há mais de um dia sai quando outro do mesmo serviço sobe. |
+| `process_heartbeats` | Último sinal de cada processo, um por instância (instance = hostname do contêiner; `<hostname>/2` numa extra do scaling). Gravado por uma thread do próprio processo; o sinal de um contêiner que sumiu há mais de um dia sai quando outro do mesmo serviço sobe. |
 
 ```mermaid
 erDiagram

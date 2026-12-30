@@ -2860,7 +2860,7 @@ components:
           items: { $ref: "#/components/schemas/StatusProcess" }
     StatusProcess:
       type: object
-      required: [service, state, instance, started_at, seen_at, now, queue_count, queue, recent, history, avg_seconds,
+      required: [service, state, instance, instances, started_at, seen_at, now, queue_count, queue, recent, history, avg_seconds,
                  last_24h, last_hour, attention, last_release]
       properties:
         service: { type: string, enum: [checker, publisher, deployer, notifier] }
@@ -2870,7 +2870,17 @@ components:
           description: |
             working: com trabalho na mão. idle: parado (o notifier em dia). disabled: o notifier sem o token do
             Discord. down: sem sinal há mais de 30 s (caiu ou travou). unknown: nunca mandou sinal.
-        instance: { type: [string, "null"], description: O contêiner (hostname). }
+        instance:
+          type: [string, "null"]
+          description: |
+            A instância mostrada no cartão: a primeira que está trabalhando ou, com todas paradas, a mais antiga. O nome
+            é o hostname do contêiner; uma instância extra do scaling ganha o número dela (`<hostname>/2`).
+        instances:
+          type: array
+          description: |
+            As instâncias com sinal, da mais antiga à mais nova. Com a fila atrasada, o checker e o deployer sobem
+            extras. Com todas sem sinal, só a última que mandou. Vazio se o processo nunca mandou sinal.
+          items: { $ref: "#/components/schemas/StatusInstance" }
         started_at: { type: [string, "null"], format: date-time, description: Quando o processo ligou. }
         seen_at: { type: [string, "null"], format: date-time, description: O último sinal. }
         now:
@@ -2905,6 +2915,19 @@ components:
               error: { type: string }
               since: { type: string, format: date-time }
         last_release: { type: [string, "null"], description: "Publisher: a última versão gravada na main." }
+    StatusInstance:
+      type: object
+      required: [instance, state, started_at, seen_at, now]
+      properties:
+        instance: { type: string }
+        state: { type: string, enum: [working, idle, disabled, down] }
+        started_at: { type: string, format: date-time }
+        seen_at: { type: string, format: date-time }
+        now:
+          description: O trabalho desta instância. Nulo parada.
+          oneOf:
+            - { $ref: "#/components/schemas/StatusNow" }
+            - { type: "null" }
     StatusNow:
       type: object
       required: [kind, since, title, detail, request_id, branch, steps, deploy]

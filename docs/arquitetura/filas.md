@@ -17,7 +17,7 @@ para sempre:
 ```
 
 - **`SKIP LOCKED`**: duas cópias do mesmo processo nunca pegam o mesmo trabalho; a segunda pula a linha travada e
-  pega a próxima. Dá para subir mais de um checker, por exemplo.
+  pega a próxima. É o que permite o [scaling](#scaling-fila-atrasada-sobe-mais-instâncias).
 - **Alertas na mesma transação do resultado**: o evento (`alert_events`) só existe se a mudança foi gravada
   ([Alertas](alertas.md)).
 - **Erro inesperado** (bug, banco fora) vai para o log e o laço continua na próxima volta: o processo não cai.
@@ -32,6 +32,33 @@ Há dois jeitos de segurar o trabalho, e eles mudam o que acontece quando o proc
 
 O segundo jeito existe porque o trabalho é longo (um `liquibase update` pode levar minutos) e a tela precisa mostrar o
 andamento enquanto ele roda.
+
+## Scaling: fila atrasada sobe mais instâncias
+
+[`backend/app/scaler.py`](../../backend/app/scaler.py)
+
+O checker e o deployer sobem cópias de si mesmos quando não dão conta da fila. As cópias são processos no mesmo
+contêiner, não contêineres novos: criar contêiner pediria o socket do Docker, que é root na máquina.
+
+- **Sobe:** a instância principal olha a fila a cada 5 s. Cada trabalho parado há mais de `HUB_SCALE_WAIT_SECONDS`
+  (10) pede uma instância extra, até o limite do serviço, que conta a principal. No deployer conta o banco, não o
+  deploy, porque um banco roda um deploy por vez.
+- **Desce:** a extra sai sozinha depois de `HUB_SCALE_IDLE_SECONDS` (60) sem nada para fazer. Ninguém a mata, então
+  descer nunca corta um trabalho no meio.
+- **Se uma extra cai:** a principal recupera na hora o que ela deixou, com as mesmas regras da subida, e aquela vaga
+  espera 60 s antes de ser usada de novo.
+- **O que fica só com a principal:** a recuperação na subida, o estado do schema e o drift.
+
+| Serviço | Limite | Padrão | Por quê |
+| --- | --- | --- | --- |
+| checker | `HUB_CHECKER_MAX` | 4 | Cada check roda num banco próprio do `check-db`. Cada instância roda um Liquibase (Java): suba o limite conforme a CPU e a memória da máquina |
+| deployer | `HUB_DEPLOYER_MAX` | 1 (desligado) | Com mais de 1, bancos de destino diferentes recebem deploy ao mesmo tempo. A ordem dev → stg → prod não muda: a API a confere antes de o deploy entrar na fila |
+| publisher | não tem | — | No GitHub, as escritas no repositório já são uma de cada vez (lock do volume `hub-git`): mais cópias só esperariam |
+| notifier | não tem | — | Quem limita o envio é o Discord |
+
+**Modelos do `check-db`:** os checkers (e o drift) dividem os bancos modelo. Quem monta, copia ou lê um modelo segura
+um advisory lock dele no `check-db` (`template_lock`, um por escopo e um por baseline); os outros esperam e
+reaproveitam o que ficou pronto.
 
 ## Resumo
 
@@ -92,14 +119,14 @@ andamento enquanto ele roda.
   | todos `succeeded` | `awaiting_dba` (entra na Fila do DBA, `awaiting_dba_since`) | `request.awaiting_dba` |
   | algum `error` (problema do hub) | volta para `awaiting_checks`, sem decisão; o DBA usa "testar agora" | — |
 
-- **Subida (`recover_interrupted`):** cada check `running` cujo lock está livre ficou órfão: o checker que o rodava
+- **Subida, e quando uma extra cai (`recover_interrupted`):** cada check `running` cujo lock está livre ficou órfão: o checker que o rodava
   caiu, e o Postgres soltou o lock ao fechar a conexão. Ele vira `error` ("o checker parou no meio deste check") e a
   rodada fecha pelas regras da tabela acima: sendo o commit e a rodada mais recentes, sem check faltando, a requisição
   volta a `awaiting_checks` e o "testar agora" funciona de novo. Um check com o lock preso está sendo rodado agora por
   outro checker e fica como está. O lock, e não um tempo limite, é o que decide: um check lento nunca é confundido com
   um morto.
-- **Depois da recuperação:** apaga os bancos `run_*` (menos o de um check com o lock preso), `state_*` e os modelos
-  pela metade que sobraram no `check-db` (`cleanup_leftovers`).
+- **Depois da recuperação:** apaga os bancos `run_*`, `state_*` e os modelos pela metade que sobraram no `check-db`
+  (`cleanup_leftovers`), menos o do check e o do modelo com o lock preso: outro checker está neles.
 
 ## Estado do schema (hub-checker)
 
@@ -129,7 +156,7 @@ andamento enquanto ele roda.
   foi aplicada e roda o Liquibase (`update` ou `rollback-count`) com o arquivo do `merge_commit_sha`. A senha sai do log.
 - **Fim:** `succeeded` ou `failed` e o alerta `deploy.<status>`. Falhou: o resto da fila daquele banco vira `canceled`
   (um alerta `deploy.canceled` só para o lote).
-- **Subida (`recover_interrupted`):** cada deploy `running` cujo banco está sem lock (ninguém trabalhando nele) ficou
+- **Subida, e quando uma extra cai (`recover_interrupted`):** cada deploy `running` cujo banco está sem lock (ninguém trabalhando nele) ficou
   órfão: vira `failed`, com a dica de conferir a `databasechangelog` e a `databasechangeloglock`, e o resto da fila do
   banco vira `canceled`.
 
@@ -174,12 +201,6 @@ São duas filas em sequência, as duas no mesmo laço:
   não sair duplicado com mais de um notifier.
 - **Sem `HUB_DISCORD_BOT_TOKEN`:** o notifier fica parado de propósito (heartbeat `disabled`); os eventos continuam
   sendo gravados e saem quando ele for ligado.
-
-## Pontos em aberto
-
-- **Modelo pela metade de outro checker:** na subida, o `cleanup_leftovers` apaga os `main_*_b` (modelo da `main` sendo
-  montado) sem saber se outro checker vivo está montando. O check desse checker vira `error` (não fica preso), mas o
-  trabalho se perde. Só acontece com mais de um checker.
 
 ---
 

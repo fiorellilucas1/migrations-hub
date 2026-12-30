@@ -8,22 +8,28 @@ import time
 import psycopg
 from psycopg.rows import dict_row
 
-from .. import heartbeat
+from .. import heartbeat, scaler
 from ..db import CONN_OPTIONS
 from ..git import make_provider
 from . import drift_job
-from .run import DeployerConfig, deploy_one, recover_interrupted
+from .run import DeployerConfig, deploy_one, recover_interrupted, waiting
 
 log = logging.getLogger("hub.deployer")
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    scaler.setup_logging()
+    slot = scaler.slot()
     poll = float(os.environ.get("HUB_POLL_SECONDS", "2"))
     cfg = DeployerConfig.from_env()
     provider = make_provider()
     with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
                          options=CONN_OPTIONS) as hub:
+        if slot:   # instância extra: só a fila de deploys (o drift fica com a principal), e sai quando ela esvazia
+            log.info("deployer extra iniciado")
+            heartbeat.start("deployer", slot=slot)
+            scaler.run_extra(lambda: deploy_one(hub, provider, cfg), poll)
+            return
         if n := recover_interrupted(hub):
             log.warning("%s deploy(s) interrompido(s) marcados como failed", n)
         rcfg = drift_job.checker_config()
@@ -34,6 +40,7 @@ def main() -> None:
             log.warning("%s comparação(ões) de drift interrompida(s) marcadas como error", n)
         log.info("deployer iniciado (timeout %ss, drift a cada %sh)", cfg.timeout, hours)
         heartbeat.start("deployer")
+        scaler.Scaler("app.deployer", scaler.limit_from_env("HUB_DEPLOYER_MAX", 1), waiting, recover_interrupted).start()
         next_enqueue = 0.0
         while True:
             try:
