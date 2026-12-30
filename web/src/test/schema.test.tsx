@@ -50,9 +50,10 @@ describe("modo guiado pelo schema (AB1)", () => {
     expect(within(browser).queryByRole("button", { name: "▸ email" })).not.toBeInTheDocument();
     await userEvent.click(within(tabs).getByRole("tab", { name: /Sequências/ }));
     expect(within(browser).getByText(/Nenhuma coluna desta tabela usa sequência/)).toBeInTheDocument();
-    // o painel do meio continua com as sequências do schema e os botões de criar logo abaixo de cada lista
+    // o painel do meio continua com as sequências do schema e o botão de criar no cabeçalho de cada lista
     expect(within(browser).getByRole("button", { name: "member_code_seq" })).toBeInTheDocument();
-    expect(within(browser).getByRole("button", { name: "+ Criar sequência" })).toBeInTheDocument();
+    expect(within(browser).getByRole("button", { name: "Criar sequência" })).toBeInTheDocument();
+    expect(within(browser).getByRole("button", { name: "Criar tabela" })).toBeInTheDocument();
   });
 
   it("escolhe a tabela e a coluna; operações sem sentido ficam desabilitadas com o motivo", async () => {
@@ -122,7 +123,7 @@ describe("modo guiado pelo schema (AB1)", () => {
     renderAt("/requests/new");
     const browser = await screen.findByRole("region", { name: "Schema do escopo" });
     await userEvent.click(within(browser).getByRole("button", { name: "iam ›" }));
-    await userEvent.click(within(browser).getByRole("button", { name: "+ Criar tabela" }));
+    await userEvent.click(within(browser).getByRole("button", { name: "Criar tabela" }));
     expect(within(browser).getByLabelText("Schema da operação 1")).toHaveValue("iam.");
     expect(within(browser).getByLabelText("Schema da operação 1")).toBeDisabled();
     const table = within(browser).getByLabelText("Tabela da operação 1");
