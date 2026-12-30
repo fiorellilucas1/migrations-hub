@@ -107,6 +107,11 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
     if (draft?.index !== undefined) onCancelEdit?.();
     setDraft({ op: { ...newOp(type), ...fill } as GuidedOp, where });
   }
+  // Criar no schema escolhido: o nome já vem com o schema na frente.
+  function create(type: "create_table" | "create_sequence") {
+    setTableKey(null); setSequence(null);
+    start(type, "schema", { [type === "create_table" ? "table" : "sequence"]: `${schema}.` });
+  }
   function add(op: GuidedOp) {
     if (draft?.index !== undefined) onSave?.(draft.index, op); else onAdd([op]);
     setDraft(null);
@@ -128,7 +133,7 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
 
   return (
     <section className="panel schema-browser" aria-label="Schema do escopo"
-      style={{ gridTemplateColumns: `minmax(130px, 160px) ${dragged === null ? `clamp(170px, 18vw - 40px, ${TABLES_MIN}px)` : `${dragged}px`} 6px minmax(0, 1fr)` }}>
+      style={{ gridTemplateColumns: `minmax(130px, 160px) ${dragged === null ? `clamp(210px, 18vw - 40px, ${TABLES_MIN}px)` : `${dragged}px`} 6px minmax(0, 1fr)` }}>
       <div className="sb-col" aria-label="Schemas">
         <input aria-label="Buscar no schema" placeholder="Buscar…" title="Buscar tabela ou coluna" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="eyebrow">Schemas</span>
@@ -139,7 +144,10 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
       </div>
 
       <div className="sb-col" aria-label="Tabelas">
-        <div className="sb-head">{query ? <>Encontradas <span className="muted">· {tables.length}</span></> : <>Tabelas em <span className="mono sb-head-accent">{schema}</span> <span className="muted">· {tables.length}</span></>}</div>
+        <div className="sb-head">
+          <span>{query ? "Encontradas" : <>Tabelas<span className="sb-head-schema"> em <span className="mono sb-head-accent">{schema}</span></span></>} <span className="muted">· {tables.length}</span></span>
+          {!query && <button type="button" className="primary" aria-label="Criar tabela" onClick={() => create("create_table")}>+ Criar</button>}
+        </div>
         {tables.map((t) => (
           <button key={key(t)} type="button" className={`sb-item mono mark-${t.mark} ${key(t) === tableKey ? "on" : ""}`}
             aria-pressed={key(t) === tableKey} title={key(t)} onClick={() => pickTable(t)}>{query ? key(t) : t.name}</button>
@@ -147,13 +155,14 @@ export function SchemaBrowser({ eff, count, onAdd, editing = null, onSave, onCan
         {!tables.length && <span className="muted small">Nenhuma tabela.</span>}
         {!query && (
           <>
-            <button type="button" className="sb-new" onClick={() => { setTableKey(null); setSequence(null); start("create_table", "schema", { table: `${schema}.` }); }}>+ Criar tabela</button>
-            <div className="sb-head sb-head-mid">Sequências <span className="muted">· {sequences.length}</span></div>
+            <div className="sb-head sb-head-mid">
+              <span>Sequências <span className="muted">· {sequences.length}</span></span>
+              <button type="button" className="primary" aria-label="Criar sequência" onClick={() => create("create_sequence")}>+ Criar</button>
+            </div>
             {sequences.map((s) => (
               <button key={s.name} type="button" className={`sb-item mono mark-${s.mark} ${sequence === `${s.schema}.${s.name}` ? "on" : ""}`}
                 onClick={() => { setTableKey(null); setSequence(`${s.schema}.${s.name}`); clearDraft(); }}>{s.name}</button>
             ))}
-            <button type="button" className="sb-new" onClick={() => { setTableKey(null); setSequence(null); start("create_sequence", "schema", { sequence: `${schema}.` }); }}>+ Criar sequência</button>
           </>
         )}
       </div>
