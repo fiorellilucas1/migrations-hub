@@ -1670,6 +1670,7 @@ export interface paths {
          * Escopos disponíveis
          * @description `whitelabel` e os clientes (com banco ativo, usados em requisições ou com v0 registrada).
          *     `schema_ready` diz se o checker já leu o schema do escopo (v0 + versões).
+         *     `configured` diz se o escopo está cadastrado em Gestão → Escopos (e não só citado numa requisição).
          *
          */
         get: operations["listScopes"];
@@ -3489,6 +3490,7 @@ export interface components {
             items: {
                 scope: components["schemas"]["Scope"];
                 schema_ready: boolean;
+                configured: boolean;
             }[];
         };
         ScopeSchema: {
@@ -3498,6 +3500,10 @@ export interface components {
             baseline: string;
             /** Format: date-time */
             taken_at: string;
+            /** @description Os schemas na ordem em que apareceram no escopo: um novo entra no fim, e um que saiu do banco guarda o lugar.
+             *     Os Diagramas dão a cor por essa ordem, então um schema novo não troca a cor dos outros.
+             *      */
+            schema_order: string[];
             schemas: {
                 name: string;
                 sequences: string[];

@@ -289,6 +289,18 @@ Quem tem o acesso de **gestor** vê **Status** no menu, abaixo de Integrações.
 
 Um processo **sem sinal** há mais de 30 s caiu ou travou: veja os logs dele (`docker compose logs hub-checker`, por exemplo) e suba de novo. O notifier aparece **desligado** quando não há `HUB_DISCORD_BOT_TOKEN`.
 
+### Diagramas
+
+Menu → **Diagramas**, para qualquer papel: as tabelas e FKs de cada escopo cadastrado em Gestão → Escopos. O escopo abre num mapa de pontos, com um grupo para cada schema e os mais ligados perto um do outro. Cada tabela é um ponto que acende com o mouse: quanto mais ligações, maior o ponto. As tabelas sem nenhuma ligação ficam em volta do schema delas, e os pontinhos apagados são só desenho. Cada schema tem a sua cor, e um schema novo ganha sozinho uma cor sorteada, diferente das que já existem. As colunas aparecem ao abrir a tabela.
+
+Passe o mouse num schema da faixa de baixo para acender tudo o que é dele, ou num ponto para ver com quem a tabela se liga. Clique num schema para aproximar e num ponto para abrir a tabela; a busca (`/` ou Ctrl+F) vai direto para ela. Dentro de um schema dá para trocar entre **Mapa de pontos**, **Foco na tabela** e **Schema inteiro**. O Schema inteiro separa os cartões em blocos, cada um com uma tabela central e as ligadas a ela. A FK que vai para outro bloco mostra o nome da tabela (`→ base_pessoa`): clique nele para ir até lá, ou no cartão para ver todas as ligações. O **Foco na tabela** abre com pelo menos 50% de zoom, para dar para ler as colunas; **Ver tudo** encaixa o desenho inteiro na tela. O painel **Detalhes**, à direita, começa recolhido, com as listas de tabelas e de colunas fechadas; o hub lembra no navegador se você deixou ele aberto.
+
+**Esconder tabelas** tira do diagrama e da busca as temporárias, as de backup, migração, teste e log, e as sem nenhuma ligação. O tipo sai do nome da tabela, então uma com nome fora do padrão continua aparecendo. As ligações são só as FKs que existem no banco: o hub não deduz nada pelo nome da coluna, então uma tabela sem FK aparece solta mesmo que a coluna sugira uma ligação. A busca mostra schemas, tabelas e colunas, e uma coluna que se repete vira uma linha só, com a lista de tabelas dentro.
+
+O endereço de cada tela pode ser compartilhado, e o ícone de download baixa o que está aberto em **PNG** ou **SVG**. **Voltar** leva à tela anterior e **Início**, ao mapa com todos os schemas.
+
+O desenho sai da v0 do escopo mais as versões que valem para ele, então requisição sem merge não aparece, e o que foi mudado direto no banco aparece no drift, não aqui. Não há nada para iniciar: o checker relê o schema a cada versão nova e uma vez por dia (`HUB_DIAGRAM_INTERVAL_HOURS`), sempre com a fila de checks vazia. A data da última leitura fica embaixo do mapa de pontos.
+
 ### Checklist da virada para a FENG
 
 O que o front, o login e os avisos precisam para funcionar fora da máquina local. Os quatro primeiros itens quebram o hub se esquecidos; os demais são conferências.

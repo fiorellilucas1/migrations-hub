@@ -13,7 +13,7 @@ from psycopg import Connection
 from ..auth import current_user
 from ..db import get_conn
 from ..generation import SCOPE
-from ..schema_state import KNOWN_SCOPES
+from ..schema_state import KNOWN_SCOPES, schema_order
 
 router = APIRouter(tags=["scopes"])
 
@@ -21,13 +21,15 @@ router = APIRouter(tags=["scopes"])
 @router.get("/scopes")
 def list_scopes(user=Depends(current_user), conn: Connection = Depends(get_conn, scope="function")) -> dict[str, Any]:
     """`whitelabel` primeiro e depois os clientes (com banco ativo, usados em requisições ou com v0), cada um dizendo
-    se o schema (v0 + versões) já foi lido."""
+    se o schema (v0 + versões) já foi lido e se o escopo está cadastrado em Gestão → Escopos (`configured`)."""
     rows = conn.execute(
-        f"""SELECT s.scope, ss.main_version
+        f"""SELECT s.scope, ss.main_version, c.name IS NOT NULL AS configured
            FROM ({KNOWN_SCOPES}) s
            LEFT JOIN scope_schema ss ON ss.scope = s.scope
+           LEFT JOIN scopes c ON c.name = s.scope
            ORDER BY s.scope <> 'whitelabel', s.scope""").fetchall()
-    return {"items": [{"scope": r["scope"], "schema_ready": r["main_version"] is not None} for r in rows]}
+    return {"items": [{"scope": r["scope"], "schema_ready": r["main_version"] is not None,
+                       "configured": r["configured"]} for r in rows]}
 
 
 def schema_tree(columns: dict[str, dict[str, Any]], objects: dict[str, Any]) -> list[dict[str, Any]]:
@@ -72,4 +74,5 @@ def get_scope_schema(scope: str = Path(pattern=SCOPE.pattern), user=Depends(curr
         raise HTTPException(404, f"O schema do escopo {scope} ainda não foi lido. O checker lê com a fila de checks "
                                  "vazia; tente de novo em instantes.")
     return {"scope": scope, "main_version": row["main_version"], "baseline": row["baseline"],
-            "taken_at": row["taken_at"], "schemas": schema_tree(row["columns"], row["objects"])}
+            "taken_at": row["taken_at"], "schemas": schema_tree(row["columns"], row["objects"]),
+            "schema_order": schema_order(row["columns"], row["objects"].get("schema_order", []))}

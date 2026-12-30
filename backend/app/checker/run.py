@@ -34,7 +34,7 @@ from psycopg.types.json import Jsonb
 
 from .. import baselines as baselines_mod
 from .. import alerts, heartbeat, lint_rules, releases
-from ..schema_state import KNOWN_SCOPES
+from ..schema_state import KNOWN_SCOPES, schema_order
 from ..generation import scope_label, target_labels
 from ..git import GitError, GitProvider
 from . import lint as lint_mod
@@ -549,15 +549,25 @@ def read_schema(cfg: CheckerConfig, database: str) -> tuple[dict[str, dict[str, 
     return columns, objects
 
 
+def schema_interval_hours() -> float:
+    """De quanto em quanto tempo o schema de cada escopo é relido sozinho, mesmo sem versão nova: a rotina diária dos
+    Diagramas (HUB_DIAGRAM_INTERVAL_HOURS, padrão 24; 0 desliga)."""
+    return float(os.environ.get("HUB_DIAGRAM_INTERVAL_HOURS", "24"))
+
+
 def stale_scopes(hub: Connection) -> tuple[list[str], int]:
-    """Escopos sem estado ou com estado de uma `main` diferente da atual, e a versão atual da `main`.
+    """Escopos sem estado, com estado de uma `main` diferente da atual ou lidos há mais de `schema_interval_hours`,
+    e a versão atual da `main`. Os da rotina diária vão por último: o estado deles ainda vale.
     Registrar uma v0 marca o estado com main_version = -1 (ver app/baselines.py)."""
+    hours = schema_interval_hours()
     current = main_version(hub)
     rows = hub.execute(
         f"""SELECT s.scope FROM ({KNOWN_SCOPES}) s
             LEFT JOIN scope_schema ss ON ss.scope = s.scope
-            WHERE ss.scope IS NULL OR ss.main_version <> %s
-            ORDER BY s.scope""", (current,)).fetchall()
+            WHERE ss.scope IS NULL OR ss.main_version <> %(current)s
+               OR (%(secs)s > 0 AND ss.taken_at < now() - make_interval(secs => %(secs)s))
+            ORDER BY ss.main_version IS NOT DISTINCT FROM %(current)s, s.scope""",
+        {"current": current, "secs": hours * 3600}).fetchall()
     return [r["scope"] for r in rows], current
 
 
@@ -584,6 +594,10 @@ def refresh_scope_schema(cfg: CheckerConfig, hub: Connection, provider: GitProvi
         if choose_baseline(cfg, hub, scope).digest != src.digest:
             log.info("a v0 de %s mudou durante a leitura; lê de novo na próxima volta", scope)
             return True
+        old = hub.execute("SELECT columns, objects FROM scope_schema WHERE scope = %s", (scope,)).fetchone()
+        # A ordem de antes, gravada ou calculada do estado antigo, para a cor de cada schema não mudar nos Diagramas.
+        before = schema_order(old["columns"], old["objects"].get("schema_order", [])) if old else []
+        objects["schema_order"] = schema_order(columns, before)
         hub.execute(
             """INSERT INTO scope_schema (scope, main_version, baseline, columns, objects, taken_at)
                VALUES (%s, %s, %s, %s, %s, now())

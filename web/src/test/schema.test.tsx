@@ -8,7 +8,7 @@ import { renderAt } from "./render";
 const col = (name: string, type: string, over: object = {}) =>
   ({ name, type, nullable: true, default: null, primary_key: false, identity: false, ...over });
 const SCHEMA: ScopeSchema = {
-  scope: "whitelabel", main_version: 2, baseline: "whitelabel.dump", taken_at: "2026-12-02T12:00:00Z",
+  scope: "whitelabel", main_version: 2, baseline: "whitelabel.dump", taken_at: "2026-12-02T12:00:00Z", schema_order: [],
   schemas: [
     { name: "event", tables: [{ name: "show", columns: [col("id", "bigint", { nullable: false, primary_key: true })], indexes: [], foreign_keys: [] }], sequences: [] },
     { name: "iam", sequences: ["member_code_seq"], tables: [

@@ -61,6 +61,7 @@ export function Sidebar() {
         <span className="side-group">Entregas</span>
         <Item to="/versions" icon="versions" label="Versões" />
         <Item to="/deploy" also="/databases/" icon="deploy" label="Deploy" />
+        <Item to="/diagramas" icon="diagram" label="Diagramas" />
         <span className="side-group">Desenvolvimento</span>
         <Item to="/local" icon="databases" label="Ambientes locais" />
         <span className="side-group">Configuração</span>

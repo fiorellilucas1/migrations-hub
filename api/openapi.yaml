@@ -2226,6 +2226,7 @@ paths:
       description: |
         `whitelabel` e os clientes (com banco ativo, usados em requisições ou com v0 registrada).
         `schema_ready` diz se o checker já leu o schema do escopo (v0 + versões).
+        `configured` diz se o escopo está cadastrado em Gestão → Escopos (e não só citado numa requisição).
       responses:
         "200":
           description: Os escopos, `whitelabel` primeiro.
@@ -4719,19 +4720,26 @@ components:
           type: array
           items:
             type: object
-            required: [scope, schema_ready]
+            required: [scope, schema_ready, configured]
             properties:
               scope: { $ref: "#/components/schemas/Scope" }
               schema_ready: { type: boolean }
+              configured: { type: boolean }
 
     ScopeSchema:
       type: object
-      required: [scope, main_version, baseline, taken_at, schemas]
+      required: [scope, main_version, baseline, taken_at, schemas, schema_order]
       properties:
         scope: { $ref: "#/components/schemas/Scope" }
         main_version: { type: integer, description: Versão da main aplicada sobre a baseline. }
         baseline: { type: string, examples: ["baselines/flamengo-dev.sql@4cf3286906a0"] }
         taken_at: { type: string, format: date-time }
+        schema_order:
+          type: array
+          items: { type: string }
+          description: |
+            Os schemas na ordem em que apareceram no escopo: um novo entra no fim, e um que saiu do banco guarda o lugar.
+            Os Diagramas dão a cor por essa ordem, então um schema novo não troca a cor dos outros.
         schemas:
           type: array
           items:

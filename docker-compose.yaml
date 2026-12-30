@@ -211,6 +211,8 @@ services:
       HUB_CHECKER_MAX: ${HUB_CHECKER_MAX:-4}
       HUB_SCALE_WAIT_SECONDS: ${HUB_SCALE_WAIT_SECONDS:-10}
       HUB_SCALE_IDLE_SECONDS: ${HUB_SCALE_IDLE_SECONDS:-60}
+      # Diagramas: de quanto em quanto tempo o schema de cada escopo é relido, mesmo sem versão nova (horas; 0 desliga).
+      HUB_DIAGRAM_INTERVAL_HOURS: ${HUB_DIAGRAM_INTERVAL_HOURS:-24}
     volumes:
       - hub-git:/var/lib/hub-git:ro
       - ${HUB_BASELINE_FILE:-./db/seed/baseline_dev.sql}:/baseline/baseline:ro

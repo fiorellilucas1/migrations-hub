@@ -524,9 +524,39 @@ def test_estado_do_escopo_e_lido_e_refeito_quando_a_main_muda(hub, provider, cfg
     assert (fk["columns"], fk["references_table"], fk["references_columns"]) == (["member_id"], "iam.member", ["id"])
     assert not refresh_scope_schema(cfg, hub, provider)  # em dia: nada a refazer
     hub.execute("UPDATE scope_schema SET main_version = main_version - 1 WHERE scope = 'whitelabel'")
+    hub.execute("UPDATE scope_schema SET objects = objects || '{\"schema_order\": [\"saiu\", \"iam\"]}' WHERE scope = 'whitelabel'")
     assert refresh_scope_schema(cfg, hub, provider)
+    order = hub.execute("SELECT objects->'schema_order' AS o FROM scope_schema WHERE scope = 'whitelabel'").fetchone()["o"]
+    assert order[:2] == ["saiu", "iam"] and set(order) >= {k.split(".")[0] for k in row["columns"]}
     with cfg.admin_conn() as admin:                       # nenhum banco state_*: o estado vem do modelo da main
         assert admin.execute("SELECT 1 FROM pg_database WHERE datname LIKE 'state\\_%'").fetchone() is None
+
+
+def test_rotina_diaria_rele_o_schema_sem_versao_nova(hub, provider, cfg, monkeypatch):
+    """O schema lido há mais de HUB_DIAGRAM_INTERVAL_HOURS é relido, depois dos escopos que a `main` deixou para trás."""
+    from app.checker.run import stale_scopes
+    monkeypatch.delenv("HUB_DIAGRAM_INTERVAL_HOURS", raising=False)
+    while refresh_scope_schema(cfg, hub, provider):
+        pass
+    before = hub.execute("SELECT * FROM scope_schema WHERE scope = 'whitelabel'").fetchone()
+    hub.execute("UPDATE scope_schema SET taken_at = now() - interval '23 hours' WHERE scope = 'whitelabel'")
+    assert stale_scopes(hub)[0] == []                     # ainda não deu um dia
+    hub.execute("UPDATE scope_schema SET taken_at = now() - interval '25 hours' WHERE scope = 'whitelabel'")
+    monkeypatch.setenv("HUB_DIAGRAM_INTERVAL_HOURS", "0")
+    assert stale_scopes(hub)[0] == []                     # desligada
+    monkeypatch.delenv("HUB_DIAGRAM_INTERVAL_HOURS")
+    hub.execute("INSERT INTO scopes (name) VALUES ('zz_novo')")
+    try:
+        assert stale_scopes(hub)[0] == ["zz_novo", "whitelabel"]
+        while refresh_scope_schema(cfg, hub, provider):
+            pass
+        after = hub.execute("SELECT *, now() - taken_at < interval '5 minutes' AS fresh FROM scope_schema "
+                            "WHERE scope = 'whitelabel'").fetchone()
+        assert after["fresh"] and (after["columns"], after["objects"]) == (before["columns"], before["objects"])
+        assert stale_scopes(hub)[0] == []
+    finally:
+        hub.execute("DELETE FROM scope_schema WHERE scope = 'zz_novo'")
+        hub.execute("DELETE FROM scopes WHERE name = 'zz_novo'")
 
 
 def test_set_default_sobre_default_existente_desfaz(hub, provider, cfg):

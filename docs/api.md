@@ -327,7 +327,7 @@ As branches são desenhadas uma depois da outra, sem cruzar: uma branch que saiu
 
 ## `GET /scopes`
 
-Os escopos: `whitelabel` primeiro e depois os clientes (com banco ativo, usados em requisições ou com v0). Cada item tem `scope` e `schema_ready` (o checker já leu o schema do escopo: v0 + versões).
+Os escopos: `whitelabel` primeiro e depois os clientes (com banco ativo, usados em requisições ou com v0). Cada item tem `scope`, `schema_ready` (o checker já leu o schema do escopo: v0 + versões) e `configured` (o escopo está cadastrado em Gestão → Escopos, e não só citado numa requisição). A tela Diagramas mostra só os `configured`.
 
 ## `GET /scopes/{escopo}/schema`
 
@@ -335,6 +335,7 @@ O schema do escopo na versão atual da `main` (v0 do escopo + versões que valem
 
 - `scope`, `main_version`, `baseline`, `taken_at`;
 - `schemas`: em ordem alfabética, cada um com `tables` e `sequences`. Cada tabela tem `columns` (na ordem da tabela, com `type`, `nullable`, `default`, `primary_key`, `identity`), `indexes` (`name`, `columns`, `unique`, `primary`) e `foreign_keys` (`name`, `columns`, `references_table`, `references_columns`).
+- `schema_order`: os schemas na ordem em que apareceram no escopo. Um novo entra no fim, e um que saiu do banco guarda o lugar. Os Diagramas dão a cor por essa ordem, então um schema novo não troca a cor dos outros.
 
 404 enquanto o checker ainda não leu o escopo (ele lê com a fila de checks vazia). Escopo fora do formato (`<cliente>:<dev|stg|prod>`): 400.
 
