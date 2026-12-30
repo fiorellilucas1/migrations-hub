@@ -12,10 +12,11 @@ const BARS = 30;
 
 type Now = NonNullable<StatusProcess["now"]>;
 type Deploy = NonNullable<Now["deploy"]>;
+type Instance = StatusProcess["instances"][number];
 
 const NAMES: Record<StatusProcess["service"], string> = { checker: "Checker", publisher: "Publisher", deployer: "Deployer", notifier: "Notifier" };
 const ABOUT: Record<StatusProcess["service"], string> = {
-  checker: "Testa cada requisição num banco de teste (6 passos) e a versão inteira antes de fechar. Um check por vez.",
+  checker: "Testa cada requisição num banco de teste (6 passos) e a versão inteira antes de fechar. Um check por vez em cada instância; com a fila atrasada, sobem mais.",
   publisher: "Gera o arquivo da requisição, faz o commit na branch dela e põe o check na fila. Também grava na main as versões que o checker aprovou.",
   deployer: "Aplica e desfaz versões nos bancos, um deploy por banco por vez, e compara o schema de cada banco com o esperado (drift).",
   notifier: "Manda os alertas no Discord, por DM ou no canal, conforme as regras da Gestão.",
@@ -32,6 +33,9 @@ export function duration(s: number | null): string | null {
   return `~${m}:${String(Math.round(s - m * 60)).padStart(2, "0")}`;
 }
 
+/** As outras instâncias do processo (a do cartão fica de fora): só existem enquanto a fila está atrasada. */
+const others = (p: StatusProcess) => p.instances.filter((i) => i.instance !== p.instance);
+
 function metric(p: StatusProcess): string | null {
   if (p.service === "checker") return p.avg_seconds != null ? `${duration(p.avg_seconds)} por check` : null;
   if (p.service === "deployer") return p.avg_seconds != null ? `${duration(p.avg_seconds)} por requisição` : null;
@@ -41,7 +45,10 @@ function metric(p: StatusProcess): string | null {
 
 function pill(p: StatusProcess): { label: string; tone: string } {
   if (silent(p)) return { label: "sem sinal", tone: "bad" };
-  if (p.state === "working") return { label: "trabalhando", tone: "run" };
+  if (p.state === "working") {
+    const n = p.instances.filter((i) => i.state === "working").length;
+    return { label: n > 1 ? `${n} trabalhando` : "trabalhando", tone: "run" };
+  }
   if (p.state === "disabled") return { label: "desligado", tone: "off" };
   return p.queue_count ? { label: "esperando", tone: "off" } : { label: "em dia", tone: "ok" };
 }
@@ -174,6 +181,12 @@ function Details({ p, onClose }: { p: StatusProcess; onClose: () => void }) {
             <span className="st-cap">Agora{target}</span>
             <NowView p={p} />
           </section>
+          {others(p).length > 0 && (
+            <section className="st-sec">
+              <span className="st-cap">Outras instâncias · {others(p).length}</span>
+              {others(p).map((i) => <InstanceRow key={i.instance} i={i} />)}
+            </section>
+          )}
           {p.attention.length > 0 && (
             <section className="st-sec">
               <span className="st-cap warn">Precisa de atenção</span>
@@ -229,6 +242,20 @@ function Details({ p, onClose }: { p: StatusProcess; onClose: () => void }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** Uma instância extra numa linha: o que ela está fazendo e em que passo. */
+function InstanceRow({ i }: { i: Instance }) {
+  const { now } = i;
+  const step = now?.steps.find((s) => s.status === "running");
+  const info = [now?.detail, step && `no passo ${step.name}`, now?.deploy && `${now.deploy.done} de ${now.deploy.total}`]
+    .filter(Boolean).join(" · ");
+  return (
+    <div className="st-box" title={i.instance}>
+      {!now ? <strong>Parada</strong> : now.request_id ? <Link to={`/requests/${now.request_id}`}>{now.title}</Link> : <strong>{now.title}</strong>}
+      <span className="muted small">{now ? info : "Sai sozinha se a fila continuar vazia."}</span>
+    </div>
   );
 }
 

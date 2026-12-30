@@ -21,6 +21,8 @@ import os
 import subprocess
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -158,12 +160,26 @@ def _drop(admin: Connection, name: str) -> None:
     admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
+# Os modelos são divididos por todos os checkers (e pelo deployer, no drift). Quem monta, copia ou lê um modelo segura
+# o lock dele no check-db: sem isso, dois checkers montariam o mesmo `_b` um por cima do outro, e um poderia apagar o
+# modelo antigo que o outro ia copiar. O lock é da conexão: se o processo cai, o Postgres solta.
+TEMPLATE_KEY = "hashtext('hub-template'), hashtext(%s)"
+
+
+@contextmanager
+def template_lock(cfg: CheckerConfig, name: str) -> Iterator[None]:
+    """Um processo por vez no modelo `name` (o prefixo dos modelos de um escopo ou o nome do modelo da baseline)."""
+    with cfg.admin_conn() as admin:
+        admin.execute(f"SELECT pg_advisory_lock({TEMPLATE_KEY})", (name,))
+        yield
+
+
 def _baseline_template(cfg: CheckerConfig, provider: GitProvider, src: BaselineSource) -> str:
     """Restaura a baseline uma vez num banco modelo `baseline_<sha256>`; o modelo da `main` parte dele."""
     if src.commit is None and (src.path is None or not src.path.is_file()):
         raise InfraError(f"baseline não encontrada: {src.path}")
     name = f"baseline_{src.digest[:12]}"
-    with cfg.admin_conn() as admin:
+    with template_lock(cfg, name), cfg.admin_conn() as admin:
         if admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
             return name
         with tempfile.TemporaryDirectory() as tmp:
@@ -194,6 +210,11 @@ def main_version(hub: Connection) -> int:
     return hub.execute("SELECT coalesce(max(version_number), 0) AS v FROM migrations").fetchone()["v"]
 
 
+def main_prefix(scope: str) -> str:
+    """O começo do nome dos modelos de um escopo, e a chave do `template_lock` deles."""
+    return f"main_{hashlib.sha1(scope.encode()).hexdigest()[:10]}_"
+
+
 def main_template(cfg: CheckerConfig, hub: Connection, provider: GitProvider, scope: str,
                   src: BaselineSource) -> tuple[str, int]:
     """O cache do escopo: um banco modelo com a baseline + a `main` até a versão atual (vN), já aplicada.
@@ -201,9 +222,11 @@ def main_template(cfg: CheckerConfig, hub: Connection, provider: GitProvider, sc
     Nome `main_<escopo>_<baseline>_v<N>`: muda quando entra uma versão nova na `main` ou quando a baseline muda.
     Monta se ainda não existe e apaga os modelos antigos do mesmo escopo. Cada check copia o modelo e aplica só
     o changeset da requisição; o estado do schema do escopo é lido dele.
+
+    Quem chama segura `template_lock(cfg, main_prefix(scope))` até terminar de copiar ou ler o modelo.
     """
     version = main_version(hub)
-    prefix = f"main_{hashlib.sha1(scope.encode()).hexdigest()[:10]}_"
+    prefix = main_prefix(scope)
     name = f"{prefix}{src.digest[:10]}_v{version}"
     build_template(cfg, hub, provider, scope, src, prefix, name, upto=version)
     return name, version
@@ -249,7 +272,8 @@ def build_template(cfg: CheckerConfig, hub: Connection, provider: GitProvider, s
 def cleanup_leftovers(cfg: CheckerConfig, hub: Connection | None = None) -> None:
     """Apaga bancos run_*, state_* (versões antigas do hub) e modelos pela metade de execuções interrompidas.
 
-    Com `hub`, não apaga o `run_<id>` de um check que outro checker está rodando agora (lock do check preso)."""
+    Com `hub`, não apaga o `run_<id>` de um check que outro checker está rodando agora (lock do check preso). O modelo
+    pela metade que outro checker está montando (lock do modelo preso) também fica."""
     with cfg.admin_conn() as admin:
         for (db,) in admin.execute("""SELECT datname FROM pg_database WHERE datname LIKE 'run\\_%'
                                       OR datname LIKE 'state\\_%' OR datname LIKE 'main\\_%\\_b'""").fetchall():
@@ -261,6 +285,14 @@ def cleanup_leftovers(cfg: CheckerConfig, hub: Connection | None = None) -> None
                     admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
                 finally:
                     hub.execute(UNLOCK, (int(check_id),))
+            elif db.startswith("main_"):
+                prefix = db[:len(main_prefix(""))]
+                if not admin.execute(f"SELECT pg_try_advisory_lock({TEMPLATE_KEY})", (prefix,)).fetchone()[0]:
+                    continue  # outro checker está montando este modelo
+                try:
+                    admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
+                finally:
+                    admin.execute(f"SELECT pg_advisory_unlock({TEMPLATE_KEY})", (prefix,))
             else:
                 admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db)))
             log.info("banco de teste esquecido apagado: %s", db)
@@ -342,12 +374,13 @@ def _execute_one(cfg: CheckerConfig, hub: Connection, provider: GitProvider, job
                 out.base = releases.check_base(hub, scope)
                 src = choose_baseline(cfg, hub, scope)
                 out.baseline = src.name
-                template, version = main_template(cfg, hub, provider, scope, src)
+                with template_lock(cfg, main_prefix(scope)):   # até a cópia: ninguém apaga o modelo no meio
+                    template, version = main_template(cfg, hub, provider, scope, src)
+                    with cfg.admin_conn() as admin:
+                        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                            sql.Identifier(database), sql.Identifier(template)))
                 out.log.append(f"### baseline: {out.baseline}\n### modelo: {template} (baseline + main até v{version})")
                 master_main, master_pr = _write_changelogs(hub, provider, job, workdir)
-                with cfg.admin_conn() as admin:
-                    admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
-                        sql.Identifier(database), sql.Identifier(template)))
                 r = lb_step("preparar", master_main, ["update"])  # só aplica o que entrou na main depois do modelo
                 if not r.ok:
                     raise InfraError("a main não aplicou no banco de teste")
@@ -545,8 +578,9 @@ def refresh_scope_schema(cfg: CheckerConfig, hub: Connection, provider: GitProvi
     heartbeat.doing("schema", scope=scope)
     try:
         src = choose_baseline(cfg, hub, scope)
-        template, version = main_template(cfg, hub, provider, scope, src)
-        columns, objects = read_schema(cfg, template)
+        with template_lock(cfg, main_prefix(scope)):   # lendo o modelo, ninguém consegue copiá-lo
+            template, version = main_template(cfg, hub, provider, scope, src)
+            columns, objects = read_schema(cfg, template)
         if choose_baseline(cfg, hub, scope).digest != src.digest:
             log.info("a v0 de %s mudou durante a leitura; lê de novo na próxima volta", scope)
             return True
@@ -581,6 +615,15 @@ PICK = """
     LIMIT 1
     FOR UPDATE OF cr SKIP LOCKED
 """
+
+
+WAITING = """SELECT count(*) AS n FROM check_runs
+             WHERE status = 'queued' AND created_at <= now() - make_interval(secs => %s)"""
+
+
+def waiting(hub: Connection, seconds: float) -> int:
+    """Quantos checks estão na fila há mais de `seconds` (para o app/scaler.py)."""
+    return hub.execute(WAITING, (seconds,)).fetchone()["n"]
 
 
 def _reason(runs: list[dict]) -> str:
@@ -686,7 +729,7 @@ def _finish(hub: Connection, job: dict, outcome: Outcome) -> bool:
 
 
 def recover_interrupted(hub: Connection) -> int:
-    """Na subida: checks `running` sem checker segurando o lock deles ficaram órfãos (o processo morreu no meio).
+    """Na subida e quando um checker extra cai: checks `running` sem checker segurando o lock deles ficaram órfãos (o processo morreu no meio).
     Viram `error` com o motivo, e a rodada fecha pelas mesmas regras do fim normal: se aquele é o commit e a rodada
     mais recentes e não falta check, a requisição volta a `awaiting_checks` (ou é reprovada, se outro banco da
     rodada já reprovou). O check que outro checker está rodando agora fica como está. Devolve quantos recuperou."""

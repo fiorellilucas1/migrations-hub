@@ -15,6 +15,10 @@ trabalhos (verde rodou, vermelho foi erro do hub). Clicar num cartão abre embai
   schema; o publisher, a publicação (arquivo, commit e push, check na
   fila); o deployer, o deploy (o lote pedido de uma vez, por versão) e o drift; o notifier,
   o envio, ou `disabled` sem o token do Discord.
+- **Mais de uma instância:** com a [fila atrasada](filas.md#scaling-fila-atrasada-sobe-mais-instâncias), o checker e o
+  deployer sobem extras, e cada uma tem o próprio sinal (`<hostname>/2`). O cartão diz quantas estão trabalhando, e o
+  detalhe lista o que cada uma faz (`instances` no `GET /status`). A extra que sai porque a fila esvaziou apaga o
+  próprio sinal; "sem sinal" só aparece quando nenhuma instância do serviço está viva.
 - **Filas e histórico (`app/status.py`):** saem das próprias tabelas: `check_runs` (checker), `requests` em
   `awaiting_publish` (publisher; a que falhou no Git aparece em "Precisa de atenção"), `deployments` em `queued` agrupados por lote, `drift_checks` e `drift_fixes` aprovadas (deployer) e
   `notifications` pendentes (notifier).

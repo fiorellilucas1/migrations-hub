@@ -31,10 +31,10 @@ def status(cli):
     return {p["service"]: p for p in r.json()["processes"]}
 
 
-def beat(c, service, activity="idle", ago=0, **ref):
+def beat(c, service, activity="idle", ago=0, n=1, **ref):
     sql(c, """INSERT INTO process_heartbeats (service, instance, pid, started_at, seen_at, activity, activity_since, ref)
-              VALUES (%s, %s, 1, now() - interval '1 hour', now() - make_interval(secs => %s), %s, now(), %s)""",
-        (service, f"hub-{service}-1", ago, activity, Jsonb(ref)))
+              VALUES (%s, %s, 1, now() - make_interval(mins => %s), now() - make_interval(secs => %s), %s, now(), %s)""",
+        (service, f"hub-{service}-{n}", 60 - n, ago, activity, Jsonb(ref)))
 
 
 def new_request(c, title, status="awaiting_publish", **cols):
@@ -77,6 +77,22 @@ def test_checker_mostra_o_check_e_a_fila(gestor, hub):  # noqa: F811
         ("aplicar", "todo"), ("desfazer", "todo"), ("reaplicar", "todo")]
     assert r["now"]["title"].endswith("Versão de teste") and "commit" in r["now"]["detail"]
     assert r["queue_count"] == 2 and len(r["queue"]) == 2
+
+
+def test_varias_instancias_do_checker(gestor, hub):  # noqa: F811
+    """A principal parada, uma extra trabalhando e o sinal velho de um contêiner que não existe mais."""
+    _, mid = merged(hub)
+    [cr] = sql(hub, "INSERT INTO check_runs (migration_id, status, started_at, progress) "
+                    "VALUES (%s, 'running', now(), '[]') RETURNING id", (mid,))
+    beat(hub, "checker")
+    beat(hub, "checker", "check", n=2, check_run_id=cr["id"])
+    beat(hub, "checker", "check", n=3, ago=120, check_run_id=cr["id"])
+    c = status(gestor)["checker"]
+    assert [(i["instance"], i["state"]) for i in c["instances"]] == [
+        ("hub-checker-1", "idle"), ("hub-checker-2", "working")]
+    assert c["instances"][0]["now"] is None
+    assert (c["state"], c["instance"]) == ("working", "hub-checker-2")   # o cartão mostra a que trabalha
+    assert c["now"] == c["instances"][1]["now"] and c["now"]["kind"] == "check"
 
 
 def test_checker_historico_e_ultimos(gestor, hub):  # noqa: F811
@@ -136,6 +152,21 @@ def test_sinal_grava_e_conta_o_passo(hub):  # noqa: F811
     finally:
         hb.stop()
         sql(hub, "DELETE FROM process_heartbeats")
+
+
+def test_instancia_extra_apaga_o_sinal_ao_sair(hub):  # noqa: F811
+    sql(hub, "DELETE FROM process_heartbeats")
+    hb = heartbeat.Heartbeat("checker", os.environ["HUB_DATABASE_URL"], interval=0.05, slot=2).start()
+
+    def rows():
+        return [r["instance"] for r in sql(hub, "SELECT instance FROM process_heartbeats WHERE service = 'checker'")]
+    for _ in range(100):
+        if rows():
+            break
+        time.sleep(0.05)
+    assert rows() == [hb.instance] and hb.instance.endswith("/2")
+    hb.leave()
+    assert rows() == []
 
 
 def test_sem_start_nao_faz_nada():

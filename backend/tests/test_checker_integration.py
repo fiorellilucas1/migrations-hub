@@ -553,3 +553,54 @@ def test_escopo_cadastrado_tem_o_schema_lido(hub, provider, cfg):
     finally:
         hub.execute("DELETE FROM scope_schema WHERE scope = 'so_escopo'")
         hub.execute("DELETE FROM scopes WHERE name = 'so_escopo'")
+
+
+# --- mais de um checker ao mesmo tempo (app/scaler.py) ------------------------
+
+def test_varios_checkers_dividem_a_fila_e_o_modelo(hub, provider, cfg):
+    """4 checkers, sem nenhum modelo pronto: ninguém atropela o modelo que o outro está montando ou copiando."""
+    from concurrent.futures import ThreadPoolExecutor
+    from app.checker.run import _drop, main_prefix
+    dev = hub.execute("SELECT id FROM users WHERE github_id = 1001").fetchone()["id"]
+    rids = []
+    for i in range(6):
+        rids.append(hub.execute("""INSERT INTO requests (requester_id, title, mode, scope, input)
+                                   VALUES (%s, 'Vários checkers', 'guided', %s, %s) RETURNING id""",
+                                (dev, ("clientea", "whitelabel")[i % 2], Jsonb(add_column(name=f"p{i}")))).fetchone()["id"])
+        assert publish_one(hub, provider, only_request_id=rids[-1])
+    crs = [r["id"] for r in hub.execute("""SELECT cr.id FROM check_runs cr JOIN migrations m ON m.id = cr.migration_id
+                                           WHERE m.request_id = ANY(%s) ORDER BY cr.id""", (rids,)).fetchall()]
+    with cfg.admin_conn() as admin:
+        for (db,) in admin.execute("SELECT datname FROM pg_database WHERE datname LIKE 'main\\_%' "
+                                   "OR datname LIKE 'baseline\\_%'").fetchall():
+            _drop(admin, db)
+
+    def one(cr):
+        with psycopg.connect(os.environ["HUB_DATABASE_URL"], autocommit=True, row_factory=dict_row,
+                             options=CONN_OPTIONS) as c:
+            return run_check_one(c, provider, cfg, only_check_run_id=cr)
+    with ThreadPoolExecutor(4) as pool:
+        assert all(pool.map(one, crs))
+    rows = hub.execute("SELECT status, result FROM check_runs WHERE id = ANY(%s)", (crs,)).fetchall()
+    assert [r["status"] for r in rows] == ["succeeded"] * 6, [r["result"].get("error") for r in rows]
+    with cfg.admin_conn() as admin:
+        names = [n for (n,) in admin.execute("SELECT datname FROM pg_database").fetchall()]
+    assert not [n for n in names if n.endswith(("_b", "_building")) or n in {f"run_{cr}" for cr in crs}]
+    for scope in ("clientea", "whitelabel"):
+        assert len([n for n in names if n.startswith(main_prefix(scope))]) == 1
+
+
+def test_limpeza_nao_apaga_o_modelo_que_outro_esta_montando(hub, cfg):
+    from app.checker.run import cleanup_leftovers, main_prefix, template_lock
+    name = f"{main_prefix('clientea')}0123456789_v999_b"
+
+    def exists():
+        with cfg.admin_conn() as admin:
+            return admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is not None
+    with cfg.admin_conn() as admin:
+        admin.execute(f"CREATE DATABASE {name}")
+    with template_lock(cfg, main_prefix("clientea")):
+        cleanup_leftovers(cfg, hub)
+        assert exists()
+    cleanup_leftovers(cfg, hub)
+    assert not exists()

@@ -2070,8 +2070,14 @@ export interface components {
              * @enum {string}
              */
             state: "working" | "idle" | "disabled" | "down" | "unknown";
-            /** @description O contêiner (hostname). */
+            /** @description A instância mostrada no cartão: a primeira que está trabalhando ou, com todas paradas, a mais antiga. O nome
+             *     é o hostname do contêiner; uma instância extra do scaling ganha o número dela (`<hostname>/2`).
+             *      */
             instance: string | null;
+            /** @description As instâncias com sinal, da mais antiga à mais nova. Com a fila atrasada, o checker e o deployer sobem
+             *     extras. Com todas sem sinal, só a última que mandou. Vazio se o processo nunca mandou sinal.
+             *      */
+            instances: components["schemas"]["StatusInstance"][];
             /**
              * Format: date-time
              * @description Quando o processo ligou.
@@ -2110,6 +2116,17 @@ export interface components {
             }[];
             /** @description Publisher: a última versão gravada na main. */
             last_release: string | null;
+        };
+        StatusInstance: {
+            instance: string;
+            /** @enum {string} */
+            state: "working" | "idle" | "disabled" | "down";
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            seen_at: string;
+            /** @description O trabalho desta instância. Nulo parada. */
+            now: components["schemas"]["StatusNow"] | null;
         };
         StatusNow: {
             /** @enum {string} */
