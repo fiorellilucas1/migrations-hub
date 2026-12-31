@@ -46,6 +46,7 @@ web/                        front (React + Vite + TypeScript)
   src/api.ts                chamadas à API, erros problem+json viram mensagem
   src/pages/                Requisições, Nova, Corrigir, Detalhe, Fila do DBA, Versões, Uma versão, Bancos, Detalhe do banco (linha do tempo)
   src/components/guided/    construtor da requisição: catálogo das operações do modo guiado e a tela em 3 colunas
+  src/diagram/              tela Diagramas: modelo, posições e cores (funções puras) e o palco em SVG
   src/components/           HoldButton (segurar para confirmar), Tabs, Code (SQL e diff com cores), CheckerLog, CheckRunView, DecisionForm
   src/test/                 Vitest + Testing Library, com a API simulada
   Dockerfile, nginx.conf    imagem do hub-web: build servido pelo nginx, /api repassado para a hub-api
@@ -84,6 +85,7 @@ Todas ficam no `.env`, que não vai para o git. O ponto de partida é o [`.env.e
 | `HUB_CHECK_STEP_TIMEOUT` | Timeout de cada comando do checker, em segundos | `120` |
 | `HUB_DEPLOY_TIMEOUT` | Tempo máximo de um `liquibase update` num banco de destino, em segundos | `300` |
 | `HUB_DRIFT_INTERVAL_HOURS` | De quanto em quanto tempo o deployer compara o schema de cada banco com o esperado (drift), em horas. `0` desliga a comparação automática (o "Verificar agora" continua) | `24` |
+| `HUB_DIAGRAM_INTERVAL_HOURS` | De quanto em quanto tempo o checker relê o schema de cada escopo para os Diagramas, mesmo sem versão nova, em horas. `0` desliga a rotina (a leitura a cada versão nova continua) | `24` |
 | `HUB_DEPLOY_LOCK_TIMEOUT` | `lock_timeout` das conexões do deployer (deploy e rollback): quanto um comando espera por lock numa tabela do banco de destino antes de ser cancelado | `10s` |
 | `HUB_SEED_FILE` | Seed que o `hub-seed` aplica a cada `up`. O `scripts/test.sh` troca por `db/seed/test_seed.sql`, com os usuários fixos dos testes | `./db/seed/dev_seed.sql` |
 | `HUB_TARGET_ALLOWED` | Os `host:porta` em que o deployer pode conectar, separados por vírgula (porta padrão 5432). Sem nada, nenhum | vazio |

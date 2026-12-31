@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Sidebar } from "./components/Sidebar";
 import { ImpersonationBanner } from "./components/UserSwitcher";
+import { Diagramas } from "./pages/Diagramas";
 import { Home } from "./pages/Home";
 import { LocalEnvs } from "./pages/LocalEnvs";
 import { Login } from "./pages/Login";
@@ -20,9 +21,10 @@ import { OpenDeploy } from "./pages/TargetDetail";
 import { useSession } from "./session";
 
 /** Telas que usam a largura toda do monitor; as outras param numa largura boa de ler. */
-const WIDE = /^\/(review|requests\/.+|databases\/.+)/;
-/** A tela, sem o id: /databases/3 e /databases/4 são a mesma, e trocar entre elas não anima. */
-const section = (path: string) => path.replace(/\/(\d+|[^/]*%20[^/]*|WL[^/]*)$/, "/:id");
+const WIDE = /^\/(review|requests\/.+|databases\/.+|diagramas\/.+)/;
+/** A tela, sem o id: /databases/3 e /databases/4 são a mesma, e trocar entre elas não anima. O diagrama de um escopo é
+ *  uma tela só: o schema, a tabela e o modo no endereço não a remontam. */
+const section = (path: string) => path.replace(/^(\/diagramas\/[^/]+)\/.*$/, "$1").replace(/\/(\d+|[^/]*%20[^/]*|WL[^/]*)$/, "/:id");
 /** Antes a lista morava em "/": link salvo com filtro continua abrindo a lista. */
 const OLD_FILTERS = ["status", "mine", "q"];
 
@@ -58,6 +60,7 @@ export function App() {
             <Route path="/versions/:label" element={<VersionDetail />} />
             <Route path="/databases" element={<TargetList />} />
             <Route path="/deploy" element={<OpenDeploy />} />
+            <Route path="/diagramas/:scope?/:target?/:mode?" element={<Diagramas />} />
             {/* A Matriz virou parte de Versões: links antigos (e os dos alertas do Discord) continuam valendo. */}
             <Route path="/matrix" element={<Navigate to="/versions" replace />} />
             <Route path="/databases/:id" element={<TargetDetail />} />

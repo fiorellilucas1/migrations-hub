@@ -53,11 +53,12 @@ STEPS = [
         ("hub-checker", "hub-db", "result + status: awaiting_dba | rejected (+ decisão automática)"),
     ]),
     ("4b. Estado do schema por escopo (checker com a fila vazia)", "#e8590c", [
-        ("hub-checker", "hub-db", "escopos (cadastrados e de requisições) sem estado, com a main mudada ou com v0 nova"),
+        ("hub-checker", "hub-db", "escopos (cadastrados e de requisições) sem estado, com a main mudada, com v0 nova ou lidos há mais de 24 h (rotina diária dos Diagramas)"),
         ("hub-checker", "hub-git", "git show main:baselines/<escopo>.sql (a v0) e os arquivos das versões"),
         ("hub-checker", "check-db", "baseline_<sha> (a v0) → main_<escopo>_<v0>_v<N>: liquibase update (whitelabel or <cliente>)"),
         ("hub-checker", "check-db", "lê o pg_catalog: colunas (tipo, nulo, default, PK), índices, FKs, sequências"),
         ("hub-checker", "hub-db", "UPSERT scope_schema (columns, objects, main_version)"),
+        ("Pessoa / front", "hub-api", "tela Diagramas: GET /scopes/{escopo}/schema (tabelas e FKs)"),
     ]),
     ("5. Revisão do DBA", "#9c36b5", [
         ("Pessoa / front", "hub-api", "POST /migrations/{id}/decisions (quatro olhos; irreversível pede confirmação)"),

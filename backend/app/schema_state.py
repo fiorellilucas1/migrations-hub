@@ -1,7 +1,9 @@
 """Estado das colunas de um escopo (tabela `scope_schema`, escrita pelo checker) para a geração do modo guiado."""
 from __future__ import annotations
 
-from typing import Any
+import math
+from collections import Counter
+from typing import Any, Iterable
 
 from psycopg import Connection
 
@@ -14,6 +16,17 @@ KNOWN_SCOPES = """
     SELECT name AS scope FROM scopes
     UNION SELECT DISTINCT scope FROM requests
 """
+
+
+def schema_order(columns: Iterable[str], before: Iterable[str] = ()) -> list[str]:
+    """Os schemas do escopo na ordem em que apareceram: os de antes no mesmo lugar (mesmo os que já saíram do banco) e os
+    novos no fim. Os Diagramas dão a cor por essa ordem, então um schema novo não troca a cor de nenhum outro.
+
+    Os que aparecem juntos (na primeira leitura, todos) entram por faixa de tamanho, os maiores primeiro, e por nome."""
+    tables = Counter(schema for schema, _ in {tuple(key.split(".", 2)[:2]) for key in columns})
+    known = list(dict.fromkeys(before))
+    new = sorted(set(tables) - set(known), key=lambda s: (-math.floor(math.log(tables[s], 4) + 0.5), s))
+    return known + new
 
 
 def facts_for(conn: Connection, scope: str, mode: str, input: dict[str, Any]) -> tuple[dict | None, int | None]:

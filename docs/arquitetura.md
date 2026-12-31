@@ -58,7 +58,7 @@ Não há banco de destino no compose: o gestor cadastra os bancos na tela de Ges
 | Fila | Quem consome |
 | --- | --- |
 | `requests` em `awaiting_publish` | `hub-publisher` |
-| `check_runs` em `queued` (e, com ela vazia, os escopos sem `scope_schema` em dia) | `hub-checker` |
+| `check_runs` em `queued` (e, com ela vazia, os escopos sem `scope_schema` em dia ou lidos há mais de um dia) | `hub-checker` |
 | `deployments` em `queued`, depois `drift_fixes` aprovadas e `drift_checks` | `hub-deployer` |
 | `alert_events`, depois `notifications` | `hub-notifier` |
 | `local_jobs` | o agente local de cada pessoa, pela API |
@@ -79,6 +79,7 @@ Quem põe cada trabalho, a ordem, o que acontece quando falha e quando o process
 | [Alertas no Discord](arquitetura/alertas.md) | Regras, catálogo de eventos, envio, DM fechada e o lembrete da Fila do DBA |
 | [Demanda do Jira](arquitetura/jira.md) | OAuth da Atlassian, busca, vínculo com a requisição e a gaveta da demanda |
 | [Ambientes locais](arquitetura/ambientes-locais.md) | Bancos no PC de cada pessoa: o agente local, os pedidos e os cuidados com o Docker |
+| [Tela Diagramas](arquitetura/diagramas.md) | De onde vêm as tabelas e FKs, a releitura diária e como o front desenha |
 | [Tela Status](arquitetura/status.md) | Sinal de vida dos processos, filas e histórico |
 
 ## Onde está cada parte no código
@@ -103,6 +104,7 @@ Quem põe cada trabalho, a ordem, o que acontece quando falha e quando o process
 | Drift: comparação no deployer (esperado, foto, volta na cópia, cor), correção aprovada pelo DBA, API e aba Drift | [`backend/app/deployer/drift_job.py`](../backend/app/deployer/drift_job.py), [`backend/app/routes/drift.py`](../backend/app/routes/drift.py), [`web/src/components/DriftPanel.tsx`](../web/src/components/DriftPanel.tsx) |
 | Alertas no Discord: vínculo da conta, regras (Gestão → Alertas), eventos, montagem da mensagem, envio e lembrete da Fila do DBA | [`backend/app/routes/discord.py`](../backend/app/routes/discord.py), [`backend/app/discord_oauth.py`](../backend/app/discord_oauth.py), [`backend/app/alerts/`](../backend/app/alerts/), [`backend/app/routes/alerts.py`](../backend/app/routes/alerts.py), [`backend/app/notifier/`](../backend/app/notifier/), [`web/src/pages/GestaoAlertas.tsx`](../web/src/pages/GestaoAlertas.tsx), [`web/src/alerts/`](../web/src/alerts/), [`web/src/pages/Integrar.tsx`](../web/src/pages/Integrar.tsx) |
 | Demanda do Jira: cliente, OAuth, rotas, modal de busca e cartão dos detalhes | [`backend/app/jira_api.py`](../backend/app/jira_api.py), [`backend/app/jira_oauth.py`](../backend/app/jira_oauth.py), [`backend/app/routes/jira.py`](../backend/app/routes/jira.py), [`web/src/components/jira/`](../web/src/components/jira/) |
+| Tela Diagramas: tabelas e FKs de cada escopo | [`web/src/pages/Diagramas.tsx`](../web/src/pages/Diagramas.tsx), [`web/src/diagram/`](../web/src/diagram/), [`backend/app/routes/scopes.py`](../backend/app/routes/scopes.py) |
 | Tela Status: sinal de vida dos processos, filas e histórico | [`backend/app/heartbeat.py`](../backend/app/heartbeat.py), [`backend/app/status.py`](../backend/app/status.py), [`backend/app/routes/status.py`](../backend/app/routes/status.py), [`web/src/pages/Status.tsx`](../web/src/pages/Status.tsx) |
 | Banco do hub: migrations e o ERD | [`db/changelog/changes/`](../db/changelog/changes/), [`scripts/diagrams/erd.py`](../scripts/diagrams/erd.py) |
 | Contrato da API | [`api/openapi.yaml`](../api/openapi.yaml) |
